@@ -83,3 +83,4 @@ In `api/src/routes/sprint.js` POST `/api/sprint/submit`:
 `api/src/config/redis.js`: ioredis with Proxy fallback to MockRedis. MockRedis only has `get/set/del/exists` — does NOT have `zincrby/zrevrange/zcard/zadd/zrank/smembers/sadd/srem`. Tests using sorted sets must either:
 - Use real Redis, or
 - Extend MockRedis with sorted set stubs
+

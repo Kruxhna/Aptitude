@@ -9,7 +9,7 @@ require('dotenv').config();
 const mongoose = require('mongoose');
 const PlacementQuestion = require('../models/PlacementQuestion');
 
-const MONGO_URI = process.env.MONGO_URI || 'mongodb://mongo:27017/aptitude';
+const MONGO_URI = process.env.LOCAL_MONGO_URI || process.env.MONGO_URI || 'mongodb://localhost:27017/aptitude';
 
 const PLACEMENT_QUESTIONS = [
   {

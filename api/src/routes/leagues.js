@@ -105,3 +105,4 @@ router.get('/api/leagues/leaderboard', async (req, res, next) => {
 });
 
 module.exports = router;
+

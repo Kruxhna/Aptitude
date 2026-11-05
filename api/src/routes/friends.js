@@ -256,3 +256,4 @@ router.get('/api/friends/leaderboard', async (req, res, next) => {
 });
 
 module.exports = router;
+

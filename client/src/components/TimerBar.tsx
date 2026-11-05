@@ -154,7 +154,7 @@ export function TimerBar({
       accessible={true}
       accessibilityRole="progressbar"
       accessibilityLabel="Time remaining in sprint"
-      accessibilityValue={{ min: 0, max: 100, now: Math.round(progress.value * 100) }}
+      accessibilityValue={{ min: 0, max: 100 }}
     >
       <Animated.View style={[styles.fill, animatedStyle]} />
     </View>

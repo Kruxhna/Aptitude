@@ -3,7 +3,7 @@ const mongoose = require('mongoose');
 const { Question, User } = require('../models');
 const { MOCK_USER_ID } = require('../middleware/mockUser');
 
-const uri = process.env.MONGO_URI || 'mongodb://localhost:27017/aptitude';
+const uri = process.env.LOCAL_MONGO_URI || process.env.MONGO_URI || 'mongodb://localhost:27017/aptitude';
 
 async function seed() {
   try {
@@ -18,14 +18,27 @@ async function seed() {
     // Seed User
     const user = new User({
       _id: new mongoose.Types.ObjectId(MOCK_USER_ID),
-      name: 'Test User',
-      email: 'test@example.com',
-      ratings: {
+      authId: 'mock-auth-id-001',
+      displayName: 'Test User',
+      xpTotal: 250,
+      gems: 100,
+      elo: {
         verbal: 1000,
         quantitative: 1000,
         logical: 1000,
         spatial: 1000,
-      }
+      },
+      streak: {
+        current: 3,
+        freezesAvailable: 1,
+        lastCompletedUTCDate: new Date().toISOString().split('T')[0],
+      },
+      mascot: {
+        activeCostume: 'DEFAULT',
+        unlockedCostumes: ['DEFAULT'],
+      },
+      onboardingCompleted: true,
+      placementCompleted: true,
     });
     await user.save();
     console.log(`Created mock user with ID: ${MOCK_USER_ID}`);

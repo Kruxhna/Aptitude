@@ -25,3 +25,4 @@ friendSchema.pre('save', function (next) {
 const Friend = mongoose.model('Friend', friendSchema);
 
 module.exports = Friend;
+

@@ -362,13 +362,15 @@ export function QuestionCard({
       {/* Skill Badge & Category Header */}
       <View style={styles.cardHeader}>
         <SkillBadge skill={question.skill} />
-        <ThemedText style={[styles.categoryLabel, { color: theme.duoPurple }]}>
-          {question.skill?.toUpperCase()}
-        </ThemedText>
+        {question.topic ? (
+          <ThemedText style={[styles.categoryLabel, { color: theme.duoPurple }]}>
+            {question.topic}
+          </ThemedText>
+        ) : null}
       </View>
 
       {/* Question Prompt */}
-      <ThemedText style={styles.prompt} type="title">
+      <ThemedText style={[styles.prompt, { color: theme.text }]} type="title">
         {question.prompt || question.text}
       </ThemedText>
 

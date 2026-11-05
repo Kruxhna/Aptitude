@@ -7,8 +7,8 @@ import {
   TouchableOpacity,
   RefreshControl,
   Dimensions,
-  SafeAreaView,
 } from 'react-native';
+import { SafeAreaView } from 'react-native-safe-area-context';
 import { useRouter } from 'expo-router';
 import { PathNode } from '../../api';
 import { usePathStore } from '../../stores/usePathStore';

@@ -3,9 +3,9 @@ import {
   View,
   Text,
   StyleSheet,
-  SafeAreaView,
   TouchableOpacity,
 } from 'react-native';
+import { SafeAreaView } from 'react-native-safe-area-context';
 import { useLocalSearchParams, useRouter } from 'expo-router';
 import Animated, {
   useSharedValue,
@@ -26,6 +26,7 @@ import { StreakFlame } from '../../components/StreakFlame';
 import { ConfettiOverlay } from '../../components/ConfettiOverlay';
 import { SprintyMascot } from '../../components/SprintyMascot';
 import { colors, duo } from '../../theme';
+import { useTheme } from '../../hooks/use-theme';
 import { useFeedback } from '../../services/FeedbackProvider';
 import { useMascot } from '../../mascot/MascotContext';
 
@@ -41,6 +42,7 @@ export default function ActiveSprintScreen() {
   const router = useRouter();
   const { feedback } = useFeedback();
   const mascot = useMascot();
+  const theme = useTheme();
 
   const [loading, setLoading] = useState(true);
   const [offlineToastVisible, setOfflineToastVisible] = useState(false);
@@ -354,11 +356,11 @@ export default function ActiveSprintScreen() {
   // ── Loading State ──
   if (loading || !session) {
     return (
-      <View style={[styles.centerContainer, { backgroundColor: colors.background }]}>
+      <View style={[styles.centerContainer, { backgroundColor: theme.background }]}>
         <Animated.View style={[styles.loadingRobot, loadingAnimStyle]}>
           <SprintyMascot size="lg" overrideEmotion="IDLE_HOVER" />
         </Animated.View>
-        <Text style={styles.loadingText}>Fetching next questions...</Text>
+        <Text style={[styles.loadingText, { color: theme.text }]}>Fetching next questions...</Text>
       </View>
     );
   }
@@ -366,11 +368,11 @@ export default function ActiveSprintScreen() {
   // ── Submitting State ──
   if (isSubmitting) {
     return (
-      <View style={[styles.centerContainer, { backgroundColor: colors.background }]}>
+      <View style={[styles.centerContainer, { backgroundColor: theme.background }]}>
         <Animated.View style={[styles.loadingRobot, loadingAnimStyle]}>
           <SprintyMascot size="lg" overrideEmotion="EXCITED_JUMP" />
         </Animated.View>
-        <Text style={styles.loadingText}>
+        <Text style={[styles.loadingText, { color: theme.text }]}>
           {offlineToastVisible ? 'Saving locally for background sync...' : 'Scoring sprint results...'}
         </Text>
       </View>
@@ -381,7 +383,7 @@ export default function ActiveSprintScreen() {
   const progressPct = ((currentIndex + 1) / totalQuestions) * 100;
 
   return (
-    <SafeAreaView style={[styles.container, { backgroundColor: colors.background }]}>
+    <SafeAreaView style={[styles.container, { backgroundColor: theme.background }]}>
       {/* ── Confetti Milestone Celebration Overlay ── */}
       <ConfettiOverlay
         visible={showConfetti}
@@ -397,20 +399,20 @@ export default function ActiveSprintScreen() {
           accessibilityLabel="Close sprint"
           accessibilityRole="button"
         >
-          <Text style={styles.closeBtnText}>✕</Text>
+          <Text style={[styles.closeBtnText, { color: theme.textMuted }]}>✕</Text>
         </TouchableOpacity>
 
         {/* Duolingo Rounded Progress Pill */}
         <View
           style={[
             styles.progressTrack,
-            { backgroundColor: colors.backgroundElement, borderColor: colors.cardBorder },
+            { backgroundColor: theme.backgroundElement, borderColor: theme.cardBorder },
           ]}
         >
           <View
             style={[
               styles.progressFill,
-              { width: `${progressPct}%`, backgroundColor: colors.duoGreen },
+              { width: `${progressPct}%`, backgroundColor: theme.duoGreen },
             ]}
           />
         </View>
@@ -427,8 +429,8 @@ export default function ActiveSprintScreen() {
           style={[
             styles.hintBtn,
             {
-              backgroundColor: colors.card,
-              borderColor: colors.cardBorder,
+              backgroundColor: theme.card,
+              borderColor: theme.cardBorder,
             },
             hintsRemaining <= 0 && { opacity: 0.4 },
           ]}
@@ -439,13 +441,13 @@ export default function ActiveSprintScreen() {
           accessibilityRole="button"
         >
           <Text style={styles.hintBtnIcon}>💡</Text>
-          <Text style={styles.hintBtnText}>50/50 ({hintsRemaining})</Text>
+          <Text style={[styles.hintBtnText, { color: theme.text }]}>50/50 ({hintsRemaining})</Text>
         </TouchableOpacity>
 
         <TouchableOpacity
           style={[
             styles.skipBtn,
-            { backgroundColor: colors.card, borderColor: colors.cardBorder },
+            { backgroundColor: theme.card, borderColor: theme.cardBorder },
             (selectedAnswer !== null || showFeedback) && { opacity: 0.4 },
           ]}
           onPress={handleSkipQuestion}
@@ -454,7 +456,7 @@ export default function ActiveSprintScreen() {
           accessibilityLabel="Skip question"
           accessibilityRole="button"
         >
-          <Text style={styles.skipBtnText}>Skip ↷</Text>
+          <Text style={[styles.skipBtnText, { color: theme.textMuted }]}>Skip ↷</Text>
         </TouchableOpacity>
       </View>
 

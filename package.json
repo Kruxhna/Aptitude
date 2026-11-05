@@ -6,7 +6,7 @@
     "dev:docker": "docker compose up",
     "dev:docker:build": "docker compose up --build",
     "lint": "concurrently \"cd api && npm run lint\" \"cd client && npm run lint\"",
-    "seed": "cd api && node src/scripts/seed.js"
+    "seed": "cd api && npm run seed:all"
   },
   "devDependencies": {
     "concurrently": "^9.1.0"

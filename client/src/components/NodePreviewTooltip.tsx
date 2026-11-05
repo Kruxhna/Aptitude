@@ -47,6 +47,11 @@ export function NodePreviewTooltip({
   const scale = useSharedValue(0.85);
   const opacity = useSharedValue(0);
 
+  const animStyle = useAnimatedStyle(() => ({
+    transform: [{ scale: scale.value }],
+    opacity: opacity.value,
+  }));
+
   useEffect(() => {
     if (visible && node) {
       scale.value = withSpring(1.0, { damping: 14, stiffness: 220 });
@@ -81,11 +86,6 @@ export function NodePreviewTooltip({
       cardTop = Math.max(anchorLayout.pageY - 260, 80);
     }
   }
-
-  const animStyle = useAnimatedStyle(() => ({
-    transform: [{ scale: scale.value }],
-    opacity: opacity.value,
-  }));
 
   const handleCTA = () => {
     if (isLocked) {

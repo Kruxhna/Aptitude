@@ -32,11 +32,10 @@ async function run() {
     if (!user) {
       user = new User({
         _id: MOCK_USER_ID,
-        name: 'Integration Test User',
-        email: 'test@example.com',
-        ratings: { verbal: 1000, quantitative: 1000, logical: 1000, spatial: 1000 },
-        totalXp: 0,
-        sessionsCompleted: 0
+        authId: 'mock-auth-id-001',
+        displayName: 'Integration Test User',
+        elo: { verbal: 1000, quantitative: 1000, logical: 1000, spatial: 1000 },
+        xpTotal: 0,
       });
       await user.save();
       console.log('✓ Seeded mock user');

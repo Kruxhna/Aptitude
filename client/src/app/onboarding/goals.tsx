@@ -3,11 +3,11 @@ import {
   View,
   Text,
   StyleSheet,
-  SafeAreaView,
   TouchableOpacity,
   Modal,
   Dimensions,
 } from 'react-native';
+import { SafeAreaView } from 'react-native-safe-area-context';
 import Animated, {
   useSharedValue,
   useAnimatedStyle,
@@ -15,6 +15,7 @@ import Animated, {
   withTiming,
   FadeIn,
   FadeInDown,
+  type SharedValue,
 } from 'react-native-reanimated';
 import { useRouter } from 'expo-router';
 import AsyncStorage from '@react-native-async-storage/async-storage';
@@ -38,6 +39,52 @@ const GOAL_OPTIONS: GoalOption[] = [
   { minutes: 30, label: 'Deep', description: 'Intensive skill building', xp: 75, emoji: '🔥' },
 ];
 
+interface GoalCardItemProps {
+  option: GoalOption;
+  index: number;
+  isSelected: boolean;
+  scale: SharedValue<number>;
+  onSelect: (index: number) => void;
+}
+
+function GoalCardItem({ option, index, isSelected, scale, onSelect }: GoalCardItemProps) {
+  const animStyle = useAnimatedStyle(() => ({
+    transform: [{ scale: scale.value }],
+  }));
+
+  return (
+    <Animated.View key={option.minutes} style={animStyle}>
+      <TouchableOpacity
+        style={[
+          styles.goalCard,
+          isSelected && styles.goalCardSelected,
+        ]}
+        activeOpacity={0.8}
+        onPress={() => onSelect(index)}
+      >
+        <Text style={styles.goalEmoji}>{option.emoji}</Text>
+        <View style={styles.goalInfo}>
+          <Text style={[styles.goalLabel, isSelected && styles.goalLabelSelected]}>
+            {option.label}
+          </Text>
+          <Text style={styles.goalDescription}>{option.description}</Text>
+        </View>
+        <View style={styles.goalMeta}>
+          <Text style={[styles.goalMinutes, isSelected && styles.goalMinutesSelected]}>
+            {option.minutes} min
+          </Text>
+          <Text style={styles.goalXP}>{option.xp} XP/day</Text>
+        </View>
+        {isSelected && (
+          <View style={styles.checkmark}>
+            <Text style={styles.checkmarkText}>✓</Text>
+          </View>
+        )}
+      </TouchableOpacity>
+    </Animated.View>
+  );
+}
+
 export default function GoalsScreen() {
   const router = useRouter();
   const [selectedGoal, setSelectedGoal] = useState<number | null>(null);
@@ -45,7 +92,10 @@ export default function GoalsScreen() {
   const [showPermissionModal, setShowPermissionModal] = useState(false);
 
   // ── Card scale animations ─────────────────────────────────
-  const cardScales = GOAL_OPTIONS.map(() => useSharedValue(1));
+  const scale0 = useSharedValue(1);
+  const scale1 = useSharedValue(1);
+  const scale2 = useSharedValue(1);
+  const cardScales = [scale0, scale1, scale2];
 
   const handleSelectGoal = (index: number) => {
     setSelectedGoal(index);
@@ -117,44 +167,16 @@ export default function GoalsScreen() {
 
       {/* ── Goal Cards ── */}
       <View style={styles.cardsContainer}>
-        {GOAL_OPTIONS.map((option, index) => {
-          const isSelected = selectedGoal === index;
-          const animStyle = useAnimatedStyle(() => ({
-            transform: [{ scale: cardScales[index].value }],
-          }));
-
-          return (
-            <Animated.View key={option.minutes} style={animStyle}>
-              <TouchableOpacity
-                style={[
-                  styles.goalCard,
-                  isSelected && styles.goalCardSelected,
-                ]}
-                activeOpacity={0.8}
-                onPress={() => handleSelectGoal(index)}
-              >
-                <Text style={styles.goalEmoji}>{option.emoji}</Text>
-                <View style={styles.goalInfo}>
-                  <Text style={[styles.goalLabel, isSelected && styles.goalLabelSelected]}>
-                    {option.label}
-                  </Text>
-                  <Text style={styles.goalDescription}>{option.description}</Text>
-                </View>
-                <View style={styles.goalMeta}>
-                  <Text style={[styles.goalMinutes, isSelected && styles.goalMinutesSelected]}>
-                    {option.minutes} min
-                  </Text>
-                  <Text style={styles.goalXP}>{option.xp} XP/day</Text>
-                </View>
-                {isSelected && (
-                  <View style={styles.checkmark}>
-                    <Text style={styles.checkmarkText}>✓</Text>
-                  </View>
-                )}
-              </TouchableOpacity>
-            </Animated.View>
-          );
-        })}
+        {GOAL_OPTIONS.map((option, index) => (
+          <GoalCardItem
+            key={option.minutes}
+            option={option}
+            index={index}
+            isSelected={selectedGoal === index}
+            scale={cardScales[index]}
+            onSelect={handleSelectGoal}
+          />
+        ))}
       </View>
 
       {/* ── Continue Button ── */}

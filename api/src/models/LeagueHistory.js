@@ -27,3 +27,4 @@ leagueHistorySchema.index({ userId: 1, weekStart: 1 });
 const LeagueHistory = mongoose.model('LeagueHistory', leagueHistorySchema);
 
 module.exports = LeagueHistory;
+
