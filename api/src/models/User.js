@@ -52,7 +52,7 @@ const userSchema = new Schema({
     enum: LEAGUE_TIERS,
     default: 'Bronze',
   },
-  weeklyXP: { type: Number, default: 0 },
+  weeklyXP: { type: Number, default: 0, index: true },
   leagueHistory: [{
     league: { type: String, enum: LEAGUE_TIERS },
     weekStart: Date,
@@ -99,6 +99,8 @@ const userSchema = new Schema({
   lastActiveAt: { type: Date, default: Date.now },
   createdAt: { type: Date, default: Date.now },
 });
+
+userSchema.index({ currentLeague: 1, weeklyXP: -1 });
 
 const User = mongoose.model('User', userSchema);
 

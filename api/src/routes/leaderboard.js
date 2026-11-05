@@ -24,7 +24,7 @@ router.get('/api/leaderboard', async (req, res, next) => {
 
     // Populate display names
     const userIds = redisEntries.map(e => e.userId);
-    const users = await User.find({ _id: { $in: userIds } }, 'displayName xpTotal');
+    const users = await User.find({ _id: { $in: userIds } }, 'displayName xpTotal').lean();
     const userMap = {};
     users.forEach(u => {
       userMap[u._id.toString()] = u;

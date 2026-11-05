@@ -79,7 +79,8 @@ describe('HapticsService', () => {
     test('failureDoubleTap fires Heavy twice', async () => {
       jest.useFakeTimers();
       const promise = hapticsService.failureDoubleTap();
-      jest.runAllTimers();
+      await Promise.resolve();
+      jest.advanceTimersByTime(200);
       await promise;
       expect(Haptics.impactAsync).toHaveBeenCalledTimes(2);
       expect(Haptics.impactAsync).toHaveBeenCalledWith(Haptics.ImpactFeedbackStyle.Heavy);
@@ -88,9 +89,11 @@ describe('HapticsService', () => {
 
     test('correctAnswerCombo fires Heavy then Success notification', async () => {
       jest.useFakeTimers();
-      hapticsService.correctAnswerCombo();
+      const promise = hapticsService.correctAnswerCombo();
+      await promise;
       expect(Haptics.impactAsync).toHaveBeenCalledWith(Haptics.ImpactFeedbackStyle.Heavy);
-      jest.runAllTimers();
+      jest.advanceTimersByTime(200);
+      await Promise.resolve();
       expect(Haptics.notificationAsync).toHaveBeenCalledWith(Haptics.NotificationFeedbackType.Success);
       jest.useRealTimers();
     });

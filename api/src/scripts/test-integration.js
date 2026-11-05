@@ -39,6 +39,11 @@ async function run() {
       });
       await user.save();
       console.log('✓ Seeded mock user');
+    } else if (!user.authId || !user.displayName) {
+      user.authId = user.authId || 'mock-auth-id-001';
+      user.displayName = user.displayName || 'Integration Test User';
+      await user.save();
+      console.log('✓ Repaired mock user fields');
     }
 
     // Seed mock questions if none exist
@@ -131,12 +136,16 @@ async function run() {
     // 7. Test POST /api/sprint/submit
     console.log('Testing POST /api/sprint/submit (Valid)...');
     
-    // Construct valid responses matching correct answers from seeded questions
+    // Construct valid responses matching correct answers from seeded questions in database
+    const dbQuestions = await Question.find({ _id: { $in: returnedQs.map(q => q._id) } });
+    const dbQMap = new Map(dbQuestions.map(q => [q._id.toString(), q]));
+
     const responses = returnedQs.map(q => {
+      const dbQ = dbQMap.get(q._id.toString()) || q;
       let answer;
-      if (q.type === 'numerical') answer = q.correctAnswer;
-      else if (q.type === 'mcq') answer = q.correctOptionIndex;
-      else if (q.type === 'spatial') answer = q.correctImageIndex;
+      if (dbQ.type === 'numerical') answer = dbQ.correctAnswer;
+      else if (dbQ.type === 'mcq') answer = dbQ.correctOptionIndex;
+      else if (dbQ.type === 'spatial') answer = dbQ.correctImageIndex;
 
       return {
         questionId: q._id,

@@ -29,6 +29,47 @@ class MockRedis {
     return this.store.delete(key) ? 1 : 0;
   }
 
+  async incr(key) {
+    const current = await this.get(key);
+    const num = (parseInt(current, 10) || 0) + 1;
+    const existing = this.store.get(key);
+    this.store.set(key, { value: num.toString(), expiry: existing?.expiry || null });
+    return num;
+  }
+
+  async expire(key, seconds) {
+    const existing = this.store.get(key);
+    if (!existing) return 0;
+    existing.expiry = Date.now() + seconds * 1000;
+    return 1;
+  }
+
+  pipeline() {
+    const commands = [];
+    const self = this;
+    return {
+      zincrby(key, inc, member) {
+        commands.push(() => self.zincrby ? self.zincrby(key, inc, member) : null);
+        return this;
+      },
+      incr(key) {
+        commands.push(() => self.incr(key));
+        return this;
+      },
+      expire(key, sec) {
+        commands.push(() => self.expire(key, sec));
+        return this;
+      },
+      async exec() {
+        const results = [];
+        for (const cmd of commands) {
+          results.push([null, await cmd()]);
+        }
+        return results;
+      },
+    };
+  }
+
   async exists(key) {
     const val = await this.get(key);
     return val !== null ? 1 : 0;

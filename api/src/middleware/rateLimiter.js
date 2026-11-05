@@ -21,21 +21,17 @@ function createRateLimiter({
     const key = `${prefix}:${identifier}:${Math.floor(Date.now() / windowMs)}`;
 
     try {
-      let count = 1;
-      const current = await redisClient.get(key);
+      const count = await redisClient.incr(key);
+      if (count === 1) {
+        await redisClient.expire(key, windowSec);
+      }
 
-      if (current !== null) {
-        count = parseInt(current, 10) + 1;
-        if (count > max) {
-          res.setHeader('Retry-After', windowSec);
-          return res.status(429).json({
-            error: message,
-            retryAfterSeconds: windowSec,
-          });
-        }
-        await redisClient.set(key, count.toString(), 'EX', windowSec);
-      } else {
-        await redisClient.set(key, '1', 'EX', windowSec);
+      if (count > max) {
+        res.setHeader('Retry-After', windowSec);
+        return res.status(429).json({
+          error: message,
+          retryAfterSeconds: windowSec,
+        });
       }
 
       res.setHeader('X-RateLimit-Limit', max);

@@ -28,8 +28,8 @@ router.get('/api/sprint', async (req, res, next) => {
     if (type === 'quick') questionCount = 5;
     else if (type === 'deep') questionCount = 15;
 
-    // 1. Fetch user
-    const user = await User.findById(req.userId);
+    // 1. Fetch user (read-only elo snapshot)
+    const user = await User.findById(req.userId, 'elo').lean();
     if (!user) return res.status(404).json({ error: 'User not found' });
 
     // 2. Call adaptive engine if in test mode, or fetch standard distribution for learn mode
@@ -43,7 +43,7 @@ router.get('/api/sprint', async (req, res, next) => {
       );
 
       if (engineResponse.questionIds && engineResponse.questionIds.length > 0) {
-        questions = await Question.find({ _id: { $in: engineResponse.questionIds } });
+        questions = await Question.find({ _id: { $in: engineResponse.questionIds } }).lean();
       }
     }
 
@@ -152,7 +152,7 @@ router.post(
 
       // 3. Fetch questions, score answers
       const questionIds = responses.map((r) => r.questionId);
-      const questions = await Question.find({ _id: { $in: questionIds } });
+      const questions = await Question.find({ _id: { $in: questionIds } }).lean();
       const questionMap = {};
       questions.forEach((q) => {
         questionMap[q._id.toString()] = q;
@@ -324,9 +324,11 @@ router.post(
         xpTotal: user.xpTotal,
         streak: {
           current: user.streak.current,
+          currentStreak: user.streak.current,
           freezesAvailable: user.streak.freezesAvailable,
           freezeUsed: streakUpdates.freezeUsed,
         },
+        leagueId,
         eloBefore,
         eloAfter,
         eloDeltas,

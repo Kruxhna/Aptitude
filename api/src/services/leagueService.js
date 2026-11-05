@@ -160,47 +160,65 @@ async function weeklyLeagueReset() {
   const weekStart = new Date(now);
   weekStart.setUTCDate(weekStart.getUTCDate() - 7);
 
-  // Process all users with any weekly activity
-  const cursor = User.find({ weeklyXP: { $gt: 0 } }).cursor();
+  // Batch process active users in chunks to avoid blocking event loop
+  const users = await User.find({ weeklyXP: { $gt: 0 } }, 'currentLeague weeklyXP').lean();
+  if (!users.length) {
+    console.log('[LeagueService] Weekly league reset completed: 0 active users');
+    return;
+  }
 
-  for await (const user of cursor) {
-    const oldTier = user.currentLeague || 'Bronze';
-    const newTier = computeTierForXP(user.weeklyXP);
-    const promoted = tierIndex(newTier) > tierIndex(oldTier);
-    const demoted = tierIndex(newTier) < tierIndex(oldTier);
+  const BATCH_SIZE = 100;
+  for (let i = 0; i < users.length; i += BATCH_SIZE) {
+    const batch = users.slice(i, i + BATCH_SIZE);
+    const historyDocs = [];
+    const bulkOps = [];
+    const pipeline = redisClient.pipeline ? redisClient.pipeline() : null;
 
-    // 1. Write analytics-grade history
-    await LeagueHistory.create({
-      userId: user._id,
-      league: newTier,
-      weeklyXP: user.weeklyXP,
-      weekStart,
-      weekEnd,
-      promoted,
-      demoted,
-    });
+    for (const user of batch) {
+      const oldTier = user.currentLeague || 'Bronze';
+      const newTier = computeTierForXP(user.weeklyXP);
+      const promoted = tierIndex(newTier) > tierIndex(oldTier);
+      const demoted = tierIndex(newTier) < tierIndex(oldTier);
 
-    // 2. Update user document
-    await User.findByIdAndUpdate(user._id, {
-      $set: { currentLeague: newTier, weeklyXP: 0 },
-      $push: {
-        leagueHistory: {
-          $each: [{ league: newTier, weekStart, weekEnd }],
-          $slice: -12, // Keep last 12 weeks
+      // 1. Prepare history document
+      historyDocs.push({
+        userId: user._id,
+        league: newTier,
+        weeklyXP: user.weeklyXP,
+        weekStart,
+        weekEnd,
+        promoted,
+        demoted,
+      });
+
+      // 2. Prepare user bulk update
+      bulkOps.push({
+        updateOne: {
+          filter: { _id: user._id },
+          update: {
+            $set: { currentLeague: newTier, weeklyXP: 0 },
+            $push: {
+              leagueHistory: {
+                $each: [{ league: newTier, weekStart, weekEnd }],
+                $slice: -12, // Keep last 12 weeks
+              },
+            },
+          },
         },
-      },
-    });
+      });
 
-    // 3. Move between league ZSETs
-    try {
-      if (oldTier !== newTier && redisClient.zrem) {
-        await redisClient.zrem(`league:${oldTier}`, user._id.toString());
+      // 3. Stage Redis ZSET migration
+      if (pipeline) {
+        if (oldTier !== newTier) {
+          pipeline.zrem(`league:${oldTier}`, user._id.toString());
+        }
+        pipeline.zadd(`league:${newTier}`, 0, user._id.toString());
       }
-      // Reset score in new tier ZSET to 0 for fresh week
-      if (redisClient.zadd) {
-        await redisClient.zadd(`league:${newTier}`, 0, user._id.toString());
-      }
-    } catch { /* Redis optional */ }
+    }
+
+    if (historyDocs.length > 0) await LeagueHistory.insertMany(historyDocs);
+    if (bulkOps.length > 0) await User.bulkWrite(bulkOps);
+    if (pipeline) await pipeline.exec().catch(() => {});
   }
 
   // 4. Clear all friend_leaderboard keys (they'll repopulate during the new week)

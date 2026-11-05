@@ -46,6 +46,10 @@ See: .planning/PROJECT.md (updated 2026-07-12)
 
 ## Recent Activity
 
+- 2026-11-05: Full-stack optimization pass completed across engine, api, and client services.
+  - Python engine: in-memory adaptive widening & optimized ELO speed factor (tests passed in 0.36s).
+  - API Gateway: circuit breaker in engineClient, batching in leagueService, atomic rate-limiting, .lean() on read queries, ESR MongoDB indexes, 7-day static caching (66/66 unit tests passed, end-to-end integration test passed).
+  - Client: Reanimated animation worklet cleanup on unmount, React.memo on PathNodeItem & ConfettiPiece, idempotent offline sync queue (31/31 client tests passed in 1.54s).
 - 2026-07-13: Phase 1 context gathered (Monorepo, DB Schema, and Docker Dev decisions locked)
 - 2026-07-12: Project initialized
 - 2026-07-12: Research completed (stack, features, architecture, pitfalls)

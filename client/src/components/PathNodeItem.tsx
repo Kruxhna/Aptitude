@@ -15,6 +15,7 @@ import Animated, {
   withSpring,
   Easing,
   interpolate,
+  cancelAnimation,
 } from 'react-native-reanimated';
 import { PathNode, SkillCategory, NodeState } from '../api';
 import { colors, duo } from '../theme';
@@ -56,7 +57,7 @@ const SKILL_THEMES: Record<SkillCategory, { bg: string; shadow: string; light: s
 
 export const NODE_SIZE = 72;
 
-export function PathNodeItem({ node, onPress, size = NODE_SIZE }: PathNodeItemProps) {
+export const PathNodeItem = React.memo(function PathNodeItem({ node, onPress, size = NODE_SIZE }: PathNodeItemProps) {
   const containerRef = useRef<View>(null);
   const theme = SKILL_THEMES[node.skill] || SKILL_THEMES.QUANTITATIVE;
   const isLocked = node.state === 'LOCKED';
@@ -105,6 +106,12 @@ export function PathNodeItem({ node, onPress, size = NODE_SIZE }: PathNodeItemPr
       pulseOpacity.value = 0;
       startTagBounce.value = 0;
     }
+
+    return () => {
+      cancelAnimation(pulseScale);
+      cancelAnimation(pulseOpacity);
+      cancelAnimation(startTagBounce);
+    };
   }, [isCurrent]);
 
   // ── Perfect State Shimmer Loop ───────────────────────────────
@@ -119,6 +126,10 @@ export function PathNodeItem({ node, onPress, size = NODE_SIZE }: PathNodeItemPr
         false
       );
     }
+
+    return () => {
+      cancelAnimation(shimmerPos);
+    };
   }, [isPerfect]);
 
   // ── Review State Wobble Loop ────────────────────────────────
@@ -137,6 +148,10 @@ export function PathNodeItem({ node, onPress, size = NODE_SIZE }: PathNodeItemPr
         false
       );
     }
+
+    return () => {
+      cancelAnimation(wobbleRotation);
+    };
   }, [isReview]);
 
   // ── Press Animation ──────────────────────────────────────────
@@ -306,7 +321,7 @@ export function PathNodeItem({ node, onPress, size = NODE_SIZE }: PathNodeItemPr
       </View>
     </View>
   );
-}
+});
 
 const styles = StyleSheet.create({
   container: {

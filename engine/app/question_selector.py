@@ -30,30 +30,26 @@ async def select_questions(skill_ratings: Dict[str, float], question_count: int)
             
         rating = skill_ratings.get(skill, 1000.0)
         
-        # Adaptive widening
-        band = 100
-        max_band = 300
+        # Single query at max_band = 300 to eliminate redundant DB round-trips; filter bands in memory
+        cursor = questions_col.find({
+            "skill": skill,
+            "active": True,
+            "difficulty": {"$gte": rating - 300, "$lte": rating + 300}
+        }, {"_id": 1, "difficulty": 1})
+        docs = await cursor.to_list(length=None)
         
+        # In-memory adaptive widening from band 100 up to 300 in steps of 50
         candidates = []
-        
-        while band <= max_band:
+        for band in (100, 150, 200, 250, 300):
             lower = rating - band
             upper = rating + band
-            
-            # Find matching active questions
-            cursor = questions_col.find({
-                "skill": skill,
-                "active": True,
-                "difficulty": {"$gte": lower, "$lte": upper}
-            }, {"_id": 1})
-            
-            docs = await cursor.to_list(length=None)
-            candidates = [str(doc["_id"]) for doc in docs if str(doc["_id"]) not in selected_ids]
-            
-            if len(candidates) >= target_count:
+            band_candidates = [
+                str(doc["_id"]) for doc in docs
+                if lower <= doc.get("difficulty", 1000) <= upper and str(doc["_id"]) not in selected_ids
+            ]
+            if len(band_candidates) >= target_count or band == 300:
+                candidates = band_candidates
                 break
-                
-            band += 50
             
         # Sample randomly from candidates (up to target_count)
         if len(candidates) > target_count:

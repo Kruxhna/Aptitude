@@ -27,7 +27,7 @@ let Audio: typeof import('expo-av').Audio | null = null;
 if (Platform.OS !== 'web') {
   try {
     const av = require('expo-av');
-    Audio = av.Audio;
+    Audio = av?.Audio || av?.default?.Audio || av;
   } catch {
     // expo-av not available — all sounds will silently no-op
   }

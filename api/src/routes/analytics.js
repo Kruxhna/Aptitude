@@ -20,7 +20,7 @@ function normalizeElo(elo) {
  */
 router.get('/api/analytics/progress', async (req, res, next) => {
   try {
-    const user = await User.findById(req.userId);
+    const user = await User.findById(req.userId, 'elo').lean();
     if (!user) return res.status(404).json({ error: 'User not found' });
 
     const skills = {};

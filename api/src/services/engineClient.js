@@ -4,43 +4,72 @@ const engineUrl = process.env.ENGINE_URL || 'http://engine:8000';
 
 const client = axios.create({
   baseURL: engineUrl,
-  timeout: 5000,
+  timeout: 3000,
   headers: {
     'Content-Type': 'application/json',
   },
 });
 
+// Lightweight in-memory circuit breaker
+const circuit = {
+  failures: 0,
+  lastFailureTime: 0,
+  threshold: 3,
+  cooldownMs: 15000,
+  isOpen() {
+    if (this.failures >= this.threshold) {
+      if (Date.now() - this.lastFailureTime < this.cooldownMs) {
+        return true;
+      }
+      // Half-open: allow probe request
+      this.failures = this.threshold - 1;
+    }
+    return false;
+  },
+  recordSuccess() {
+    this.failures = 0;
+  },
+  recordFailure() {
+    this.failures += 1;
+    this.lastFailureTime = Date.now();
+  },
+};
+
 /**
  * Call the adaptive engine to calculate the next set of questions.
- * @param {string} userId - The user ID
- * @param {object} skillRatings - The user's current ELO ratings { verbal, quantitative, logical, spatial }
- * @param {number} questionCount - Number of questions requested (optional)
- * @returns {Promise<object>} The engine's response
+ * Falls back gracefully to empty selection on engine failure or open circuit.
  */
 async function calculateNext(userId, skillRatings, questionCount = 10) {
+  if (circuit.isOpen()) {
+    console.warn('[EngineClient] Circuit open: skipping calculateNext, using fallback');
+    return { questionIds: [], fallback: true };
+  }
+
   try {
     const response = await client.post('/calculate-next', {
       userId,
       skillRatings,
       questionCount,
     });
+    circuit.recordSuccess();
     return response.data;
   } catch (error) {
-    console.error('Error calling engine /calculate-next:', error.message);
-    throw new Error(`Engine calculation failed: ${error.message}`);
+    circuit.recordFailure();
+    console.warn('[EngineClient] calculateNext error, falling back:', error.message);
+    return { questionIds: [], fallback: true };
   }
 }
 
 /**
  * Call the adaptive engine to update user ratings after a sprint.
- * @param {string} userId - The user ID
- * @param {Array} responses - Array of response items { questionId, skill, questionDifficulty, answer, correct, timeMs }
- * @param {object} currentRatings - The user's current ELO ratings
- * @param {number} sessionsCompleted - Number of sessions user has completed
- * @param {number|undefined} kFactorOverride - Optional K-factor override (e.g. 16 for Learn mode)
- * @returns {Promise<object>} The engine's response (new ratings and XP)
+ * Falls back to local ratings retention + XP calculation if engine fails.
  */
 async function updateRating(userId, responses, currentRatings, sessionsCompleted, kFactorOverride) {
+  if (circuit.isOpen()) {
+    console.warn('[EngineClient] Circuit open: calculating rating changes locally');
+    return fallbackUpdateRating(responses, currentRatings);
+  }
+
   try {
     const payload = {
       userId,
@@ -52,14 +81,38 @@ async function updateRating(userId, responses, currentRatings, sessionsCompleted
       payload.kFactorOverride = kFactorOverride;
     }
     const response = await client.post('/update-rating', payload);
+    circuit.recordSuccess();
     return response.data;
   } catch (error) {
-    console.error('Error calling engine /update-rating:', error.message);
-    throw new Error(`Engine rating update failed: ${error.message}`);
+    circuit.recordFailure();
+    console.warn('[EngineClient] updateRating error, using local fallback:', error.message);
+    return fallbackUpdateRating(responses, currentRatings);
   }
+}
+
+function fallbackUpdateRating(responses = [], currentRatings = {}) {
+  let xpEarned = 0;
+  const PAR_TIME_MS = 30000;
+  for (const resp of responses) {
+    if (resp.correct) {
+      const timeMs = resp.timeMs || PAR_TIME_MS;
+      let multiplier = 1.0;
+      if (timeMs < PAR_TIME_MS) {
+        multiplier += Math.max(0, (PAR_TIME_MS - timeMs) / PAR_TIME_MS) * 0.5;
+      }
+      xpEarned += Math.round(10 * multiplier);
+    }
+  }
+  return {
+    newRatings: { ...currentRatings },
+    xpEarned,
+    fallback: true,
+  };
 }
 
 module.exports = {
   calculateNext,
   updateRating,
+  circuit,
 };
+

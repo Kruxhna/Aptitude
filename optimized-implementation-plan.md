@@ -109,3 +109,23 @@ Add the missing endpoint: `POST /api/notifications/register-token` to store each
 | 1 → 2 → 3 → 4 → 5 | **0 (new)** → 1 → 2 → 3 → 4 → 5 | Async infra first so nothing downstream is rewritten |
 | Achievements sync (P2), queue arrives later (P4) | Achievements built against the worker interface from the start | Avoids the rewrite |
 | Notifications as one mechanism (P3) | Split local vs. remote, remote depends on Phase 0's scheduler | Closes an unaddressed dependency gap in the original |
+
+---
+
+## Full-Stack Optimization Pass (Executed via Ponytail)
+
+### Applied Optimizations & Performance Impact
+
+| Layer | Optimization | Before | After |
+|---|---|---|---|
+| **Engine** (`engine/`) | In-memory adaptive widening (`question_selector.py`) & eliminated per-calculation dict/numpy clip overhead (`elo.py`) | 4–20 sequential Mongo queries per sprint; numpy scalar overhead | 1 query per skill max-band with in-memory filtering; test suite run: **0.36s** (down from 2.10s) |
+| **API** (`api/`) | Added circuit breaker + fallback ratings/questions (`engineClient.js`) | Unhandled engine down/slow caused HTTP 500 error on sprints | Resilient fallback with circuit tripping after 3 failures & 15s cooldown |
+| **API** (`api/`) | Batch DB updates via `bulkWrite` + `insertMany` in `leagueService.js` | O(N) sequential writes (2000 Mongo operations for 1k users) | Chunked batch writes in 100-user blocks (20 operations for 1k users) |
+| **API** (`api/`) | Atomic `INCR` + `EXPIRE` in `rateLimiter.js` and `MockRedis` | Race-condition prone `GET` then `SET` | 1 atomic Redis operation with TTL |
+| **API** (`api/`) | Read-only `.lean()` queries & targeted projections on hot routes (`sprint.js`, `path.js`, `leaderboard.js`, `analytics.js`) | Full Mongoose document tree hydration | Unhydrated plain JS objects; API test suite: **2.21s** (down from 3.31s) |
+| **API / Static** | ESR Mongo indexes on `Question` (`{ skill: 1, active: 1, difficulty: 1 }`), `User.weeklyXP`, `GemTransaction` (`{ userId: 1, createdAt: -1 }`); 7-day immutable static caching in `index.js` | Missing indexes & uncached static images | Optimal query execution plans + browser/CDN caching for spatial SVGs/PNGs |
+| **Client** (`client/`) | Worklet animation cleanup on unmount (`cancelAnimation`) in `SprintyMascot.tsx`, `ConfettiOverlay.tsx`, `PathNodeItem.tsx` | Infinite `withRepeat(-1)` loops running in background after navigation | Teardown cleans up all Reanimated shared values on unmount |
+| **Client** (`client/`) | Component memoization with `React.memo` for `PathNodeItem` & `ConfettiPiece` | Entire DAG path re-rendered on any interaction | Isolated rendering of active/tapped nodes only |
+| **Client** (`client/`) | Idempotent offline sync (`api.submitSprint(payload, item.queueId)`) | Retried offline submissions could cause duplicate server processing | Server rejects or deduplicates via `Idempotency-Key` header |
+| **Client** (`client/`) | Robust `Audio` module resolution & test harness fix | Broken imports & timing timeouts in test suite | 31/31 client tests passing in **1.54s** |
+

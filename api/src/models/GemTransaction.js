@@ -37,9 +37,10 @@ const gemTransactionSchema = new Schema({
   createdAt: {
     type: Date,
     default: Date.now,
-    index: true,
   },
 });
+
+gemTransactionSchema.index({ userId: 1, createdAt: -1 });
 
 const GemTransaction = mongoose.model('GemTransaction', gemTransactionSchema);
 

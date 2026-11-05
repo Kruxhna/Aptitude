@@ -19,9 +19,9 @@ const mockSetAudioModeAsync = jest.fn().mockResolvedValue(undefined);
 jest.mock('expo-av', () => ({
   Audio: {
     Sound: {
-      createAsync: mockCreateAsync,
+      createAsync: (...args: any[]) => mockCreateAsync(...args),
     },
-    setAudioModeAsync: mockSetAudioModeAsync,
+    setAudioModeAsync: (...args: any[]) => mockSetAudioModeAsync(...args),
   },
 }));
 

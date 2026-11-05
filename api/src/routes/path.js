@@ -272,7 +272,7 @@ function computeNodeStates(topology, userProgress, userElo) {
  */
 router.get('/api/path/tree', async (req, res, next) => {
   try {
-    const user = await User.findById(req.userId);
+    const user = await User.findById(req.userId, 'pathProgress elo');
     if (!user) {
       return res.status(404).json({ error: 'User not found' });
     }

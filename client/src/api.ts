@@ -358,11 +358,15 @@ export const api = {
     }
   },
 
-  submitSprint: async (payload: {
-    sprintId: string;
-    responses: any[];
-  }): Promise<SprintSubmissionResponse> => {
-    const response = await apiClient.post('/sprint/submit', payload);
+  submitSprint: async (
+    payload: {
+      sprintId: string;
+      responses: any[];
+    },
+    idempotencyKey?: string
+  ): Promise<SprintSubmissionResponse> => {
+    const headers = idempotencyKey ? { 'Idempotency-Key': idempotencyKey } : undefined;
+    const response = await apiClient.post('/sprint/submit', payload, { headers });
     return response.data;
   },
 

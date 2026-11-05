@@ -17,6 +17,7 @@ import Animated, {
   withSpring,
   Easing,
   interpolate,
+  cancelAnimation,
 } from 'react-native-reanimated';
 import { SpriteAnimator } from './SpriteAnimator';
 import { MascotEmotion, CostumeId } from '../mascot/types';
@@ -178,6 +179,17 @@ export function SprintyMascot({
         );
         break;
     }
+
+    return () => {
+      cancelAnimation(hoverY);
+      cancelAnimation(wobbleX);
+      cancelAnimation(headshakeRotate);
+      cancelAnimation(jumpScale);
+      cancelAnimation(zzzFloatY);
+      cancelAnimation(zzzOpacity);
+      cancelAnimation(sweatDropY);
+      cancelAnimation(sweatOpacity);
+    };
   }, [currentEmotion]);
 
   const mascotAnimStyle = useAnimatedStyle(() => ({

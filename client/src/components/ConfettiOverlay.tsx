@@ -7,6 +7,7 @@ import Animated, {
   withDelay,
   Easing,
   runOnJS,
+  cancelAnimation,
 } from 'react-native-reanimated';
 import { useAccessibility } from '../services/AccessibilityProvider';
 
@@ -32,7 +33,7 @@ interface ParticleProps {
   delay: number;
 }
 
-function ConfettiPiece({ startX, color, size, duration, delay }: ParticleProps) {
+const ConfettiPiece = React.memo(function ConfettiPiece({ startX, color, size, duration, delay }: ParticleProps) {
   const translateY = useSharedValue(-50);
   const translateX = useSharedValue(startX);
   const rotation = useSharedValue(0);
@@ -58,6 +59,13 @@ function ConfettiPiece({ startX, color, size, duration, delay }: ParticleProps) 
       delay + duration * 0.7,
       withTiming(0, { duration: duration * 0.3 })
     );
+
+    return () => {
+      cancelAnimation(translateY);
+      cancelAnimation(translateX);
+      cancelAnimation(rotation);
+      cancelAnimation(opacity);
+    };
   }, []);
 
   const particleStyle = useAnimatedStyle(() => ({
@@ -83,7 +91,7 @@ function ConfettiPiece({ startX, color, size, duration, delay }: ParticleProps) 
       ]}
     />
   );
-}
+});
 
 interface ConfettiOverlayProps {
   visible: boolean;

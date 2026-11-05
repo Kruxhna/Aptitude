@@ -5,6 +5,7 @@ const express = require('express');
 const cors = require('cors');
 const helmet = require('helmet');
 const path = require('path');
+const fs = require('fs');
 
 const { connectDB } = require('./config/db');
 const redis = require('./config/redis');
@@ -36,9 +37,18 @@ app.use(cors());
 app.use(express.json());
 app.use(mockUserMiddleware);
 
-// --- Static Assets (Spatial Images) ---
-app.use(express.static(path.join(__dirname, '../public')));
-app.use('/spatial', express.static(path.join(__dirname, '../public/spatial')));
+// --- Static Assets (Spatial Images with 7-day immutable caching) ---
+const publicDir = fs.existsSync(path.join(__dirname, '../../public'))
+  ? path.join(__dirname, '../../public')
+  : path.join(__dirname, '../public');
+const staticConfig = {
+  maxAge: '7d',
+  immutable: true,
+  etag: true,
+  lastModified: true,
+};
+app.use(express.static(publicDir, staticConfig));
+app.use('/spatial', express.static(path.join(publicDir, 'spatial'), staticConfig));
 
 // --- Routes ---
 app.use(healthRoutes);

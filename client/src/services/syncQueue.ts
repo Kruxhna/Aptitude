@@ -136,10 +136,13 @@ export async function flushOfflineQueue(): Promise<{ syncedCount: number; failed
 
   for (const item of queue) {
     try {
-      const response: SprintSubmissionResponse = await api.submitSprint({
-        sprintId: item.sprintId,
-        responses: item.responses,
-      });
+      const response: SprintSubmissionResponse = await api.submitSprint(
+        {
+          sprintId: item.sprintId,
+          responses: item.responses,
+        },
+        item.queueId
+      );
 
       if (response) {
         syncedCount++;

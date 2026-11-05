@@ -1,5 +1,11 @@
-import numpy as np
 from typing import Dict, Any, List
+
+TIME_BUDGETS_SEC = {
+    'verbal': 45.0,
+    'quantitative': 60.0,
+    'logical': 90.0,
+    'spatial': 60.0,
+}
 
 def expected_score(user_rating: float, question_difficulty: float) -> float:
     """Calculate the expected score (probability of getting it right)."""
@@ -10,31 +16,11 @@ def calculate_speed_factor(time_ms: int, skill: str, is_correct: bool) -> float:
     if not is_correct:
         return 1.0
         
-    time_budgets_sec = {
-        'verbal': 45.0,
-        'quantitative': 60.0,
-        'logical': 90.0,
-        'spatial': 60.0
-    }
-    
-    # Default to 60s if skill not found
-    budget_sec = time_budgets_sec.get(skill, 60.0)
+    budget_sec = TIME_BUDGETS_SEC.get(skill, 60.0)
     time_sec = time_ms / 1000.0
-    
-    # Speed factor = remaining_time / total_time
-    # clamped between 0.5 and 1.5
-    remaining = max(0, budget_sec - time_sec)
-    factor = remaining / budget_sec
-    
-    # Shift factor so that perfectly fast = 1.5, half time = 1.0, out of time = 0.5
-    # Wait, the formula D-14 says: speed_factor = remaining_time / total_time clamped to [0.5, 1.5]
-    # If we just do remaining/total, it goes from 1.0 (instant) down to 0.0 (out of time).
-    # To map to [0.5, 1.5], let's use: 0.5 + (remaining/budget_sec)
-    # E.g. instant = 0.5 + 1.0 = 1.5
-    # taking all the time = 0.5 + 0.0 = 0.5
-    
-    mapped_factor = 0.5 + factor
-    return float(np.clip(mapped_factor, 0.5, 1.5))
+    remaining = max(0.0, budget_sec - time_sec)
+    mapped_factor = 0.5 + (remaining / budget_sec)
+    return min(1.5, max(0.5, mapped_factor))
 
 def compute_k_factor(sessions_completed: int) -> float:
     """Linear decay of K factor from 40 to 20 over 10 sessions."""

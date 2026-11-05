@@ -59,8 +59,8 @@ const questionSchema = new Schema(
   }
 );
 
-// Compound index for querying active questions of a specific skill and difficulty
-questionSchema.index({ skill: 1, difficulty: 1, active: 1 });
+// Compound index for querying active questions of a specific skill and difficulty (ESR rule)
+questionSchema.index({ skill: 1, active: 1, difficulty: 1 });
 
 // Secondary index for type-filtered queries
 questionSchema.index({ type: 1, skill: 1 });
