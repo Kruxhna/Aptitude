@@ -1,344 +1,246 @@
-/**
- * HomeProgressArtwork.tsx
- * Decorative amber/teal bands, briefcase & star motifs, study photo, the wide
- * completion gauge and the three frosted Home controls.
- *
- * All decorative pieces pass touches through; only the controls are pressable.
- */
-
-import React, { useMemo, useState } from 'react';
-import { View, Text, StyleSheet, Pressable, Platform } from 'react-native';
-import Svg, { Path, Circle } from 'react-native-svg';
+import { StyleSheet, Text, View } from 'react-native';
+import Svg, { Path } from 'react-native-svg';
 import { Image } from 'expo-image';
-import { buildGaugeGeometry, HOME_COLORS, CardStatus } from './homeTheme';
+import type { PathNode } from '../../api';
+import { HomeButton } from './HomeButton';
+import { HomeProgressDial } from './HomeProgressDial';
+import { HOME_COLORS, type CardStatus, type HomeTypography } from './homeTheme';
 import { STUDY_PHOTO } from './assets';
 
-const sansFont = Platform.select({
-  ios: 'System',
-  android: 'sans-serif',
-  default: 'sans-serif',
-});
-
-export interface HomeProgressArtworkProps {
-  /** Measured width of the Home column (capped at 440 dp on wide screens). */
+interface HomeProgressArtworkProps {
   width: number;
   fraction: number;
   percent: number;
+  progressDescription: string;
   status: CardStatus;
+  lessons: PathNode[];
   soundEnabled: boolean;
   playLabel: string;
   playAccessibilityLabel: string;
-  fontFamily?: string;
+  typography: HomeTypography;
+  fontScale: number;
+  reducedMotion: boolean;
   onPressSound: () => void;
   onPressPlay: () => void;
   onPressLessons: () => void;
+  onSelectLesson: (nodeId: string) => void;
+  onActivateLesson: (node: PathNode) => void;
+  onPressChooseSprint: () => void;
+  onPressLeague: () => void;
 }
 
-interface ControlButtonProps {
-  label: string;
-  size: number;
-  onPress: () => void;
-  strong?: boolean;
-  children: React.ReactNode;
-}
-
-function ControlButton({ label, size, onPress, strong, children }: ControlButtonProps) {
-  const [focused, setFocused] = useState(false);
-  return (
-    <Pressable
-      onPress={onPress}
-      onFocus={() => setFocused(true)}
-      onBlur={() => setFocused(false)}
-      accessibilityRole="button"
-      accessibilityLabel={label}
-      style={({ pressed }) => [
-        styles.control,
-        {
-          width: size,
-          height: size,
-          borderRadius: size / 2,
-          backgroundColor: strong ? HOME_COLORS.frostedStrong : HOME_COLORS.frosted,
-        },
-        focused && styles.controlFocused,
-        pressed && styles.controlPressed,
-      ]}
-    >
-      {children}
-    </Pressable>
-  );
-}
+const shortcuts = [
+  { title: 'Sprint', glyph: 'M13 2 4 14h7l-1 8 10-12h-7l1-8Z', color: HOME_COLORS.cream },
+  { title: 'League', glyph: 'm12 2.5 2.8 5.7 6.2.9-4.5 4.4 1.1 6.2-5.6-3-5.6 3 1.1-6.2L3 9.1l6.2-.9L12 2.5Z', color: HOME_COLORS.amberSoft },
+] as const;
 
 export function HomeProgressArtwork({
   width,
   fraction,
   percent,
+  progressDescription,
   status,
+  lessons,
   soundEnabled,
   playLabel,
   playAccessibilityLabel,
-  fontFamily,
+  typography,
+  fontScale,
+  reducedMotion,
   onPressSound,
   onPressPlay,
   onPressLessons,
+  onSelectLesson,
+  onActivateLesson,
+  onPressChooseSprint,
+  onPressLeague,
 }: HomeProgressArtworkProps) {
-  const height = Math.round(width * 1.04);
-  const gauge = useMemo(() => buildGaugeGeometry(fraction), [fraction]);
-  const showGauge = status === 'ready';
-
-  const photoSize = Math.round(width * 0.36);
-  const scale = Math.max(0.8, Math.min(1.12, width / 358));
-  const sideControl = Math.round(64 * scale);
-  const playControl = Math.round(96 * scale);
+  const stageHeight = Math.round(Math.min(width * 0.46, 198) + Math.max(0, fontScale - 1.2) * 30);
+  const photoSize = Math.min(150, Math.round(width * 0.35));
+  const shortcutSize = Math.round(Math.min(72, Math.max(50, width * 0.18)));
+  const sideSize = Math.round(Math.min(76, Math.max(56, width * 0.175)));
+  const playSize = Math.round(Math.min(104, Math.max(80, width * 0.25)));
 
   return (
-    <View style={[styles.root, { height }]}>
-      {/* Amber crest + teal crest + motifs + gauge (decorative, touch-through) */}
-      <View style={StyleSheet.absoluteFill} pointerEvents="none" accessible={false}>
-        <Svg
-          width="100%"
-          height="100%"
-          viewBox="0 0 360 390"
-          preserveAspectRatio="none"
-          accessibilityElementsHidden={true}
+    <View>
+      <View style={{ height: stageHeight }}>
+        <View pointerEvents="none" style={StyleSheet.absoluteFill}>
+          <Svg
+            width="100%"
+            height="100%"
+            viewBox="0 0 360 170"
+            preserveAspectRatio="none"
+            accessibilityElementsHidden
+            importantForAccessibility="no-hide-descendants"
+          >
+            <Path d="M0 43 Q180 -41 360 43 V170 H0Z" fill={HOME_COLORS.amber} />
+            <Path
+              d="M3 139 Q172 36 357 132"
+              stroke="#9C5B17"
+              strokeOpacity={0.48}
+              strokeWidth={5}
+              strokeDasharray="2 12"
+              strokeLinecap="round"
+              fill="none"
+            />
+            <Path
+              d="M0 166 Q82 112 167 102 L176 90 Q180 85 184 90 L193 102 Q278 112 360 166 V170 H0Z"
+              fill={HOME_COLORS.teal}
+            />
+          </Svg>
+        </View>
+
+        <View
+          pointerEvents="none"
+          accessibilityElementsHidden
           importantForAccessibility="no-hide-descendants"
+          style={[
+            styles.photoWrap,
+            { width: photoSize, height: photoSize, top: stageHeight * 0.25 },
+          ]}
         >
-          {/* Broad amber band with a shallow crest */}
-          <Path d="M 0 58 Q 180 -18 360 58 L 360 390 L 0 390 Z" fill={HOME_COLORS.amber} />
+          <Svg width={23} height={30} viewBox="0 0 23 30" style={styles.photoTail}>
+            <Path d="M2 2 21 3 6 26Z" fill={HOME_COLORS.cream} stroke={HOME_COLORS.cream} strokeWidth={2} strokeLinejoin="round" />
+          </Svg>
+          <View style={styles.photoFrame}>
+            <Image testID="study-photo" source={STUDY_PHOTO} style={styles.photo} contentFit="cover" />
+          </View>
+        </View>
 
-          {/* Overlapping teal section */}
-          <Path d="M 0 182 Q 180 62 360 182 L 360 390 L 0 390 Z" fill={HOME_COLORS.teal} />
-
-          {/* Briefcase motif on the amber crest */}
-          <Circle cx="180" cy="66" r="34" fill={HOME_COLORS.cream} />
-          <Path
-            d="M 166 62 L 166 57 A 6 6 0 0 1 178 57 L 178 62"
-            stroke={HOME_COLORS.ink}
-            strokeWidth={3}
-            fill="none"
-          />
-          <Path
-            d="M 158 62 L 202 62 A 5 5 0 0 1 207 67 L 207 86 A 5 5 0 0 1 202 91 L 158 91 A 5 5 0 0 1 153 86 L 153 67 A 5 5 0 0 1 158 62 Z"
-            fill={HOME_COLORS.ink}
-          />
-          <Circle cx="180" cy="75" r="3.5" fill={HOME_COLORS.amber} />
-
-          {/* Star motif on the amber band */}
-          <Circle cx="292" cy="108" r="35" fill={HOME_COLORS.amberSoft} />
-          <Path
-            d="M 292 89 L 297 101 L 310 102 L 300 110 L 303 123 L 292 116 L 281 123 L 284 110 L 274 102 L 287 101 Z"
-            fill={HOME_COLORS.amber}
-            stroke={HOME_COLORS.ink}
-            strokeWidth={2}
-          />
-          <Path d="M 268 82 L 274 86 M 312 132 L 318 136 M 314 84 L 318 79" stroke={HOME_COLORS.ink} strokeWidth={2.5} />
-
-          {/* Wide completion gauge across the teal section */}
-          {showGauge && (
-            <>
-              <Path
-                testID="gauge-track-arc"
-                d={gauge.trackPath}
-                stroke={HOME_COLORS.trackDotted}
-                strokeWidth={7}
-                strokeDasharray="4 10"
-                strokeLinecap="round"
-                fill="none"
-              />
-              {gauge.progressPath && (
-                <Path
-                  testID="gauge-progress-arc"
-                  d={gauge.progressPath}
-                  stroke={HOME_COLORS.cream}
-                  strokeWidth={7}
-                  strokeLinecap="round"
-                  fill="none"
-                />
-              )}
-              {fraction > 0 && (
-                <>
-                  <Circle
-                    testID="gauge-tip-dot"
-                    cx={gauge.tipX}
-                    cy={gauge.tipY}
-                    r={11}
-                    fill={HOME_COLORS.ink}
-                  />
-                  <Circle cx={gauge.tipX} cy={gauge.tipY} r={4.5} fill={HOME_COLORS.cream} />
-                </>
-              )}
-            </>
-          )}
-        </Svg>
-      </View>
-
-      {/* Cream-rimmed study photo anchored left across the amber/teal boundary */}
-      <View
-        style={[
-          styles.photoWrap,
-          {
-            left: Math.round(width * 0.04),
-            top: Math.round(height * 0.2),
-            width: photoSize,
-            height: photoSize,
-            borderRadius: photoSize / 2,
-          },
-        ]}
-        pointerEvents="none"
-        accessible={false}
-        accessibilityElementsHidden={true}
-        importantForAccessibility="no-hide-descendants"
-      >
-        <Image
-          testID="study-photo"
-          source={STUDY_PHOTO}
-          style={styles.photo}
-          contentFit="cover"
-          accessible={false}
-        />
-      </View>
-
-      {/* Readable percentage + frosted controls on the teal surface */}
-      <View style={styles.bottomStack}>
-        {showGauge && (
-          <View style={styles.percentPill}>
-            <Text
-              style={[
-                styles.percentText,
-                fontFamily ? { fontFamily } : undefined,
-              ]}
+        <View pointerEvents="box-none" style={[styles.shortcutRow, { top: stageHeight * 0.09 }]}>
+          {shortcuts.map(({ title, glyph, color }, index) => (
+            <HomeButton
+              key={title}
+              reducedMotion={reducedMotion}
+              accessibilityLabel={`Open ${title}`}
+              onPress={index === 0 ? onPressChooseSprint : onPressLeague}
+              style={[styles.shortcut, index === 1 && { marginTop: stageHeight * 0.14 }]}
             >
-              {percent}% complete
-            </Text>
+              <View style={[styles.shortcutDisc, { backgroundColor: color, width: shortcutSize, height: shortcutSize }]}>
+                <Svg width={27} height={27} viewBox="0 0 24 24" accessibilityElementsHidden>
+                  <Path d={glyph} fill={HOME_COLORS.ink} strokeLinejoin="round" />
+                </Svg>
+              </View>
+              <Text style={[styles.shortcutLabel, typography.label]}>{title}</Text>
+            </HomeButton>
+          ))}
+        </View>
+      </View>
+
+      <View style={styles.controlsBand}>
+        {status === 'ready' && (
+          <View style={{ marginTop: -Math.round(Math.min(40, width * 0.10)) }}>
+            <HomeProgressDial
+              width={width}
+              fraction={fraction}
+              percent={percent}
+              progressDescription={progressDescription}
+              lessons={lessons}
+              typography={typography}
+              onSelectLesson={onSelectLesson}
+              onActivateLesson={onActivateLesson}
+            />
           </View>
         )}
 
-        <View style={styles.controlsRow}>
-          <ControlButton
-            label={
-              soundEnabled
-                ? 'Sound effects on. Tap to turn off'
-                : 'Sound effects off. Tap to turn on'
-            }
-            size={sideControl}
+        <View style={styles.controlsRow} testID="home-controls">
+          <HomeButton
+            reducedMotion={reducedMotion}
+            accessibilityLabel={soundEnabled ? 'Sound effects on. Tap to turn off' : 'Sound effects off. Tap to turn on'}
             onPress={onPressSound}
+            style={[styles.sideControl, { width: sideSize, height: sideSize }]}
           >
-            <Svg width={26} height={26} viewBox="0 0 24 24" accessibilityElementsHidden={true}>
-              <Path d="M 3 9 L 7 9 L 12 5 L 12 19 L 7 15 L 3 15 Z" fill={HOME_COLORS.cream} />
-              {soundEnabled ? (
-                <Path
-                  d="M 15.5 9 A 4.5 4.5 0 0 1 15.5 15 M 18 6.5 A 8 8 0 0 1 18 17.5"
-                  stroke={HOME_COLORS.cream}
-                  strokeWidth={2}
-                  fill="none"
-                />
-              ) : (
-                <Path d="M 15 9 L 21 15 M 21 9 L 15 15" stroke={HOME_COLORS.cream} strokeWidth={2} />
-              )}
+            <Svg width={25} height={25} viewBox="0 0 24 24" accessibilityElementsHidden>
+              <Path d="M3 9h4l5-4v14l-5-4H3Z" fill={HOME_COLORS.ink} />
+              <Path
+                d={soundEnabled ? 'M15 9a4 4 0 0 1 0 6m3-8a7 7 0 0 1 0 10' : 'm16 9 6 6m0-6-6 6'}
+                stroke={HOME_COLORS.ink}
+                strokeWidth={2}
+                strokeLinecap="round"
+                fill="none"
+              />
             </Svg>
-          </ControlButton>
+          </HomeButton>
 
-          <ControlButton
-            label={playAccessibilityLabel}
-            size={playControl}
-            strong
+          <HomeButton
+            reducedMotion={reducedMotion}
+            accessibilityLabel={playAccessibilityLabel}
             onPress={onPressPlay}
+            style={[styles.playControl, { width: playSize, height: playSize }]}
           >
-            <View style={[styles.playInner, { width: playControl - 18, height: playControl - 18, borderRadius: (playControl - 18) / 2 }]}>
-              <Svg width={30} height={30} viewBox="0 0 24 24" accessibilityElementsHidden={true}>
-                <Path d="M 8 5.5 L 8 18.5 L 19 12 Z" fill={HOME_COLORS.ink} />
+            <View style={[styles.playInner, { width: playSize - 18, height: playSize - 18 }]}>
+              <Svg width={30} height={30} viewBox="0 0 24 24" accessibilityElementsHidden>
+                <Path
+                  d={playLabel === 'Start sprint' ? 'M8 6Q8 4 10 5l10 6q2 1 0 2l-10 6q-2 1-2-1Z' : 'M4 5h16v3H4Zm0 6h13v3H4Zm0 6h16v3H4Z'}
+                  fill={HOME_COLORS.ink}
+                />
               </Svg>
             </View>
-          </ControlButton>
+          </HomeButton>
 
-          <ControlButton label="Open lesson list" size={sideControl} onPress={onPressLessons}>
-            <Svg width={26} height={26} viewBox="0 0 24 24" accessibilityElementsHidden={true}>
-              <Path d="M 4 6 L 20 6 M 4 12 L 20 12 M 4 18 L 20 18" stroke={HOME_COLORS.cream} strokeWidth={2.4} />
-              <Circle cx="7" cy="6" r="1.8" fill={HOME_COLORS.cream} />
-              <Circle cx="7" cy="12" r="1.8" fill={HOME_COLORS.cream} />
-              <Circle cx="7" cy="18" r="1.8" fill={HOME_COLORS.cream} />
+          <HomeButton
+            reducedMotion={reducedMotion}
+            accessibilityLabel="Open lesson list"
+            onPress={onPressLessons}
+            style={[styles.sideControl, { width: sideSize, height: sideSize }]}
+          >
+            <Svg width={25} height={25} viewBox="0 0 24 24" accessibilityElementsHidden>
+              <Path d="M4 6h1m4 0h11M4 12h1m4 0h11M4 18h1m4 0h11" stroke={HOME_COLORS.ink} strokeWidth={2.4} strokeLinecap="round" />
             </Svg>
-          </ControlButton>
+          </HomeButton>
         </View>
-
-        <Text style={[styles.playLabel, fontFamily ? { fontFamily } : undefined]}>{playLabel}</Text>
+        <Text style={[styles.playLabel, typography.label]}>{playLabel}</Text>
       </View>
     </View>
   );
 }
 
 const styles = StyleSheet.create({
-  root: {
-    width: '100%',
-    backgroundColor: HOME_COLORS.cream,
-    overflow: 'hidden',
-  },
-  photoWrap: {
-    position: 'absolute',
+  photoWrap: { position: 'absolute', left: '4%', zIndex: 2 },
+  photoFrame: {
+    flex: 1,
     borderWidth: 4,
-    borderColor: HOME_COLORS.cream,
-    overflow: 'hidden',
-    shadowColor: HOME_COLORS.ink,
-    shadowOffset: { width: 0, height: 3 },
-    shadowOpacity: 0.2,
-    shadowRadius: 7,
-    elevation: 4,
-  },
-  photo: {
-    width: '100%',
-    height: '100%',
-  },
-  bottomStack: {
-    position: 'absolute',
-    left: 0,
-    right: 0,
-    bottom: 18,
-    alignItems: 'center',
-    gap: 10,
-  },
-  percentPill: {
-    backgroundColor: HOME_COLORS.deepTeal,
-    paddingHorizontal: 18,
-    paddingVertical: 6,
     borderRadius: 999,
+    borderColor: HOME_COLORS.cream,
+    backgroundColor: HOME_COLORS.creamMuted,
+    overflow: 'hidden',
   },
-  percentText: {
-    fontFamily: sansFont,
-    fontSize: 15,
-    fontWeight: '800',
-    color: HOME_COLORS.cream,
+  photoTail: { position: 'absolute', right: -8, top: '15%' },
+  photo: { width: '100%', height: '100%' },
+  shortcutRow: {
+    position: 'absolute',
+    flexDirection: 'row',
+    alignItems: 'flex-start',
+    justifyContent: 'space-between',
+    left: '43%',
+    right: '7%',
+    gap: 4,
   },
+  shortcut: { gap: 3, borderRadius: 20, flexShrink: 1 },
+  shortcutDisc: { alignItems: 'center', justifyContent: 'center', borderRadius: 999 },
+  shortcutLabel: { color: HOME_COLORS.ink, fontSize: 13, textAlign: 'center' },
+  controlsBand: { backgroundColor: HOME_COLORS.teal, paddingBottom: 16 },
   controlsRow: {
-    width: '100%',
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'space-evenly',
-    paddingHorizontal: 16,
+    paddingTop: 10,
   },
-  control: {
-    alignItems: 'center',
-    justifyContent: 'center',
-    borderWidth: 2,
-    borderColor: 'rgba(253, 252, 232, 0.28)',
-  },
-  controlFocused: {
-    borderColor: HOME_COLORS.cream,
-    borderWidth: 3,
-  },
-  controlPressed: {
-    opacity: 0.82,
-  },
+  sideControl: { borderRadius: 999, backgroundColor: '#89C2B6' },
+  playControl: { borderRadius: 999, backgroundColor: HOME_COLORS.tealSoft },
   playInner: {
     alignItems: 'center',
     justifyContent: 'center',
-    backgroundColor: HOME_COLORS.frosted,
+    borderWidth: 3,
+    borderColor: HOME_COLORS.cream,
+    borderRadius: 999,
+    backgroundColor: '#94C7BD',
   },
   playLabel: {
-    fontFamily: sansFont,
-    fontSize: 13,
-    fontWeight: '800',
-    color: HOME_COLORS.cream,
-    letterSpacing: 0.3,
+    color: HOME_COLORS.ink,
+    fontSize: 15,
+    paddingHorizontal: 18,
+    paddingTop: 5,
+    textAlign: 'center',
   },
 });
-
-export default HomeProgressArtwork;

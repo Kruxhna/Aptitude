@@ -4,6 +4,12 @@ const { renderToStaticMarkup } = require('react-dom/server');
 const mockLightTap = jest.fn();
 let mockDimensions = { width: 390, height: 844, scale: 2, fontScale: 1 };
 const mockButtonHandlers: Record<string, () => void> = {};
+let mockDialTap: (() => void) | undefined;
+let mockDialGesture: {
+  onPanResponderGrant: () => void;
+  onPanResponderMove: (event: unknown, gesture: { dx: number }) => void;
+  onPanResponderRelease: (event: unknown, gesture: { dx: number }) => void;
+};
 
 jest.mock('react-native', () => {
   const React = require('react');
@@ -17,6 +23,7 @@ jest.mock('react-native', () => {
       children,
       style,
       onPress,
+      onAccessibilityTap,
       accessibilityRole,
       accessibilityLabel,
       accessibilityValue,
@@ -28,6 +35,7 @@ jest.mock('react-native', () => {
     if (tag === 'button' && accessibilityLabel && typeof onPress === 'function') {
       mockButtonHandlers[accessibilityLabel] = onPress;
     }
+    if (testID === 'lesson-dial') mockDialTap = onAccessibilityTap;
     return React.createElement(
       tag,
       {
@@ -35,6 +43,8 @@ jest.mock('react-native', () => {
         'data-role': accessibilityRole,
         'data-label': accessibilityLabel,
         'data-value': accessibilityValue ? JSON.stringify(accessibilityValue) : undefined,
+        'aria-valuenow': props['aria-valuenow'],
+        'aria-valuetext': props['aria-valuetext'],
         'data-a11y-hidden': accessibilityElementsHidden ? 'true' : undefined,
         'data-important': importantForAccessibility,
         'data-testid': testID,
@@ -54,6 +64,12 @@ jest.mock('react-native', () => {
       }),
     TouchableOpacity: (props: any) => serializeProps('button', props),
     StyleSheet: { create: (s: any) => s, absoluteFill: { position: 'absolute', left: 0, top: 0, right: 0, bottom: 0 } },
+    PanResponder: {
+      create: (handlers: typeof mockDialGesture) => {
+        mockDialGesture = handlers;
+        return { panHandlers: {} };
+      },
+    },
     useWindowDimensions: () => mockDimensions,
     Platform: { OS: 'ios', select: (obj: any) => obj.ios ?? obj.default },
   };
@@ -165,17 +181,20 @@ describe('LearningProgressCard', () => {
   const baseCallbacks = {
     onStartSprint: jest.fn(),
     onPressPath: jest.fn(),
+    onPreviewLesson: jest.fn(),
     onPressStats: jest.fn(),
     onRetry: jest.fn(),
     onPressSearch: jest.fn(),
     onPressAvatar: jest.fn(),
     onPressChooseSprint: jest.fn(),
+    onPressLeague: jest.fn(),
     onToggleSound: jest.fn(),
     soundEnabled: true,
   };
 
   beforeEach(() => {
     jest.clearAllMocks();
+    mockDialTap = undefined;
     mockDimensions = { width: 390, height: 844, scale: 2, fontScale: 1 };
     Object.keys(mockButtonHandlers).forEach((k) => delete mockButtonHandlers[k]);
   });
@@ -330,20 +349,18 @@ describe('LearningProgressCard', () => {
       expect(html).toContain('data-label="Sound effects on. Tap to turn off"');
       expect(html).toContain('data-role="progressbar"');
       expect(html).toContain('2 of 15 lessons completed, 13 percent');
+      expect(html).toContain('aria-valuenow="13"');
+      expect(html).toContain('aria-valuetext="2D Rotations &amp; Mirrors"');
       expect(html).toContain('data-testid="gauge-progress-arc"');
       expect(html).toContain('data-testid="gauge-tip-dot"');
       expect(html).toContain('data-testid="study-photo"');
       expect(html).toContain('data-contentfit="cover"');
-      // Sampled amber and teal fills, and the wide gauge viewBox.
-      expect(html).toContain('fill="#FBB036"');
-      expect(html).toContain('fill="#429386"');
-      expect(html).toContain('viewBox="0 0 360 390"');
-      // Minimum 48dp touch targets on icon controls and 96dp on the play control.
-      expect(html).toContain('&quot;minHeight&quot;:48');
-      expect(html).toContain('&quot;width&quot;:96');
+      expect(html).toContain('fill="#FCB034"');
+      expect(html).toContain('fill="#3F9183"');
+      expect(html).toContain('data-label="Browse lessons"');
     });
 
-    test('0 of 15 renders 0% with empty arc (no progress arc or tip dot)', () => {
+    test('0 of 15 keeps a lesson dial handle with no completed arc', () => {
       const html = renderToStaticMarkup(
         React.createElement(LearningProgressCard, {
           displayName: 'Elizabeth',
@@ -359,7 +376,7 @@ describe('LearningProgressCard', () => {
       expect(html).toContain('0 of 15');
       expect(html).toContain('0% complete');
       expect(html).not.toContain('data-testid="gauge-progress-arc"');
-      expect(html).not.toContain('data-testid="gauge-tip-dot"');
+      expect(html).toContain('data-testid="gauge-tip-dot"');
     });
 
     test('15 of 15 renders 100% complete and Review path once without duplicate sprint action', () => {
@@ -479,8 +496,50 @@ describe('LearningProgressCard', () => {
       mockButtonHandlers['Choose sprint']?.();
       expect(baseCallbacks.onPressChooseSprint).toHaveBeenCalledTimes(1);
 
+      mockButtonHandlers['Open Sprint']?.();
+      expect(baseCallbacks.onPressChooseSprint).toHaveBeenCalledTimes(2);
+      mockButtonHandlers['Open League']?.();
+      expect(baseCallbacks.onPressLeague).toHaveBeenCalledTimes(1);
+
       mockButtonHandlers['Sound effects on. Tap to turn off']?.();
       expect(baseCallbacks.onToggleSound).toHaveBeenCalledTimes(1);
+    });
+
+    test('dragging the completion dial browses the path without launching a sprint', () => {
+      const props = {
+        displayName: 'Elizabeth',
+        nodes: makeFifteenNodes(2, true),
+        stats: null,
+        lastFetchedAt: 1234,
+        isLoading: false,
+        error: null,
+        ...baseCallbacks,
+      };
+      const html = renderToStaticMarkup(React.createElement(LearningProgressCard, props));
+
+      mockDialGesture.onPanResponderGrant();
+      mockDialGesture.onPanResponderMove(null, { dx: 400 });
+      mockDialGesture.onPanResponderRelease(null, { dx: 400 });
+
+      expect(baseCallbacks.onPressPath).toHaveBeenCalledWith('node-15');
+      expect(baseCallbacks.onStartSprint).not.toHaveBeenCalled();
+      expect(html).toContain('13% complete');
+    });
+
+    test('VoiceOver double-tap opens the selected lesson preview', () => {
+      renderToStaticMarkup(
+        React.createElement(LearningProgressCard, {
+          nodes: makeFifteenNodes(2),
+          stats: null,
+          lastFetchedAt: 1234,
+          isLoading: false,
+          error: null,
+          ...baseCallbacks,
+        })
+      );
+
+      mockDialTap?.();
+      expect(baseCallbacks.onPreviewLesson).toHaveBeenCalledWith(expect.objectContaining({ id: 'node-3' }));
     });
 
     test('stacks summary metrics and wraps the greeting on 360dp screen with fontScale >= 1.3', () => {

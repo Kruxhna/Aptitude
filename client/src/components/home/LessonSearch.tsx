@@ -13,10 +13,10 @@ import {
   Pressable,
   TextInput,
   ScrollView,
-  Platform,
 } from 'react-native';
 import { PathNode, SkillCategory } from '../../api';
-import { HOME_COLORS } from './homeTheme';
+import { HomeButton } from './HomeButton';
+import { HOME_COLORS, HOME_SYSTEM_TYPE, type HomeTypography } from './homeTheme';
 
 const SKILL_LABELS: Record<SkillCategory, string> = {
   SPATIAL: 'Spatial aptitude',
@@ -25,17 +25,13 @@ const SKILL_LABELS: Record<SkillCategory, string> = {
   LOGICAL: 'Logical aptitude',
 };
 
-const sansFont = Platform.select({
-  ios: 'System',
-  android: 'sans-serif',
-  default: 'sans-serif',
-});
-
 export interface LessonSearchProps {
   visible: boolean;
   nodes: PathNode[];
   onClose: () => void;
   onSelect: (node: PathNode) => void;
+  typography?: HomeTypography;
+  reducedMotion?: boolean;
 }
 
 function matches(node: PathNode, query: string): boolean {
@@ -44,7 +40,14 @@ function matches(node: PathNode, query: string): boolean {
   return haystack.includes(query.toLowerCase().trim());
 }
 
-export function LessonSearch({ visible, nodes, onClose, onSelect }: LessonSearchProps) {
+export function LessonSearch({
+  visible,
+  nodes,
+  onClose,
+  onSelect,
+  typography = HOME_SYSTEM_TYPE,
+  reducedMotion = false,
+}: LessonSearchProps) {
   const [query, setQuery] = useState('');
   const results = useMemo(() => nodes.filter((node) => matches(node, query)), [nodes, query]);
 
@@ -52,22 +55,23 @@ export function LessonSearch({ visible, nodes, onClose, onSelect }: LessonSearch
     <Modal
       visible={visible}
       transparent
-      animationType="fade"
+      animationType={reducedMotion ? 'none' : 'fade'}
       onRequestClose={onClose}
       accessibilityViewIsModal={true}
     >
-      <Pressable style={styles.backdrop} onPress={onClose} accessibilityLabel="Close lesson search">
-        <Pressable style={styles.sheet} onPress={() => {}} accessible={false}>
+      <View style={styles.backdrop} accessibilityViewIsModal>
+        <Pressable style={StyleSheet.absoluteFill} onPress={onClose} accessible={false} />
+        <View style={styles.sheet}>
           <View style={styles.headerRow}>
-            <Text style={styles.title}>Find a lesson</Text>
-            <Pressable
+            <Text accessibilityRole="header" style={[styles.title, typography.heading]}>Find a lesson</Text>
+            <HomeButton
               onPress={onClose}
-              accessibilityRole="button"
               accessibilityLabel="Close lesson search"
-              style={({ pressed }) => [styles.closeButton, pressed && styles.pressed]}
+              reducedMotion={reducedMotion}
+              style={styles.closeButton}
             >
-              <Text style={styles.closeText}>Done</Text>
-            </Pressable>
+              <Text style={[styles.closeText, typography.label]}>Done</Text>
+            </HomeButton>
           </View>
 
           <TextInput
@@ -78,37 +82,37 @@ export function LessonSearch({ visible, nodes, onClose, onSelect }: LessonSearch
             autoFocus
             returnKeyType="search"
             accessibilityLabel="Search lessons by topic or skill"
-            style={styles.input}
+            style={[styles.input, typography.body]}
           />
 
           <ScrollView style={styles.results} keyboardShouldPersistTaps="handled">
             {results.length === 0 ? (
-              <Text style={styles.empty} accessibilityRole="text">
+              <Text style={[styles.empty, typography.body]}>
                 No lessons match your search.
               </Text>
             ) : (
               results.map((node) => (
-                <Pressable
+                <HomeButton
                   key={node.id}
                   onPress={() => onSelect(node)}
-                  accessibilityRole="button"
                   accessibilityLabel={`${node.topic}, ${SKILL_LABELS[node.skill] || node.skill}, ${node.state.toLowerCase()}`}
-                  style={({ pressed }) => [styles.resultRow, pressed && styles.pressed]}
+                  reducedMotion={reducedMotion}
+                  style={styles.resultRow}
                 >
                   <View style={styles.resultText}>
-                    <Text style={styles.resultTopic}>{node.topic}</Text>
-                    <Text style={styles.resultSkill}>
+                    <Text style={[styles.resultTopic, typography.label]}>{node.topic}</Text>
+                    <Text style={[styles.resultSkill, typography.body]}>
                       {SKILL_LABELS[node.skill] || node.skill}
                       {node.state === 'LOCKED' ? ' · Locked' : ''}
                     </Text>
                   </View>
                   <Text style={styles.chevron}>›</Text>
-                </Pressable>
+                </HomeButton>
               ))
             )}
           </ScrollView>
-        </Pressable>
-      </Pressable>
+        </View>
+      </View>
     </Modal>
   );
 }
@@ -116,13 +120,16 @@ export function LessonSearch({ visible, nodes, onClose, onSelect }: LessonSearch
 const styles = StyleSheet.create({
   backdrop: {
     flex: 1,
-    backgroundColor: 'rgba(26, 18, 6, 0.45)',
+    backgroundColor: 'rgba(28,19,8,0.38)',
     justifyContent: 'flex-end',
   },
   sheet: {
     backgroundColor: HOME_COLORS.cream,
-    borderTopLeftRadius: 24,
-    borderTopRightRadius: 24,
+    borderTopLeftRadius: 32,
+    borderTopRightRadius: 32,
+    alignSelf: 'center',
+    width: '100%',
+    maxWidth: 560,
     paddingHorizontal: 20,
     paddingTop: 18,
     paddingBottom: 28,
@@ -135,9 +142,8 @@ const styles = StyleSheet.create({
     marginBottom: 12,
   },
   title: {
-    fontFamily: sansFont,
-    fontSize: 22,
-    fontWeight: '900',
+    fontSize: 26,
+    flexShrink: 1,
     color: HOME_COLORS.ink,
   },
   closeButton: {
@@ -146,21 +152,21 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     justifyContent: 'center',
     borderRadius: 24,
+    paddingHorizontal: 12,
+    backgroundColor: HOME_COLORS.tealSoft,
   },
   closeText: {
-    fontFamily: sansFont,
     fontSize: 15,
-    fontWeight: '800',
     color: HOME_COLORS.deepTeal,
   },
   input: {
-    fontFamily: sansFont,
     fontSize: 16,
+    minHeight: 48,
     color: HOME_COLORS.ink,
-    backgroundColor: '#FFFFFF',
+    backgroundColor: HOME_COLORS.white,
     borderWidth: 2,
     borderColor: HOME_COLORS.creamMuted,
-    borderRadius: 14,
+    borderRadius: 18,
     paddingHorizontal: 14,
     paddingVertical: 12,
     marginBottom: 12,
@@ -182,15 +188,11 @@ const styles = StyleSheet.create({
     minWidth: 0,
   },
   resultTopic: {
-    fontFamily: sansFont,
     fontSize: 16,
-    fontWeight: '800',
     color: HOME_COLORS.ink,
   },
   resultSkill: {
-    fontFamily: sansFont,
     fontSize: 13,
-    fontWeight: '600',
     color: HOME_COLORS.inkMuted,
     marginTop: 2,
   },
@@ -200,14 +202,10 @@ const styles = StyleSheet.create({
     marginLeft: 10,
   },
   empty: {
-    fontFamily: sansFont,
     fontSize: 15,
     color: HOME_COLORS.inkMuted,
     paddingVertical: 24,
     textAlign: 'center',
-  },
-  pressed: {
-    opacity: 0.7,
   },
 });
 

@@ -1,14 +1,9 @@
 import React, { useMemo } from 'react';
 import { View, StyleSheet, Dimensions } from 'react-native';
-import Svg, {
-  Path as SvgPath,
-  Defs,
-  LinearGradient as SvgGradient,
-  Stop,
-} from 'react-native-svg';
+import Svg, { Path as SvgPath } from 'react-native-svg';
 import { PathNode } from '../api';
 import { PathNodeItem, NODE_SIZE } from './PathNodeItem';
-import { colors } from '../theme';
+import { HOME_COLORS, HOME_SYSTEM_TYPE, type HomeTypography } from './home/homeTheme';
 
 interface PathCanvasProps {
   nodes: PathNode[];
@@ -17,6 +12,9 @@ interface PathCanvasProps {
     layout: { x: number; y: number; width: number; height: number; pageX: number; pageY: number }
   ) => void;
   width?: number;
+  rowHeight?: number;
+  typography?: HomeTypography;
+  reducedMotion?: boolean;
 }
 
 export const ROW_HEIGHT = 135;
@@ -41,26 +39,28 @@ export function PathCanvas({
   nodes,
   onNodePress,
   width = Dimensions.get('window').width,
+  rowHeight = ROW_HEIGHT,
+  typography = HOME_SYSTEM_TYPE,
+  reducedMotion = false,
 }: PathCanvasProps) {
   // Calculate total canvas height from nodes
   const maxY = useMemo(() => {
     if (!nodes.length) return 600;
     const highestY = Math.max(...nodes.map((n) => n.position.y));
-    return highestY * ROW_HEIGHT + TOP_PADDING + BOTTOM_PADDING;
-  }, [nodes]);
+    return highestY * rowHeight + TOP_PADDING + BOTTOM_PADDING;
+  }, [nodes, rowHeight]);
 
   // Compute absolute pixel coordinates for each node
   const nodeCoordinates = useMemo(() => {
     const map = new Map<string, { x: number; y: number; node: PathNode }>();
     nodes.forEach((node) => {
-      // Clamp x so nodes don't clip off left or right edge (node width is ~120px)
       const clampedX = Math.max(0.18, Math.min(0.82, node.position.x));
-      const px = clampedX * width;
-      const py = node.position.y * ROW_HEIGHT + TOP_PADDING;
+      const px = Math.max(64, Math.min(width - 64, clampedX * width));
+      const py = node.position.y * rowHeight + TOP_PADDING;
       map.set(node.id, { x: px, y: py, node });
     });
     return map;
-  }, [nodes, width]);
+  }, [nodes, width, rowHeight]);
 
   // Generate cubic Bezier connectors
   const connectors = useMemo(() => {
@@ -138,23 +138,7 @@ export function PathCanvas({
 
   return (
     <View style={[styles.canvasContainer, { width, height: maxY }]}>
-      {/* ── SVG Path Track Connectors ── */}
-      <Svg style={StyleSheet.absoluteFill} width={width} height={maxY}>
-        <Defs>
-          <SvgGradient id="completedGrad" x1="0" y1="0" x2="0" y2="1">
-            <Stop offset="0%" stopColor="#58CC02" />
-            <Stop offset="100%" stopColor="#00C4B4" />
-          </SvgGradient>
-          <SvgGradient id="perfectGrad" x1="0" y1="0" x2="0" y2="1">
-            <Stop offset="0%" stopColor="#FFD700" />
-            <Stop offset="100%" stopColor="#FFA000" />
-          </SvgGradient>
-          <SvgGradient id="currentGrad" x1="0" y1="0" x2="0" y2="1">
-            <Stop offset="0%" stopColor="#00C4B4" />
-            <Stop offset="100%" stopColor="#1CB0F6" />
-          </SvgGradient>
-        </Defs>
-
+      <Svg style={StyleSheet.absoluteFill} width={width} height={maxY} pointerEvents="none" accessibilityElementsHidden>
         {connectors.map((c) => {
           const pathD = buildBezierPath(c.from, c.to);
           const isFromCompleted =
@@ -165,66 +149,20 @@ export function PathCanvas({
             c.toNode.state === 'COMPLETED' ||
             c.toNode.state === 'PERFECT' ||
             c.toNode.state === 'REVIEW';
-          const isToCurrent = c.toNode.state === 'CURRENT';
+          const completed = isFromCompleted && isToCompleted;
+          const current = isFromCompleted && c.toNode.state === 'CURRENT';
 
-          if (isFromCompleted && isToCompleted) {
-            // Solid vibrant completed path with 3D shadow layer
-            return (
-              <React.Fragment key={c.id}>
-                {/* 3D Depth Under-Shadow */}
-                <SvgPath
-                  d={pathD}
-                  stroke="#388E3C"
-                  strokeWidth={9}
-                  strokeLinecap="round"
-                  fill="none"
-                  translateY={2}
-                />
-                {/* Vibrant Top Track */}
-                <SvgPath
-                  d={pathD}
-                  stroke="url(#completedGrad)"
-                  strokeWidth={7}
-                  strokeLinecap="round"
-                  fill="none"
-                />
-              </React.Fragment>
-            );
-          } else if (isFromCompleted && isToCurrent) {
-            // Animated active dash track leading into CURRENT node
-            return (
-              <React.Fragment key={c.id}>
-                <SvgPath
-                  d={pathD}
-                  stroke="#E5E5EA"
-                  strokeWidth={8}
-                  strokeLinecap="round"
-                  fill="none"
-                />
-                <SvgPath
-                  d={pathD}
-                  stroke="url(#currentGrad)"
-                  strokeWidth={6}
-                  strokeDasharray="9, 7"
-                  strokeLinecap="round"
-                  fill="none"
-                />
-              </React.Fragment>
-            );
-          } else {
-            // Dim dashed line into LOCKED nodes
-            return (
-              <SvgPath
-                key={c.id}
-                d={pathD}
-                stroke="#D6D6DC"
-                strokeWidth={5}
-                strokeDasharray="7, 7"
-                strokeLinecap="round"
-                fill="none"
-              />
-            );
-          }
+          return (
+            <SvgPath
+              key={c.id}
+              d={pathD}
+              stroke={completed ? HOME_COLORS.teal : current ? HOME_COLORS.coralDark : HOME_COLORS.border}
+              strokeWidth={completed ? 6 : 5}
+              strokeDasharray={completed ? undefined : '6 9'}
+              strokeLinecap="round"
+              fill="none"
+            />
+          );
         })}
       </Svg>
 
@@ -244,7 +182,7 @@ export function PathCanvas({
               },
             ]}
           >
-            <PathNodeItem node={node} onPress={onNodePress} />
+            <PathNodeItem node={node} onPress={onNodePress} typography={typography} reducedMotion={reducedMotion} />
           </View>
         );
       })}

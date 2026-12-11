@@ -1,13 +1,14 @@
 import React from 'react';
 import { View, Text, StyleSheet, Pressable } from 'react-native';
-import { Tabs } from 'expo-router';
-import { colors, duo } from '../../theme';
+import { Tabs, usePathname } from 'expo-router';
+import { useSafeAreaInsets } from 'react-native-safe-area-context';
+import { colors } from '../../theme';
 import { useFeedback } from '../../services/FeedbackProvider';
+import { HOME_COLORS } from '../../components/home/homeTheme';
 
-// ─── Emoji Tab Icons (Duolingo-style flat vector approach) ───
-function TabIcon({ emoji, focused }: { emoji: string; focused: boolean }) {
+function TabIcon({ emoji, focused, home }: { emoji: string; focused: boolean; home: boolean }) {
   return (
-    <View style={[styles.iconWrap, focused && styles.iconWrapActive]}>
+    <View style={[styles.iconWrap, focused && (home ? styles.homeIconActive : styles.iconWrapActive)]}>
       <Text style={[styles.iconEmoji, focused && styles.iconEmojiActive]}>
         {emoji}
       </Text>
@@ -30,6 +31,8 @@ function HapticTabButton(props: any) {
 }
 
 export default function TabLayout() {
+  const home = usePathname() === '/';
+  const { bottom } = useSafeAreaInsets();
   return (
     <Tabs
       screenOptions={{
@@ -70,8 +73,11 @@ export default function TabLayout() {
         options={{
           title: 'Home',
           headerShown: false,
+          tabBarStyle: [styles.homeTabBar, { height: 64 + bottom, paddingBottom: 8 + bottom }],
+          tabBarActiveTintColor: HOME_COLORS.ink,
+          tabBarInactiveTintColor: HOME_COLORS.inkMuted,
           tabBarIcon: ({ focused }) => (
-            <TabIcon emoji="🏠" focused={focused} />
+            <TabIcon emoji="🏠" focused={focused} home={home} />
           ),
           tabBarAccessibilityLabel: 'Home tab',
         }}
@@ -82,7 +88,7 @@ export default function TabLayout() {
           title: 'Sprint',
           headerTitle: 'Daily Sprint',
           tabBarIcon: ({ focused }) => (
-            <TabIcon emoji="⚡" focused={focused} />
+            <TabIcon emoji="⚡" focused={focused} home={home} />
           ),
           tabBarAccessibilityLabel: 'Sprint tab',
         }}
@@ -93,7 +99,7 @@ export default function TabLayout() {
           title: 'League',
           headerTitle: 'Weekly Standings',
           tabBarIcon: ({ focused }) => (
-            <TabIcon emoji="🏆" focused={focused} />
+            <TabIcon emoji="🏆" focused={focused} home={home} />
           ),
           tabBarAccessibilityLabel: 'League tab',
         }}
@@ -104,7 +110,7 @@ export default function TabLayout() {
           title: 'Profile',
           headerTitle: 'Performance',
           tabBarIcon: ({ focused }) => (
-            <TabIcon emoji="📊" focused={focused} />
+            <TabIcon emoji="📊" focused={focused} home={home} />
           ),
           tabBarAccessibilityLabel: 'Profile tab',
         }}
@@ -115,7 +121,7 @@ export default function TabLayout() {
           title: 'Settings',
           headerTitle: 'Settings',
           tabBarIcon: ({ focused }) => (
-            <TabIcon emoji="⚙️" focused={focused} />
+            <TabIcon emoji="⚙️" focused={focused} home={home} />
           ),
           tabBarAccessibilityLabel: 'Settings tab',
         }}
@@ -125,6 +131,17 @@ export default function TabLayout() {
 }
 
 const styles = StyleSheet.create({
+  homeTabBar: {
+    paddingTop: 5,
+    backgroundColor: HOME_COLORS.cream,
+    borderTopWidth: 1,
+    borderTopColor: HOME_COLORS.border,
+    borderTopLeftRadius: 24,
+    borderTopRightRadius: 24,
+    elevation: 0,
+    shadowOpacity: 0,
+  },
+  homeIconActive: { backgroundColor: HOME_COLORS.coralSoft },
   iconWrap: {
     width: 36,
     height: 28,

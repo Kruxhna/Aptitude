@@ -13,10 +13,10 @@ import { useRouter } from 'expo-router';
 import { PathNode } from '../../api';
 import { usePathStore } from '../../stores/usePathStore';
 import { useUserStore } from '../../stores/useUserStore';
-import { colors } from '../../theme';
 import { LearningProgressCard } from '../../components/LearningProgressCard';
 import { LessonSearch } from '../../components/home/LessonSearch';
 import { HOME_COLORS } from '../../components/home/homeTheme';
+import { useHomeTypography } from '../../components/home/useHomeTypography';
 import { PathCanvas, ROW_HEIGHT, TOP_PADDING } from '../../components/PathCanvas';
 import { NodePreviewTooltip } from '../../components/NodePreviewTooltip';
 import { useFeedback } from '../../services/FeedbackProvider';
@@ -254,11 +254,12 @@ const DEFAULT_PATH_NODES: PathNode[] = [
 
 export default function HomeScreen() {
   const router = useRouter();
-  const { width: windowWidth, height: windowHeight } = useWindowDimensions();
+  const { width: windowWidth, height: windowHeight, fontScale } = useWindowDimensions();
   const scrollViewRef = useRef<ScrollView>(null);
   const canvasTopYRef = useRef<number>(0);
   const mapHeadingYRef = useRef<number>(0);
   const viewportHeightRef = useRef<number>(windowHeight);
+  const contentOffsets = useRef({ layoutY: 0, pathY: 0 });
 
   // Granular atomic Zustand selectors
   const storeNodes = usePathStore((s) => s.nodes);
@@ -291,24 +292,16 @@ export default function HomeScreen() {
   } | null>(null);
   const [tooltipVisible, setTooltipVisible] = useState(false);
 
-  let feedbackValue: ReturnType<typeof useFeedback> | null = null;
-  try {
-    feedbackValue = useFeedback();
-  } catch {
-    // Home can render without a FeedbackProvider in isolated tests.
-  }
-
-  let reducedMotion = false;
-  try {
-    reducedMotion = useAccessibility().isReducedMotionActive === true;
-  } catch {
-    // Home can render outside AccessibilityProvider in isolated tests.
-  }
-
-  const soundEnabled = feedbackValue?.preferences.soundEnabled ?? true;
-
-  const columnOuterWidth = Math.min(472, windowWidth);
-  const panelWidth = columnOuterWidth - 32;
+  const { preferences, setSoundEnabled, feedback } = useFeedback();
+  const { fontFamily, isReducedMotionActive: reducedMotion } = useAccessibility();
+  const typography = useHomeTypography(fontFamily);
+  const soundEnabled = preferences.soundEnabled;
+  const availableWidth = Math.min(1160, windowWidth - (windowWidth >= 920 ? 48 : 24));
+  const wide = availableWidth >= 820;
+  const panelWidth = wide ? Math.round(availableWidth * 0.44) : Math.min(520, availableWidth);
+  const pathWidth = wide ? availableWidth - panelWidth - 24 : panelWidth;
+  const wrapStats = pathWidth < 348 || fontScale >= 1.3;
+  const rowHeight = ROW_HEIGHT * Math.max(1, (fontScale + 1) / 2);
 
   useEffect(() => {
     fetchPathTree().catch(() => {});
@@ -334,18 +327,19 @@ export default function HomeScreen() {
 
   const scrollToNode = useCallback(
     (targetNodeId?: string | null) => {
+      const pathOrigin = contentOffsets.current.layoutY + contentOffsets.current.pathY;
       const targetY = computePathScrollTarget({
         nodes: mapNodes,
-        canvasTopY: canvasTopYRef.current,
-        mapHeadingY: mapHeadingYRef.current,
+        canvasTopY: pathOrigin + canvasTopYRef.current,
+        mapHeadingY: pathOrigin + mapHeadingYRef.current,
         viewportHeight: viewportHeightRef.current || windowHeight,
-        rowHeight: ROW_HEIGHT,
+        rowHeight,
         topPadding: TOP_PADDING,
         targetNodeId,
       });
       scrollViewRef.current?.scrollTo({ y: targetY, animated: !reducedMotion });
     },
-    [mapNodes, windowHeight, reducedMotion]
+    [mapNodes, windowHeight, rowHeight, reducedMotion]
   );
 
   const handleNodePress = useCallback(
@@ -385,7 +379,7 @@ export default function HomeScreen() {
     [scrollToNode]
   );
 
-  const handleSearchSelect = useCallback(
+  const handlePreviewLesson = useCallback(
     (node: PathNode) => {
       setSearchVisible(false);
       setSelectedNode(node);
@@ -404,15 +398,19 @@ export default function HomeScreen() {
     router.push('/(tabs)/sprint' as any);
   }, [router]);
 
+  const handlePressLeague = useCallback(() => {
+    router.push('/(tabs)/leaderboard');
+  }, [router]);
+
   const handleAvatar = useCallback(() => {
     router.push('/(tabs)/settings' as any);
   }, [router]);
 
   const handleToggleSound = useCallback(() => {
     const next = !soundEnabled;
-    feedbackValue?.setSoundEnabled(next).catch(() => {});
-    feedbackValue?.feedback.announce(next ? 'Sound effects on' : 'Sound effects off');
-  }, [soundEnabled, feedbackValue]);
+    setSoundEnabled(next).catch(() => {});
+    feedback.announce(next ? 'Sound effects on' : 'Sound effects off');
+  }, [soundEnabled, setSoundEnabled, feedback]);
 
   const handleRetryPath = useCallback(() => {
     fetchPathTree(true).catch(() => {});
@@ -438,40 +436,46 @@ export default function HomeScreen() {
       4
   );
 
+  const pathStats = [
+    { icon: '🔥', label: 'Streak', value: streakCount, fill: HOME_COLORS.coralSoft },
+    { icon: '⚡', label: 'XP', value: totalXp.toLocaleString(), fill: HOME_COLORS.amberSoft },
+    { icon: '🎯', label: 'Elo', value: avgElo, fill: HOME_COLORS.tealSoft },
+    { icon: '🏆', label: 'League', value: currentLeague || 'Bronze', fill: HOME_COLORS.creamMuted },
+  ];
+
   return (
-    <SafeAreaView
-      edges={['top', 'left', 'right']}
-      style={[
-        styles.container,
-        {
-          backgroundColor:
-            windowWidth >= 600 ? HOME_COLORS.surround : colors.background,
-        },
-      ]}
-    >
-      {/* Offline Pending Sync Banner */}
+    <SafeAreaView edges={['top', 'left', 'right']} style={styles.container}>
       {isPendingSync && (
         <View style={styles.syncBanner}>
-          <Text style={styles.syncBannerText}>
+          <Text style={[styles.syncBannerText, typography.label]}>
             ☁️ Pending offline sync — will update when back online
           </Text>
         </View>
       )}
 
-      {/* ─── Free-Scrolling Container: panel first, then path ─── */}
       <ScrollView
         ref={scrollViewRef}
         onLayout={handleScrollLayout}
         showsVerticalScrollIndicator={false}
         contentContainerStyle={styles.scrollContent}
         refreshControl={
-          <RefreshControl refreshing={refreshing} onRefresh={onRefresh} tintColor={colors.primary} />
+          <RefreshControl refreshing={refreshing} onRefresh={onRefresh} tintColor={HOME_COLORS.deepTeal} />
         }
       >
-        <View style={[styles.pageSurface, { width: columnOuterWidth }]}>
-          {/* ─── 1. Tall rounded Home panel ─── */}
+        <View
+          testID="home-layout"
+          onLayout={({ nativeEvent }) => { contentOffsets.current.layoutY = nativeEvent.layout.y; }}
+          style={[
+            styles.pageLayout,
+            wide && styles.desktopLayout,
+            { width: wide ? availableWidth : panelWidth },
+          ]}
+        >
           <LearningProgressCard
             displayName={displayName}
+            width={panelWidth}
+            typography={typography}
+            reducedMotion={reducedMotion}
             nodes={storeNodes}
             stats={storeStats}
             lastFetchedAt={lastFetchedAt}
@@ -480,56 +484,55 @@ export default function HomeScreen() {
             soundEnabled={soundEnabled}
             onStartSprint={navigateToSprint}
             onPressPath={handlePressPath}
+            onPreviewLesson={handlePreviewLesson}
             onPressStats={handlePressStats}
             onRetry={handleRetryPath}
             onPressSearch={() => setSearchVisible(true)}
             onPressAvatar={handleAvatar}
             onPressChooseSprint={handleChooseSprint}
+            onPressLeague={handlePressLeague}
             onToggleSound={handleToggleSound}
           />
 
-          {/* ─── 2. Streak / XP / Elo / league row at the start of the path ─── */}
-          <View testID="stats-row" style={[styles.topBar, { width: panelWidth }]}>
-            <View style={styles.statPill}>
-              <Text style={styles.statEmoji}>🔥</Text>
-              <Text style={[styles.statNum, { color: '#FF9600' }]}>{streakCount}</Text>
-            </View>
-            <View style={styles.statPill}>
-              <Text style={styles.statEmoji}>⚡</Text>
-              <Text style={[styles.statNum, { color: '#FFC800' }]}>{totalXp.toLocaleString()}</Text>
-            </View>
-            <View style={styles.statPill}>
-              <Text style={styles.statEmoji}>🎯</Text>
-              <Text style={[styles.statNum, { color: '#1CB0F6' }]}>{avgElo}</Text>
-            </View>
-            <View style={styles.statPill}>
-              <Text style={styles.statEmoji}>🏆</Text>
-              <Text style={[styles.statNum, { color: '#CE82FF' }]}>
-                {currentLeague || 'Bronze'}
-              </Text>
-            </View>
-          </View>
-
-          {/* ─── 3. Learning path header + canvas ─── */}
           <View
-            testID="path-header"
-            onLayout={handleMapHeaderLayout}
-            style={[styles.pathHeaderRow, { width: panelWidth }]}
+            testID="learning-path-panel"
+            onLayout={({ nativeEvent }) => { contentOffsets.current.pathY = nativeEvent.layout.y; }}
+            style={[styles.pathPanel, { width: pathWidth }]}
           >
-            <View style={styles.headerLine} />
-            <Text style={styles.sectionHeader}>LEARNING PATH</Text>
-            <View style={styles.headerLine} />
-          </View>
-
-          {mapNodes.length > 0 && (
             <View
-              testID="path-canvas-wrapper"
-              onLayout={handleCanvasLayout}
-              style={[styles.canvasWrapper, { width: panelWidth }]}
+              testID="path-header"
+              onLayout={handleMapHeaderLayout}
+              style={styles.pathHeader}
             >
-              <PathCanvas nodes={mapNodes} onNodePress={handleNodePress} width={panelWidth} />
+              <Text accessibilityRole="header" style={[styles.sectionHeading, typography.heading]}>Learning path</Text>
             </View>
-          )}
+            <View testID="stats-row" style={styles.statsRow}>
+              {pathStats.map(({ icon, label, value, fill }) => (
+                <View
+                  key={label}
+                  accessible
+                  accessibilityLabel={`${label}, ${value}`}
+                  style={[styles.stat, { backgroundColor: fill }, wrapStats && styles.statWrapped]}
+                >
+                  <Text style={styles.statEmoji} aria-hidden>{icon}</Text>
+                  <Text style={[styles.statValue, typography.heading]}>{value}</Text>
+                  <Text style={[styles.statLabel, typography.body]}>{label}</Text>
+                </View>
+              ))}
+            </View>
+            {mapNodes.length > 0 && (
+              <View testID="path-canvas-wrapper" onLayout={handleCanvasLayout}>
+                <PathCanvas
+                  nodes={mapNodes}
+                  onNodePress={handleNodePress}
+                  width={pathWidth}
+                  rowHeight={rowHeight}
+                  typography={typography}
+                  reducedMotion={reducedMotion}
+                />
+              </View>
+            )}
+          </View>
         </View>
       </ScrollView>
 
@@ -540,6 +543,8 @@ export default function HomeScreen() {
         visible={tooltipVisible}
         onDismiss={() => setTooltipVisible(false)}
         onStartSprint={handleTooltipStartSprint}
+        typography={typography}
+        reducedMotion={reducedMotion}
       />
 
       {/* ─── Local lesson search sheet ─── */}
@@ -547,87 +552,55 @@ export default function HomeScreen() {
         visible={searchVisible}
         nodes={mapNodes}
         onClose={() => setSearchVisible(false)}
-        onSelect={handleSearchSelect}
+        onSelect={handlePreviewLesson}
+        typography={typography}
+        reducedMotion={reducedMotion}
       />
     </SafeAreaView>
   );
 }
 
 const styles = StyleSheet.create({
-  container: {
-    flex: 1,
-  },
+  container: { flex: 1, backgroundColor: HOME_COLORS.surround },
   syncBanner: {
-    backgroundColor: '#FEF3C7',
-    paddingVertical: 6,
-    paddingHorizontal: 12,
+    backgroundColor: HOME_COLORS.amberSoft,
+    paddingVertical: 8,
+    paddingHorizontal: 16,
     alignItems: 'center',
   },
-  syncBannerText: {
-    color: '#B45309',
-    fontSize: 11,
-    fontWeight: '700',
-  },
+  syncBannerText: { color: HOME_COLORS.ink, fontSize: 13, textAlign: 'center' },
   scrollContent: {
-    paddingBottom: 140,
+    paddingTop: 12,
+    paddingBottom: 38,
     alignItems: 'center',
     flexGrow: 1,
   },
-  pageSurface: {
-    backgroundColor: colors.background,
+  pageLayout: { gap: 16 },
+  desktopLayout: { flexDirection: 'row', alignItems: 'flex-start', gap: 24, marginTop: 12 },
+  pathPanel: {
+    backgroundColor: HOME_COLORS.cream,
+    borderRadius: 36,
+    paddingTop: 24,
+    paddingBottom: 14,
+    overflow: 'hidden',
+  },
+  pathHeader: { paddingHorizontal: 22, paddingBottom: 14 },
+  sectionHeading: { color: HOME_COLORS.ink, fontSize: 32, letterSpacing: -0.6 },
+  statsRow: {
+    flexDirection: 'row', flexWrap: 'wrap', marginHorizontal: 18, gap: 7, marginBottom: 10,
+  },
+  stat: {
+    flexBasis: 0,
+    flexGrow: 1,
+    minWidth: 0,
     alignItems: 'center',
+    paddingHorizontal: 4,
+    paddingVertical: 9,
+    borderRadius: 18,
+    gap: 1,
   },
-  topBar: {
-    flexDirection: 'row',
-    justifyContent: 'space-between',
-    paddingHorizontal: 8,
-    paddingVertical: 10,
-    backgroundColor: '#FFFFFF',
-    borderBottomWidth: 2,
-    borderBottomColor: colors.cardBorder,
-    gap: 8,
-    marginTop: 8,
-  },
-  statPill: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    paddingHorizontal: 8,
-    paddingVertical: 6,
-    borderRadius: 20,
-    backgroundColor: colors.backgroundSoft,
-    borderWidth: 2,
-    borderColor: colors.cardBorder,
-    borderBottomWidth: 3,
-    borderBottomColor: '#D5D5D5',
-    gap: 4,
-    flex: 1,
-    justifyContent: 'center',
-  },
-  statEmoji: {
-    fontSize: 16,
-  },
-  statNum: {
-    fontSize: 14,
-    fontWeight: '800',
-  },
-  pathHeaderRow: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    marginVertical: 18,
-    gap: 12,
-  },
-  headerLine: {
-    flex: 1,
-    height: 2,
-    backgroundColor: colors.cardBorder,
-  },
-  sectionHeader: {
-    fontSize: 12,
-    fontWeight: '900',
-    color: colors.textMuted,
-    letterSpacing: 1.5,
-  },
-  canvasWrapper: {
-    alignItems: 'center',
-  },
+  statWrapped: { flexBasis: '46%' },
+  statEmoji: { fontSize: 17 },
+  statValue: { color: HOME_COLORS.ink, fontSize: 18, textAlign: 'center' },
+  statLabel: { color: HOME_COLORS.inkMuted, fontSize: 12, textAlign: 'center' },
 });

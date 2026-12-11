@@ -12,6 +12,7 @@ const mockLayoutHandlers: Record<string, (e: any) => void> = {};
 
 let mockSoundEnabled = true;
 let mockReducedMotion = false;
+let mockScreenWidth = 390;
 
 let mockPathState = {
   nodes: [] as any[],
@@ -59,7 +60,7 @@ jest.mock('react-native', () => {
     RefreshControl: () => null,
     StyleSheet: { create: (s: any) => s },
     Dimensions: { get: () => ({ width: 390, height: 844 }) },
-    useWindowDimensions: () => ({ width: 390, height: 844, scale: 2, fontScale: 1 }),
+    useWindowDimensions: () => ({ width: mockScreenWidth, height: 844, scale: 2, fontScale: 1 }),
   };
 });
 
@@ -114,6 +115,10 @@ jest.mock('../../../components/home/LessonSearch', () => {
   };
 });
 
+jest.mock('../../../components/home/useHomeTypography', () => ({
+  useHomeTypography: () => ({}),
+}));
+
 jest.mock('../../../components/PathCanvas', () => {
   const React = require('react');
   return {
@@ -157,7 +162,9 @@ describe('HomeScreen & LearningProgressCard integration', () => {
     mockRefOverrides.length = 0;
     mockSoundEnabled = true;
     mockReducedMotion = false;
+    mockScreenWidth = 390;
     Object.keys(mockCapturedProps).forEach((k) => delete mockCapturedProps[k]);
+    Object.keys(mockLayoutHandlers).forEach((k) => delete mockLayoutHandlers[k]);
     mockPathState = {
       nodes: [],
       stats: null,
@@ -246,6 +253,9 @@ describe('HomeScreen & LearningProgressCard integration', () => {
     mockCapturedProps.card.onPressChooseSprint();
     expect(mockPush).toHaveBeenCalledWith('/(tabs)/sprint');
 
+    mockCapturedProps.card.onPressLeague();
+    expect(mockPush).toHaveBeenCalledWith('/(tabs)/leaderboard');
+
     mockCapturedProps.card.onPressAvatar();
     expect(mockPush).toHaveBeenCalledWith('/(tabs)/settings');
 
@@ -254,6 +264,28 @@ describe('HomeScreen & LearningProgressCard integration', () => {
 
     mockCapturedProps.card.onRetry();
     expect(mockFetchPathTree).toHaveBeenCalledWith(true);
+  });
+
+  test('gives the learning path its own desktop column and scrolls from its measured origin', () => {
+    mockScreenWidth = 1280;
+    mockRefOverrides.push(
+      { current: { scrollTo: mockScrollTo } },
+      { current: 0 },
+      { current: 0 },
+      { current: 600 }
+    );
+    mockPathState.nodes = [
+      { id: 'n1', state: 'CURRENT', position: { x: 0.5, y: 2 } },
+    ];
+
+    renderToStaticMarkup(React.createElement(HomeScreen));
+    expect(mockCapturedProps.canvas.width).toBeGreaterThan(mockCapturedProps.card.width);
+    mockLayoutHandlers['home-layout']({ nativeEvent: { layout: { y: 16 } } });
+    mockLayoutHandlers['learning-path-panel']({ nativeEvent: { layout: { y: 24 } } });
+    mockLayoutHandlers['path-canvas-wrapper']({ nativeEvent: { layout: { y: 120 } } });
+    mockCapturedProps.card.onPressPath('n1');
+
+    expect(mockScrollTo).toHaveBeenCalledWith({ y: 216, animated: true });
   });
 
   test('search selects a node, scrolls the map and keeps a locked lesson preview', () => {
