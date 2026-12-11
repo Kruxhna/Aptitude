@@ -432,6 +432,7 @@ export default function HomeScreen() {
 
         {/* ─── Section Header ─── */}
         <View
+          testID="path-header"
           onLayout={handleMapHeaderLayout}
           style={[styles.pathHeaderRow, { width: Math.max(280, windowWidth - 32) }]}
         >
@@ -443,6 +444,7 @@ export default function HomeScreen() {
         {/* ─── 2D Coordinate-Based Path Canvas with SVG Bezier Connectors ─── */}
         {mapNodes.length > 0 && (
           <View
+            testID="path-canvas-wrapper"
             onLayout={handleCanvasLayout}
             style={[styles.canvasWrapper, { width: windowWidth }]}
           >

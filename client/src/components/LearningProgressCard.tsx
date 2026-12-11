@@ -473,7 +473,10 @@ export function LearningProgressCard({
                 <Text style={styles.secondaryPillText}>Stats</Text>
               </Pressable>
             ) : summary.actionMode === 'sprint' ? (
-              <View style={styles.actionsRow}>
+              <View
+                testID="actions-row"
+                style={[styles.actionsRow, stackSummary && styles.actionsRowWrapped]}
+              >
                 <Pressable
                   onPress={handlePathPress}
                   style={({ pressed }) => [styles.secondaryPillBtn, pressed && styles.pressedBtn]}
@@ -790,9 +793,14 @@ const styles = StyleSheet.create({
   actionsRow: {
     width: '100%',
     flexDirection: 'row',
+    flexWrap: 'wrap',
     alignItems: 'center',
     justifyContent: 'space-between',
     gap: 10,
+  },
+  actionsRowWrapped: {
+    justifyContent: 'center',
+    rowGap: 12,
   },
   mapOnlyActionsRow: {
     width: '100%',

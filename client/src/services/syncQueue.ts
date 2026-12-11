@@ -166,8 +166,13 @@ export async function flushOfflineQueue(): Promise<{ syncedCount: number; failed
       } catch (err: any) {
         console.warn(`[SyncQueue] Failed to sync sprint ${item.sprintId}:`, err?.message || err);
         failedCount++;
-        // Increment retry count; keep in queue unless too many failures
-        if (item.retryCount < 5) {
+        const status = err?.response?.status ?? err?.status;
+        const isPermanentClientError =
+          typeof status === 'number' && [400, 403, 404, 409, 410, 422].includes(status);
+        // Drop permanent 4xx client/conflict rejections immediately so one stale item cannot wedge retries.
+        if (isPermanentClientError) {
+          console.error(`[SyncQueue] Dropping non-retryable (${status}) item ${item.queueId}.`);
+        } else if (item.retryCount < 5) {
           remainingQueue.push({ ...item, retryCount: item.retryCount + 1 });
         } else {
           console.error(`[SyncQueue] Discarding item ${item.queueId} after max retries.`);

@@ -105,4 +105,48 @@ describe('usePathStore', () => {
     await usePathStore.getState().fetchPathTree(true);
     expect(mockGetPathTree).toHaveBeenCalledTimes(2);
   });
+
+  test('concurrent fetchPathTree(true) is not dropped by an in-flight fetch and ignores stale result', async () => {
+    let resolveStale!: (value: any) => void;
+    const stalePromise = new Promise((res) => {
+      resolveStale = res;
+    });
+
+    mockGetPathTree
+      .mockReturnValueOnce(stalePromise)
+      .mockResolvedValueOnce({
+        nodes: [
+          { ...SAMPLE_NODE, state: 'COMPLETED' },
+          { ...SAMPLE_NODE, id: 'node-2', state: 'CURRENT', topic: 'Fresh Topic' },
+        ],
+        stats: {
+          totalNodes: 2,
+          completedCount: 1,
+          progressPercent: 50,
+          currentNodeId: 'node-2',
+          currentTopic: 'Fresh Topic',
+        },
+      });
+
+    const initialCall = usePathStore.getState().fetchPathTree(false);
+    const forcedCall = usePathStore.getState().fetchPathTree(true);
+
+    await forcedCall;
+    // Now resolve the slower, pre-sprint initial call with stale data
+    resolveStale({
+      nodes: [SAMPLE_NODE],
+      stats: {
+        totalNodes: 2,
+        completedCount: 0,
+        progressPercent: 0,
+        currentNodeId: 'node-1',
+        currentTopic: 'Algebra & Ratios',
+      },
+    });
+    await initialCall;
+
+    expect(mockGetPathTree).toHaveBeenCalledTimes(2);
+    expect(usePathStore.getState().stats?.completedCount).toBe(1);
+    expect(usePathStore.getState().stats?.currentTopic).toBe('Fresh Topic');
+  });
 });

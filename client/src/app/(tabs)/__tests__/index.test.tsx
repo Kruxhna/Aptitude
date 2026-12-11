@@ -2,9 +2,11 @@ import React from 'react';
 const { renderToStaticMarkup } = require('react-dom/server');
 
 const mockPush = jest.fn();
+const mockScrollTo = jest.fn();
 const mockFetchPathTree = jest.fn().mockResolvedValue(undefined);
 const mockFetchUserProfile = jest.fn().mockResolvedValue(undefined);
 const mockCapturedProps: Record<string, any> = {};
+const mockLayoutHandlers: Record<string, (e: any) => void> = {};
 
 let mockPathState = {
   nodes: [] as any[],
@@ -28,17 +30,26 @@ let mockUserState = {
 jest.mock('react-native', () => {
   const React = require('react');
   return {
-    View: ({ children, testID }: any) => React.createElement('div', { 'data-rn': 'View', 'data-testid': testID }, children),
+    View: ({ children, testID, onLayout }: any) => {
+      if (testID && typeof onLayout === 'function') {
+        mockLayoutHandlers[testID] = onLayout;
+      }
+      return React.createElement('div', { 'data-rn': 'View', 'data-testid': testID }, children);
+    },
     Text: ({ children }: any) => React.createElement('span', { 'data-rn': 'Text' }, children),
-    ScrollView: ({ children, snapToInterval }: any) =>
-      React.createElement(
+    ScrollView: ({ children, snapToInterval, onLayout }: any) => {
+      if (typeof onLayout === 'function') {
+        mockLayoutHandlers.scroll = onLayout;
+      }
+      return React.createElement(
         'div',
         {
           'data-testid': 'home-scroll',
           'data-snap-interval': snapToInterval !== undefined ? String(snapToInterval) : undefined,
         },
         children
-      ),
+      );
+    },
     TouchableOpacity: ({ children }: any) => React.createElement('button', {}, children),
     RefreshControl: () => null,
     StyleSheet: { create: (s: any) => s },
@@ -104,11 +115,21 @@ jest.mock('../../../services/haptics', () => ({
   default: { impactLight: jest.fn() },
 }));
 
-import HomeScreen, { computePathScrollTarget } from '../index';
+const mockRefOverrides: Array<{ current: any }> = [];
+const originalUseRef = React.useRef;
+jest.spyOn(React, 'useRef').mockImplementation(((init: any) => {
+  if (mockRefOverrides.length > 0) {
+    return mockRefOverrides.shift()!;
+  }
+  return originalUseRef(init);
+}) as any);
+
+const { default: HomeScreen, computePathScrollTarget } = require('../index');
 
 describe('HomeScreen & LearningProgressCard integration', () => {
   beforeEach(() => {
     jest.clearAllMocks();
+    mockRefOverrides.length = 0;
     mockPathState = {
       nodes: [],
       stats: null,
@@ -180,5 +201,51 @@ describe('HomeScreen & LearningProgressCard integration', () => {
     // Retry invokes fetchPathTree(true)
     mockCapturedProps.card.onRetry();
     expect(mockFetchPathTree).toHaveBeenCalledWith(true);
+
+    // PathCanvas gets DEFAULT_PATH_NODES before any fetch has succeeded
+    expect(mockCapturedProps.canvas.nodes.length).toBeGreaterThan(0);
+  });
+
+  test('onPressPath scrolls using measured onLayout coordinates and hides PathCanvas when confirmed empty', () => {
+    mockRefOverrides.push(
+      { current: { scrollTo: mockScrollTo } },
+      { current: 0 },
+      { current: 0 },
+      { current: 600 }
+    );
+
+    mockPathState = {
+      nodes: [
+        { id: 'n1', state: 'COMPLETED', position: { x: 0.5, y: 0 } },
+        { id: 'n2', state: 'CURRENT', position: { x: 0.2, y: 2 } },
+      ],
+      stats: null,
+      lastFetchedAt: 1234,
+      isLoading: false,
+      error: null,
+      fetchPathTree: mockFetchPathTree,
+    };
+
+    renderToStaticMarkup(React.createElement(HomeScreen));
+    mockLayoutHandlers.scroll?.({ nativeEvent: { layout: { height: 600 } } });
+    mockLayoutHandlers['path-header']?.({ nativeEvent: { layout: { y: 450 } } });
+    mockLayoutHandlers['path-canvas-wrapper']?.({ nativeEvent: { layout: { y: 500 } } });
+
+    mockCapturedProps.card.onPressPath();
+    expect(mockScrollTo).toHaveBeenCalledWith({ y: 556, animated: true });
+    mockRefOverrides.length = 0;
+
+    // Confirmed empty snapshot hides PathCanvas
+    mockCapturedProps.canvas = undefined;
+    mockPathState = {
+      nodes: [],
+      stats: null,
+      lastFetchedAt: 1234,
+      isLoading: false,
+      error: null,
+      fetchPathTree: mockFetchPathTree,
+    };
+    const emptyHtml = renderToStaticMarkup(React.createElement(HomeScreen));
+    expect(emptyHtml).not.toContain('data-mock="PathCanvas"');
   });
 });

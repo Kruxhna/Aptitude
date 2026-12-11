@@ -2,6 +2,8 @@ import React from 'react';
 const { renderToStaticMarkup } = require('react-dom/server');
 
 const mockLightTap = jest.fn();
+let mockDimensions = { width: 390, height: 844, scale: 2, fontScale: 1 };
+const mockButtonHandlers: Record<string, () => void> = {};
 
 jest.mock('react-native', () => {
   const React = require('react');
@@ -23,6 +25,9 @@ jest.mock('react-native', () => {
       testID,
       pointerEvents,
     } = props;
+    if (tag === 'button' && accessibilityLabel && typeof onPress === 'function') {
+      mockButtonHandlers[accessibilityLabel] = onPress;
+    }
     return React.createElement(
       tag,
       {
@@ -49,7 +54,7 @@ jest.mock('react-native', () => {
       }),
     TouchableOpacity: (props: any) => serializeProps('button', props),
     StyleSheet: { create: (s: any) => s },
-    useWindowDimensions: () => ({ width: 390, height: 844, scale: 2, fontScale: 1 }),
+    useWindowDimensions: () => mockDimensions,
     Platform: { OS: 'ios', select: (obj: any) => obj.ios ?? obj.default },
   };
 });
@@ -97,7 +102,7 @@ jest.mock('../SpriteAnimator', () => {
 
 jest.mock('../../services/haptics', () => ({
   __esModule: true,
-  default: { impactLight: mockLightTap },
+  default: { impactLight: (...args: any[]) => mockLightTap(...args) },
 }));
 
 jest.mock('../../../assets/sprites/sprinty_idle_hover_sprite.png', () => 1, { virtual: true });
@@ -149,6 +154,8 @@ function makeFifteenNodes(completedCount: number, withCurrent = true): PathNode[
 describe('LearningProgressCard', () => {
   beforeEach(() => {
     jest.clearAllMocks();
+    mockDimensions = { width: 390, height: 844, scale: 2, fontScale: 1 };
+    Object.keys(mockButtonHandlers).forEach((k) => delete mockButtonHandlers[k]);
   });
 
   describe('formatGreeting', () => {
@@ -412,6 +419,70 @@ describe('LearningProgressCard', () => {
         })
       );
       expect(errorHtml).toContain('Retry');
+      mockButtonHandlers['Retry']?.();
+      expect(baseCallbacks.onRetry).toHaveBeenCalledTimes(1);
+    });
+
+    test('triggers onStartSprint, onPressPath, and onPressStats callbacks when pressed', () => {
+      renderToStaticMarkup(
+        React.createElement(LearningProgressCard, {
+          displayName: 'Elizabeth',
+          nodes: makeFifteenNodes(2, true),
+          stats: null,
+          lastFetchedAt: 1234,
+          isLoading: false,
+          error: null,
+          ...baseCallbacks,
+        })
+      );
+
+      mockButtonHandlers['Start sprint: 2D Rotations & Mirrors']?.();
+      expect(baseCallbacks.onStartSprint).toHaveBeenCalledWith('node-3');
+
+      mockButtonHandlers['Open learning path']?.();
+      expect(baseCallbacks.onPressPath).toHaveBeenCalledTimes(1);
+
+      mockButtonHandlers['Open performance stats']?.();
+      expect(baseCallbacks.onPressStats).toHaveBeenCalledTimes(1);
+    });
+
+    test('wraps action row and stacks summary on 360dp screen with fontScale >= 1.3', () => {
+      mockDimensions = { width: 360, height: 780, scale: 2, fontScale: 1.5 };
+      const html = renderToStaticMarkup(
+        React.createElement(LearningProgressCard, {
+          displayName: 'Elizabeth',
+          nodes: makeFifteenNodes(2, true),
+          stats: null,
+          lastFetchedAt: 1234,
+          isLoading: false,
+          error: null,
+          ...baseCallbacks,
+        })
+      );
+
+      expect(html).toContain('&quot;flexDirection&quot;:&quot;column&quot;');
+      expect(html).toContain('data-testid="actions-row"');
+      expect(html).toContain('&quot;flexWrap&quot;:&quot;wrap&quot;');
+    });
+
+    test('clamps over-100% stats and keeps cached nodes readable even when error is present', () => {
+      const summary = deriveLearningProgress({
+        nodes: makeFifteenNodes(15, false),
+        stats: {
+          totalNodes: 15,
+          completedCount: 20,
+          progressPercent: 133,
+          currentNodeId: 'node-1',
+          currentTopic: 'Algebra & Ratios',
+        },
+        lastFetchedAt: 1234,
+        isLoading: false,
+        error: 'Timeout during background refresh',
+      });
+
+      expect(summary.status).toBe('ready');
+      expect(summary.fraction).toBe(1);
+      expect(summary.percent).toBe(100);
     });
   });
 });

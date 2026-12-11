@@ -142,4 +142,101 @@ describe('syncQueue path refresh and single completion write', () => {
     expect(mockFetchPathTree).not.toHaveBeenCalled();
     expect(mockSetPendingSync).toHaveBeenLastCalledWith(true);
   });
+
+  test('flushOfflineQueue drops non-retryable 409 expired sessions without keeping pending banner stuck', async () => {
+    await enqueueOfflineSprint({
+      sprintId: 'sprint_user_expired',
+      type: 'standard',
+      nodeId: 'node-3',
+      responses: [{ questionId: 'q1', answer: 0, timeMs: 4000 }],
+      totalQuestions: 1,
+      totalCorrect: 1,
+      optimisticXp: 15,
+    });
+
+    mockSubmitSprint.mockRejectedValueOnce({
+      response: { status: 409 },
+      message: 'Sprint session expired or already submitted',
+    });
+
+    const res = await flushOfflineQueue();
+
+    expect(res).toEqual({ syncedCount: 0, failedCount: 1 });
+    expect(await getOfflineQueue()).toEqual([]);
+    expect(mockSetPendingSync).toHaveBeenLastCalledWith(false);
+    expect(mockFetchPathTree).not.toHaveBeenCalled();
+  });
+
+  test('suppresses local fallback offline_sprint_* sessions from queueing or replaying', async () => {
+    await enqueueOfflineSprint({
+      sprintId: 'offline_sprint_777',
+      type: 'standard',
+      nodeId: 'node-3',
+      responses: [{ questionId: 'q1', answer: 0, timeMs: 4000 }],
+      totalQuestions: 1,
+      totalCorrect: 1,
+      optimisticXp: 15,
+    });
+
+    expect(await getOfflineQueue()).toEqual([]);
+    expect(mockSetPendingSync).not.toHaveBeenCalledWith(true);
+
+    // Even if an older offline_sprint_* item was already stored, flush ignores it
+    mockStorageMap.set(
+      '@gate_aptitude_offline_sprint_queue_v1',
+      JSON.stringify([
+        {
+          queueId: 'legacy_q',
+          sprintId: 'offline_sprint_888',
+          type: 'standard',
+          responses: [],
+          totalQuestions: 1,
+          totalCorrect: 1,
+          optimisticXp: 15,
+          timestamp: 1,
+          retryCount: 0,
+        },
+      ])
+    );
+
+    const res = await flushOfflineQueue();
+    expect(res).toEqual({ syncedCount: 0, failedCount: 0 });
+    expect(mockSubmitSprint).not.toHaveBeenCalled();
+    expect(await getOfflineQueue()).toEqual([]);
+  });
+
+  test('handles partial batch failure by keeping transient error item queued and refreshing path once', async () => {
+    await enqueueOfflineSprint({
+      sprintId: 'sprint_ok_1',
+      type: 'standard',
+      nodeId: 'node-3',
+      responses: [{ questionId: 'q1', answer: 0, timeMs: 4000 }],
+      totalQuestions: 1,
+      totalCorrect: 1,
+      optimisticXp: 15,
+    });
+    await enqueueOfflineSprint({
+      sprintId: 'sprint_fail_503',
+      type: 'standard',
+      nodeId: 'node-4',
+      responses: [{ questionId: 'q2', answer: 1, timeMs: 4000 }],
+      totalQuestions: 1,
+      totalCorrect: 1,
+      optimisticXp: 15,
+    });
+
+    mockSubmitSprint
+      .mockResolvedValueOnce({ accuracy: 1, xpTotal: 250, streak: { current: 4 }, eloAfter: {} })
+      .mockRejectedValueOnce({ response: { status: 503 }, message: 'Service Unavailable' });
+
+    const res = await flushOfflineQueue();
+
+    expect(res).toEqual({ syncedCount: 1, failedCount: 1 });
+    const remaining = await getOfflineQueue();
+    expect(remaining).toHaveLength(1);
+    expect(remaining[0].sprintId).toBe('sprint_fail_503');
+    expect(remaining[0].retryCount).toBe(1);
+    expect(mockSetPendingSync).toHaveBeenLastCalledWith(true);
+    expect(mockFetchPathTree).toHaveBeenCalledTimes(1);
+  });
 });
