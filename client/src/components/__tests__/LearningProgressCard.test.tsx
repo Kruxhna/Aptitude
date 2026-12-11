@@ -1,0 +1,417 @@
+import React from 'react';
+const { renderToStaticMarkup } = require('react-dom/server');
+
+const mockLightTap = jest.fn();
+
+jest.mock('react-native', () => {
+  const React = require('react');
+  const flatten = (style: any): Record<string, any> => {
+    if (!style) return {};
+    if (Array.isArray(style)) return Object.assign({}, ...style.map(flatten));
+    return typeof style === 'object' ? style : {};
+  };
+  const serializeProps = (tag: string, props: any) => {
+    const {
+      children,
+      style,
+      onPress,
+      accessibilityRole,
+      accessibilityLabel,
+      accessibilityValue,
+      accessibilityElementsHidden,
+      importantForAccessibility,
+      testID,
+      pointerEvents,
+    } = props;
+    return React.createElement(
+      tag,
+      {
+        'data-style': JSON.stringify(flatten(style)),
+        'data-role': accessibilityRole,
+        'data-label': accessibilityLabel,
+        'data-value': accessibilityValue ? JSON.stringify(accessibilityValue) : undefined,
+        'data-a11y-hidden': accessibilityElementsHidden ? 'true' : undefined,
+        'data-important': importantForAccessibility,
+        'data-testid': testID,
+        'data-pointer': pointerEvents,
+        onClick: onPress,
+      },
+      children
+    );
+  };
+  return {
+    View: (props: any) => serializeProps('div', props),
+    Text: (props: any) => serializeProps('span', props),
+    Pressable: (props: any) =>
+      serializeProps('button', {
+        ...props,
+        style: typeof props.style === 'function' ? props.style({ pressed: false }) : props.style,
+      }),
+    TouchableOpacity: (props: any) => serializeProps('button', props),
+    StyleSheet: { create: (s: any) => s },
+    useWindowDimensions: () => ({ width: 390, height: 844, scale: 2, fontScale: 1 }),
+    Platform: { OS: 'ios', select: (obj: any) => obj.ios ?? obj.default },
+  };
+});
+
+jest.mock('react-native-svg', () => {
+  const React = require('react');
+  const Svg = ({ children, viewBox, width, height, accessibilityElementsHidden, importantForAccessibility }: any) =>
+    React.createElement(
+      'svg',
+      {
+        viewBox,
+        width,
+        height,
+        'data-a11y-hidden': accessibilityElementsHidden ? 'true' : undefined,
+        'data-important': importantForAccessibility,
+      },
+      children
+    );
+  const Path = ({ d, testID, stroke, strokeDasharray, fill }: any) =>
+    React.createElement('path', { d, 'data-testid': testID, stroke, strokeDasharray, fill });
+  const Circle = ({ cx, cy, r, testID, fill }: any) =>
+    React.createElement('circle', { cx, cy, r, 'data-testid': testID, fill });
+  return {
+    __esModule: true,
+    default: Svg,
+    Svg,
+    Path,
+    Circle,
+  };
+});
+
+jest.mock('../SpriteAnimator', () => {
+  const React = require('react');
+  return {
+    SpriteAnimator: ({ frameCount, fps, source, style }: any) =>
+      React.createElement('div', {
+        'data-mock': 'SpriteAnimator',
+        'data-framecount': frameCount,
+        'data-fps': fps,
+        'data-source': String(source),
+        'data-style': JSON.stringify(style),
+      }),
+  };
+});
+
+jest.mock('../../services/haptics', () => ({
+  __esModule: true,
+  default: { impactLight: mockLightTap },
+}));
+
+jest.mock('../../../assets/sprites/sprinty_idle_hover_sprite.png', () => 1, { virtual: true });
+
+import {
+  LearningProgressCard,
+  deriveLearningProgress,
+  formatGreeting,
+} from '../LearningProgressCard';
+import type { PathNode } from '../../api';
+
+function makeNode(overrides: Partial<PathNode> & { id: string }): PathNode {
+  return {
+    skill: 'QUANTITATIVE',
+    topic: `Topic ${overrides.id}`,
+    questionCount: 5,
+    estimatedMinutes: 4,
+    state: 'LOCKED',
+    isBranch: false,
+    position: { x: 0.5, y: 0 },
+    ...overrides,
+  };
+}
+
+function makeFifteenNodes(completedCount: number, withCurrent = true): PathNode[] {
+  return Array.from({ length: 15 }, (_, idx) => {
+    const id = `node-${idx + 1}`;
+    if (idx < completedCount) {
+      return makeNode({
+        id,
+        skill: idx === 0 ? 'QUANTITATIVE' : 'VERBAL',
+        state: idx === 0 ? 'PERFECT' : idx % 5 === 4 ? 'REVIEW' : 'COMPLETED',
+        isBranch: idx === 2,
+      });
+    }
+    if (idx === completedCount && withCurrent) {
+      return makeNode({
+        id,
+        skill: 'SPATIAL',
+        topic: '2D Rotations & Mirrors',
+        state: 'CURRENT',
+        isBranch: true,
+      });
+    }
+    return makeNode({ id, state: 'LOCKED' });
+  });
+}
+
+describe('LearningProgressCard', () => {
+  beforeEach(() => {
+    jest.clearAllMocks();
+  });
+
+  describe('formatGreeting', () => {
+    test('uses personal name when provided', () => {
+      expect(formatGreeting('Elizabeth')).toEqual({ greeting: 'Hi, Elizabeth', initial: 'E' });
+    });
+
+    test('falls back to "Hi there" for missing or default placeholder names', () => {
+      expect(formatGreeting(undefined)).toEqual({ greeting: 'Hi there', initial: 'G' });
+      expect(formatGreeting('')).toEqual({ greeting: 'Hi there', initial: 'G' });
+      expect(formatGreeting('   ')).toEqual({ greeting: 'Hi there', initial: 'G' });
+      expect(formatGreeting('GATE Aspirant')).toEqual({ greeting: 'Hi there', initial: 'G' });
+    });
+  });
+
+  describe('deriveLearningProgress', () => {
+    test('calculates 2 of 15 -> 13% and picks active CURRENT node', () => {
+      const nodes = makeFifteenNodes(2, true);
+      const summary = deriveLearningProgress({
+        nodes,
+        stats: {
+          totalNodes: 15,
+          completedCount: 2,
+          progressPercent: 13,
+          currentNodeId: 'node-3',
+          currentTopic: '2D Rotations & Mirrors',
+        },
+        lastFetchedAt: 1000,
+        isLoading: false,
+        error: null,
+      });
+
+      expect(summary.status).toBe('ready');
+      expect(summary.completedCount).toBe(2);
+      expect(summary.totalNodes).toBe(15);
+      expect(summary.percent).toBe(13);
+      expect(summary.fraction).toBeCloseTo(2 / 15);
+      expect(summary.skillLabel).toBe('Spatial aptitude');
+      expect(summary.currentTopic).toBe('2D Rotations & Mirrors');
+      expect(summary.currentNodeId).toBe('node-3');
+      expect(summary.actionMode).toBe('sprint');
+    });
+
+    test('counts COMPLETED, PERFECT, and REVIEW including branches when stats absent', () => {
+      const nodes: PathNode[] = [
+        makeNode({ id: 'n1', state: 'PERFECT', isBranch: false }),
+        makeNode({ id: 'n2', state: 'COMPLETED', isBranch: true }),
+        makeNode({ id: 'n3', state: 'REVIEW', isBranch: true }),
+        makeNode({ id: 'n4', state: 'CURRENT', skill: 'LOGICAL', topic: 'Syllogisms' }),
+        makeNode({ id: 'n5', state: 'LOCKED' }),
+      ];
+
+      const summary = deriveLearningProgress({
+        nodes,
+        stats: null,
+        lastFetchedAt: 1000,
+        isLoading: false,
+        error: null,
+      });
+
+      expect(summary.completedCount).toBe(3);
+      expect(summary.totalNodes).toBe(5);
+      expect(summary.percent).toBe(60);
+      expect(summary.skillLabel).toBe('Logical aptitude');
+      expect(summary.currentTopic).toBe('Syllogisms');
+      expect(summary.actionMode).toBe('sprint');
+    });
+
+    test('ignores stats.currentNodeId when all 15 lessons are complete and returns review-path mode', () => {
+      const nodes = makeFifteenNodes(15, false);
+      const summary = deriveLearningProgress({
+        nodes,
+        stats: {
+          totalNodes: 15,
+          completedCount: 15,
+          progressPercent: 100,
+          currentNodeId: 'node-1',
+          currentTopic: 'Algebra & Ratios',
+        },
+        lastFetchedAt: 1000,
+        isLoading: false,
+        error: null,
+      });
+
+      expect(summary.percent).toBe(100);
+      expect(summary.fraction).toBe(1);
+      expect(summary.currentNodeId).toBeNull();
+      expect(summary.actionMode).toBe('review-path');
+    });
+
+    test('returns view-path mode when partially complete with no CURRENT node', () => {
+      const nodes = makeFifteenNodes(4, false);
+      const summary = deriveLearningProgress({
+        nodes,
+        stats: null,
+        lastFetchedAt: 1000,
+        isLoading: false,
+        error: null,
+      });
+
+      expect(summary.completedCount).toBe(4);
+      expect(summary.percent).toBe(27);
+      expect(summary.actionMode).toBe('view-path');
+    });
+
+    test('distinguishes loading, error, and confirmed empty path', () => {
+      expect(
+        deriveLearningProgress({ nodes: [], stats: null, lastFetchedAt: null, isLoading: true, error: null }).status
+      ).toBe('loading');
+
+      expect(
+        deriveLearningProgress({ nodes: [], stats: null, lastFetchedAt: null, isLoading: false, error: 'Offline' }).status
+      ).toBe('error');
+
+      expect(
+        deriveLearningProgress({ nodes: [], stats: { totalNodes: 0, completedCount: 0, progressPercent: 0, currentNodeId: '', currentTopic: '' }, lastFetchedAt: 1000, isLoading: false, error: null }).status
+      ).toBe('empty');
+    });
+  });
+
+  describe('Rendering & Accessibility', () => {
+    const baseCallbacks = {
+      onStartSprint: jest.fn(),
+      onPressPath: jest.fn(),
+      onPressStats: jest.fn(),
+      onRetry: jest.fn(),
+    };
+
+    test('renders normal 2-of-15 card with accessible gauge, hidden Sprinty, and 3 actions', () => {
+      const html = renderToStaticMarkup(
+        React.createElement(LearningProgressCard, {
+          displayName: 'Elizabeth',
+          nodes: makeFifteenNodes(2, true),
+          stats: null,
+          lastFetchedAt: 1234,
+          isLoading: false,
+          error: null,
+          date: new Date('2026-12-11T09:00:00Z'),
+          ...baseCallbacks,
+        })
+      );
+
+      expect(html).toContain('Hi, Elizabeth');
+      expect(html).toContain('Spatial aptitude');
+      expect(html).toContain('Learning progress');
+      expect(html).toContain('2D Rotations &amp; Mirrors');
+      expect(html).toContain('2 of 15');
+      expect(html).toContain('13% complete');
+      expect(html).toContain('Start sprint');
+      expect(html).toContain('Path');
+      expect(html).toContain('Stats');
+      expect(html).toContain('data-role="progressbar"');
+      expect(html).toContain('2 of 15 lessons completed, 13 percent');
+      expect(html).toContain('data-a11y-hidden="true"');
+      expect(html).toContain('data-testid="gauge-progress-arc"');
+      expect(html).toContain('data-testid="gauge-tip-dot"');
+      // Verify >= 48dp touch targets on action buttons
+      expect(html).toContain('&quot;minHeight&quot;:48');
+      expect(html).toContain('&quot;minHeight&quot;:56');
+    });
+
+    test('0 of 15 renders 0% with empty arc (no progress arc or tip dot)', () => {
+      const html = renderToStaticMarkup(
+        React.createElement(LearningProgressCard, {
+          displayName: 'Elizabeth',
+          nodes: makeFifteenNodes(0, true),
+          stats: null,
+          lastFetchedAt: 1234,
+          isLoading: false,
+          error: null,
+          ...baseCallbacks,
+        })
+      );
+
+      expect(html).toContain('0 of 15');
+      expect(html).toContain('0% complete');
+      expect(html).not.toContain('data-testid="gauge-progress-arc"');
+      expect(html).not.toContain('data-testid="gauge-tip-dot"');
+    });
+
+    test('15 of 15 renders 100% complete and Review path once without duplicate Path button', () => {
+      const html = renderToStaticMarkup(
+        React.createElement(LearningProgressCard, {
+          displayName: 'Elizabeth',
+          nodes: makeFifteenNodes(15, false),
+          stats: null,
+          lastFetchedAt: 1234,
+          isLoading: false,
+          error: null,
+          ...baseCallbacks,
+        })
+      );
+
+      expect(html).toContain('100% complete');
+      expect(html).toContain('Review path');
+      expect(html).not.toContain('Start sprint');
+      // Ensure map button isn't duplicated alongside Review path
+      expect((html.match(/data-label="Open learning path"|data-label="Review path"/g) || []).length).toBe(1);
+    });
+
+    test('partial path with no CURRENT node renders View path once without Start sprint', () => {
+      const html = renderToStaticMarkup(
+        React.createElement(LearningProgressCard, {
+          displayName: 'Elizabeth',
+          nodes: makeFifteenNodes(4, false),
+          stats: null,
+          lastFetchedAt: 1234,
+          isLoading: false,
+          error: null,
+          ...baseCallbacks,
+        })
+      );
+
+      expect(html).toContain('View path');
+      expect(html).not.toContain('Start sprint');
+      expect((html.match(/data-label="View path"|data-label="Open learning path"/g) || []).length).toBe(1);
+    });
+
+    test('confirmed empty path renders No lessons available and omits gauge', () => {
+      const html = renderToStaticMarkup(
+        React.createElement(LearningProgressCard, {
+          displayName: 'Elizabeth',
+          nodes: [],
+          stats: null,
+          lastFetchedAt: 1234,
+          isLoading: false,
+          error: null,
+          ...baseCallbacks,
+        })
+      );
+
+      expect(html).toContain('No lessons available');
+      expect(html).not.toContain('data-role="progressbar"');
+      expect(html).not.toContain('% complete');
+    });
+
+    test('loading without saved path shows loading placeholder, failed fetch offers Retry', () => {
+      const loadingHtml = renderToStaticMarkup(
+        React.createElement(LearningProgressCard, {
+          displayName: 'GATE Aspirant',
+          nodes: [],
+          stats: null,
+          lastFetchedAt: null,
+          isLoading: true,
+          error: null,
+          ...baseCallbacks,
+        })
+      );
+      expect(loadingHtml).toContain('Hi there');
+      expect(loadingHtml).toContain('Loading');
+
+      const errorHtml = renderToStaticMarkup(
+        React.createElement(LearningProgressCard, {
+          displayName: 'GATE Aspirant',
+          nodes: [],
+          stats: null,
+          lastFetchedAt: null,
+          isLoading: false,
+          error: 'Network failed',
+          ...baseCallbacks,
+        })
+      );
+      expect(errorHtml).toContain('Retry');
+    });
+  });
+});
