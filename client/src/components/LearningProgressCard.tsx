@@ -1,4 +1,10 @@
-import React, { useMemo } from 'react';
+/**
+ * LearningProgressCard.tsx
+ * The tall rounded Home panel: coral greeting, cream progress summary and the
+ * amber/teal sprint artwork with its gauge and controls.
+ */
+
+import React, { useMemo, useState } from 'react';
 import {
   View,
   Text,
@@ -7,25 +13,17 @@ import {
   useWindowDimensions,
   Platform,
 } from 'react-native';
-import Svg, { Path, Circle } from 'react-native-svg';
+import Svg, { Path } from 'react-native-svg';
 import { PathNode, SkillCategory } from '../api';
 import { PathStats } from '../stores/usePathStore';
-import { SpriteAnimator } from './SpriteAnimator';
+import { useAccessibility } from '../services/AccessibilityProvider';
 import haptics from '../services/haptics';
+import { HomeProgressArtwork } from './home/HomeProgressArtwork';
+import { HOME_COLORS, CardStatus, CardActionMode } from './home/homeTheme';
 
-const SPRINTY_IDLE_SPRITE = require('../../assets/sprites/sprinty_idle_hover_sprite.png');
-
-export const LEARNING_CARD_COLORS = {
-  coral: '#ED6B85',
-  cream: '#FDFCE8',
-  creamMuted: '#EAE7CC',
-  gold: '#F8B239',
-  teal: '#438D80',
-  deepTeal: '#20584F',
-  ink: '#171C19',
-  inkMuted: '#4A524D',
-  trackDotted: 'rgba(253, 252, 232, 0.45)',
-};
+// Backwards-compatible token export used by existing callers/tests.
+export const LEARNING_CARD_COLORS = HOME_COLORS;
+export type { CardStatus, CardActionMode };
 
 const UNAVAILABLE_NAMES = new Set(['gate aspirant', 'anonymous', 'user', 'guest']);
 
@@ -37,9 +35,6 @@ const SKILL_LABELS: Record<SkillCategory, string> = {
 };
 
 const COMPLETED_STATES = new Set(['COMPLETED', 'PERFECT', 'REVIEW']);
-
-export type CardStatus = 'loading' | 'error' | 'empty' | 'ready';
-export type CardActionMode = 'sprint' | 'review-path' | 'view-path' | 'none';
 
 export interface DerivedLearningProgress {
   status: CardStatus;
@@ -61,9 +56,14 @@ export interface LearningProgressCardProps {
   isLoading: boolean;
   error: string | null;
   onStartSprint: (nodeId?: string) => void;
-  onPressPath: () => void;
+  onPressPath: (nodeId?: string) => void;
   onPressStats: () => void;
   onRetry: () => void;
+  onPressSearch: () => void;
+  onPressAvatar: () => void;
+  onPressChooseSprint: () => void;
+  onToggleSound: () => void;
+  soundEnabled: boolean;
   date?: Date;
 }
 
@@ -201,31 +201,38 @@ export function deriveLearningProgress(input: {
   };
 }
 
-// Semicircle gauge coordinates inside viewBox 0 0 360 166
-const GAUGE_CX = 192;
-const GAUGE_CY = 148;
-const GAUGE_R = 64;
+const sansFont = Platform.select({
+  ios: 'System',
+  android: 'sans-serif',
+  default: 'sans-serif',
+});
 
-function buildGaugeGeometry(fraction: number) {
-  const startX = GAUGE_CX - GAUGE_R;
-  const startY = GAUGE_CY;
-  const endX = GAUGE_CX + GAUGE_R;
-  const endY = GAUGE_CY;
-  const trackPath = `M ${startX} ${startY} A ${GAUGE_R} ${GAUGE_R} 0 0 1 ${endX} ${endY}`;
+interface IconCircleButtonProps {
+  label: string;
+  onPress: () => void;
+  children: React.ReactNode;
+  style?: any;
+}
 
-  if (fraction <= 0) {
-    return { trackPath, progressPath: null, tipX: startX, tipY: startY };
-  }
-
-  const theta = Math.PI * (1 - fraction);
-  const tipX = Number((GAUGE_CX + GAUGE_R * Math.cos(theta)).toFixed(2));
-  const tipY = Number((GAUGE_CY - GAUGE_R * Math.sin(theta)).toFixed(2));
-  const progressPath =
-    fraction >= 1
-      ? trackPath
-      : `M ${startX} ${startY} A ${GAUGE_R} ${GAUGE_R} 0 0 1 ${tipX} ${tipY}`;
-
-  return { trackPath, progressPath, tipX, tipY };
+function IconCircleButton({ label, onPress, children, style }: IconCircleButtonProps) {
+  const [focused, setFocused] = useState(false);
+  return (
+    <Pressable
+      onPress={onPress}
+      onFocus={() => setFocused(true)}
+      onBlur={() => setFocused(false)}
+      accessibilityRole="button"
+      accessibilityLabel={label}
+      style={({ pressed }) => [
+        styles.iconCircle,
+        style,
+        focused && styles.iconFocused,
+        pressed && styles.pressedBtn,
+      ]}
+    >
+      {children}
+    </Pressable>
+  );
 }
 
 export function LearningProgressCard({
@@ -239,10 +246,26 @@ export function LearningProgressCard({
   onPressPath,
   onPressStats,
   onRetry,
+  onPressSearch,
+  onPressAvatar,
+  onPressChooseSprint,
+  onToggleSound,
+  soundEnabled,
   date,
 }: LearningProgressCardProps) {
-  const { width, fontScale } = useWindowDimensions();
-  const stackSummary = fontScale >= 1.3 || width < 340;
+  const { width: windowWidth, fontScale } = useWindowDimensions();
+
+  let accessibilityFont: string | undefined;
+  try {
+    accessibilityFont = useAccessibility().fontFamily;
+  } catch {
+    // Card can render outside AccessibilityProvider (e.g. in unit tests).
+  }
+  const fontFamily = accessibilityFont || sansFont;
+
+  const panelWidth = Math.max(240, Math.min(440, windowWidth - 32));
+  const stackSummary = fontScale >= 1.3 || windowWidth < 340;
+  const compact = panelWidth < 360;
 
   const { greeting, initial } = useMemo(() => formatGreeting(displayName), [displayName]);
   const dateLabel = useMemo(() => formatLocalDateLabel(date), [date]);
@@ -251,16 +274,29 @@ export function LearningProgressCard({
     [nodes, stats, lastFetchedAt, isLoading, error]
   );
 
-  const gauge = useMemo(() => buildGaugeGeometry(summary.fraction), [summary.fraction]);
+  const playLabel =
+    summary.actionMode === 'sprint'
+      ? 'Start sprint'
+      : summary.actionMode === 'review-path'
+      ? 'Review path'
+      : summary.actionMode === 'view-path'
+      ? 'View path'
+      : 'Choose a lesson';
+  const playAccessibilityLabel =
+    summary.actionMode === 'sprint' ? `Start sprint: ${summary.currentTopic}` : playLabel;
 
   const handleSprintPress = () => {
     haptics.impactLight();
-    onStartSprint(summary.currentNodeId || undefined);
+    if (summary.actionMode === 'sprint') {
+      onStartSprint(summary.currentNodeId || undefined);
+    } else {
+      onPressPath(summary.currentNodeId || undefined);
+    }
   };
 
   const handlePathPress = () => {
     haptics.impactLight();
-    onPressPath();
+    onPressPath(summary.currentNodeId || undefined);
   };
 
   const handleStatsPress = () => {
@@ -273,73 +309,185 @@ export function LearningProgressCard({
     onRetry();
   };
 
+  const handleSoundPress = () => {
+    haptics.impactLight();
+    onToggleSound();
+  };
+
+  const handleSearchPress = () => {
+    haptics.impactLight();
+    onPressSearch();
+  };
+
+  const handleAvatarPress = () => {
+    haptics.impactLight();
+    onPressAvatar();
+  };
+
+  const handleChooseSprintPress = () => {
+    haptics.impactLight();
+    onPressChooseSprint();
+  };
+
   return (
     <View style={styles.outerWrap}>
       <View style={styles.card}>
         {/* ─── 1. Coral Greeting Band ─── */}
         <View style={styles.greetingBand}>
-          <View style={styles.greetingLeft}>
-            <Text style={styles.greetingText}>{greeting}</Text>
-            <Text style={styles.dateText}>{dateLabel}</Text>
+          <View style={styles.greetingRow}>
+            <View style={styles.greetingLeft}>
+              <Text style={[styles.greetingText, fontFamily ? { fontFamily } : undefined]}>
+                {greeting}
+              </Text>
+              <Text style={[styles.dateText, fontFamily ? { fontFamily } : undefined]}>
+                {dateLabel}
+              </Text>
+            </View>
+
+            <View style={styles.iconsRow}>
+              <IconCircleButton
+                label="Search lessons"
+                onPress={handleSearchPress}
+                style={styles.searchCircle}
+              >
+                <Svg width={22} height={22} viewBox="0 0 24 24" accessibilityElementsHidden={true}>
+                  <Path
+                    d="M 10.5 4 A 6.5 6.5 0 1 0 10.5 17 A 6.5 6.5 0 1 0 10.5 4 M 15.5 15.5 L 21 21"
+                    stroke={HOME_COLORS.cream}
+                    strokeWidth={2.6}
+                    strokeLinecap="round"
+                    fill="none"
+                  />
+                </Svg>
+              </IconCircleButton>
+              <IconCircleButton label="Open account preferences" onPress={handleAvatarPress}>
+                <Text style={[styles.avatarInitial, fontFamily ? { fontFamily } : undefined]}>
+                  {initial}
+                </Text>
+              </IconCircleButton>
+            </View>
           </View>
-          <View
-            style={styles.avatarCircle}
-            accessible={false}
-            accessibilityElementsHidden={true}
-            importantForAccessibility="no-hide-descendants"
-          >
-            <Text style={styles.avatarInitial}>{initial}</Text>
+
+          <View style={[styles.ctaRow, stackSummary && styles.ctaRowStacked]}>
+            <Pressable
+              onPress={handleChooseSprintPress}
+              accessibilityRole="button"
+              accessibilityLabel="Choose sprint"
+              style={({ pressed }) => [
+                styles.chooseSprintPill,
+                pressed && styles.pressedBtn,
+              ]}
+            >
+              <Text style={[styles.chooseSprintText, fontFamily ? { fontFamily } : undefined]}>
+                Choose sprint
+              </Text>
+            </Pressable>
+
+            <Pressable
+              onPress={handleStatsPress}
+              accessibilityRole="button"
+              accessibilityLabel="View stats"
+              style={({ pressed }) => [styles.viewStatsButton, pressed && styles.pressedBtn]}
+            >
+              <Text style={[styles.viewStatsText, fontFamily ? { fontFamily } : undefined]}>
+                View stats
+              </Text>
+              <Text style={styles.arrowGlyph} accessibilityElementsHidden={true}>
+                ↗
+              </Text>
+            </Pressable>
           </View>
         </View>
 
-        {/* ─── 2. Cream Summary Panel overlapping Coral ─── */}
-        <View style={styles.summaryPanel}>
-          <Text style={styles.skillLabel}>{summary.skillLabel}</Text>
-          <Text style={styles.cardHeading}>Learning progress</Text>
+        {/* ─── 2. Cream Summary Panel with center notch ─── */}
+        <View style={[styles.summaryPanel, compact && styles.summaryPanelCompact]}>
+          <View style={styles.notch} pointerEvents="none" accessible={false}>
+            <View style={styles.notchDash} />
+          </View>
+
+          <Text style={[styles.skillLabel, fontFamily ? { fontFamily } : undefined]}>
+            {summary.skillLabel}
+          </Text>
+          <Text style={[styles.cardHeading, fontFamily ? { fontFamily } : undefined]}>
+            Learning progress
+          </Text>
 
           {summary.status === 'empty' ? (
             <View style={styles.emptyNotice}>
-              <Text style={styles.emptyTitle}>No lessons available</Text>
-              <Text style={styles.emptySub}>
+              <Text style={[styles.emptyTitle, fontFamily ? { fontFamily } : undefined]}>
+                No lessons available
+              </Text>
+              <Text style={[styles.emptySub, fontFamily ? { fontFamily } : undefined]}>
                 Check back later or refresh once lessons are published.
               </Text>
             </View>
           ) : summary.status === 'loading' ? (
-            <View style={styles.placeholderWrap} accessible={true} accessibilityLabel="Loading learning progress">
+            <View
+              style={styles.placeholderWrap}
+              accessible={true}
+              accessibilityLabel="Loading learning progress"
+            >
               <View style={styles.placeholderLineWide} />
               <View style={styles.placeholderLineShort} />
             </View>
           ) : summary.status === 'error' ? (
             <View style={styles.emptyNotice}>
-              <Text style={styles.emptyTitle}>Could not load lessons</Text>
-              <Text style={styles.emptySub}>
+              <Text style={[styles.emptyTitle, fontFamily ? { fontFamily } : undefined]}>
+                Could not load lessons
+              </Text>
+              <Text style={[styles.emptySub, fontFamily ? { fontFamily } : undefined]}>
                 Check your connection and tap Retry to fetch your path.
               </Text>
+              <Pressable
+                onPress={handleRetryPress}
+                accessibilityRole="button"
+                accessibilityLabel="Retry"
+                style={({ pressed }) => [styles.retryPill, pressed && styles.pressedBtn]}
+              >
+                <Text style={[styles.retryText, fontFamily ? { fontFamily } : undefined]}>
+                  Retry
+                </Text>
+              </Pressable>
             </View>
           ) : (
-            <View style={[styles.metricsRow, stackSummary && styles.metricsRowStacked]}>
-              <View style={[styles.topicCol, stackSummary && styles.fullWidthCol]}>
+            <View
+              style={[styles.metricsRow, stackSummary && styles.metricsRowStacked]}
+            >
+              <View style={[styles.metricCol, stackSummary && styles.fullWidthCol]}>
                 <View style={styles.metaLabelRow}>
                   <View style={styles.metaIconDot}>
                     <Text style={styles.metaIconGlyph} accessibilityElementsHidden={true}>
                       ✦
                     </Text>
                   </View>
-                  <Text style={styles.metaCaption}>Current topic</Text>
+                  <Text
+                    style={[styles.metaCaption, fontFamily ? { fontFamily } : undefined]}
+                  >
+                    Current activity
+                  </Text>
                 </View>
-                <Text style={styles.metaValue}>{summary.currentTopic}</Text>
+                <Text
+                  style={[styles.metaValue, fontFamily ? { fontFamily } : undefined]}
+                  numberOfLines={stackSummary ? undefined : 2}
+                >
+                  {summary.currentTopic}
+                </Text>
               </View>
 
-              <View style={[styles.countCol, stackSummary && styles.fullWidthCol]}>
+              <View style={[styles.metricColCount, stackSummary && styles.fullWidthCol]}>
                 <View style={styles.metaLabelRow}>
                   <View style={styles.metaIconDot}>
                     <Text style={styles.metaIconGlyph} accessibilityElementsHidden={true}>
                       ▤
                     </Text>
                   </View>
-                  <Text style={styles.metaCaption}>Lessons completed</Text>
+                  <Text
+                    style={[styles.metaCaption, fontFamily ? { fontFamily } : undefined]}
+                  >
+                    Lessons completed
+                  </Text>
                 </View>
-                <Text style={styles.metaValue}>
+                <Text style={[styles.metaValue, fontFamily ? { fontFamily } : undefined]}>
                   {summary.completedCount} of {summary.totalNodes}
                 </Text>
               </View>
@@ -347,237 +495,71 @@ export function LearningProgressCard({
           )}
         </View>
 
-        {/* ─── 3 & 4. Gold Curve + Sprinty Portrait + Teal Curve & Gauge ─── */}
-        <View style={styles.curvesStage}>
-          <View
-            accessible={summary.status === 'ready'}
-            accessibilityRole={summary.status === 'ready' ? 'progressbar' : undefined}
-            accessibilityLabel={summary.status === 'ready' ? 'Learning progress' : undefined}
-            accessibilityValue={
-              summary.status === 'ready'
-                ? {
-                    min: 0,
-                    max: 100,
-                    now: summary.percent,
-                    text: `${summary.completedCount} of ${summary.totalNodes} lessons completed, ${summary.percent} percent`,
-                  }
-                : undefined
-            }
-          >
-            <View style={styles.svgAspectBox}>
-              <Svg
-                width="100%"
-                height="100%"
-                viewBox="0 0 360 166"
-                preserveAspectRatio="none"
-                accessibilityElementsHidden={true}
-                importantForAccessibility="no-hide-descendants"
-              >
-                {/* Sweeping Gold Band */}
-                <Path
-                  d="M 0 10 Q 120 44 240 16 Q 305 2 360 18 L 360 166 L 0 166 Z"
-                  fill={LEARNING_CARD_COLORS.gold}
-                />
-                {/* Bottom Teal Curve */}
-                <Path
-                  d="M 0 94 Q 180 28 360 94 L 360 166 L 0 166 Z"
-                  fill={LEARNING_CARD_COLORS.teal}
-                />
-
-                {/* Semicircle Progress Gauge (omitted on empty / loading / error) */}
-                {summary.status === 'ready' && (
-                  <>
-                    <Path
-                      testID="gauge-track-arc"
-                      d={gauge.trackPath}
-                      stroke={LEARNING_CARD_COLORS.trackDotted}
-                      strokeWidth={6}
-                      strokeDasharray="3 8"
-                      strokeLinecap="round"
-                      fill="none"
-                    />
-                    {gauge.progressPath && (
-                      <Path
-                        testID="gauge-progress-arc"
-                        d={gauge.progressPath}
-                        stroke={LEARNING_CARD_COLORS.cream}
-                        strokeWidth={6}
-                        strokeLinecap="round"
-                        fill="none"
-                      />
-                    )}
-                    {summary.fraction > 0 && (
-                      <Circle
-                        testID="gauge-tip-dot"
-                        cx={gauge.tipX}
-                        cy={gauge.tipY}
-                        r={6.5}
-                        fill={LEARNING_CARD_COLORS.ink}
-                        stroke={LEARNING_CARD_COLORS.cream}
-                        strokeWidth={2}
-                      />
-                    )}
-                  </>
-                )}
-              </Svg>
-
-              {/* Sprinty Circular Cream-Rimmed Portrait overlapping gold & teal curves */}
-              <View
-                style={styles.portraitWrap}
-                pointerEvents="none"
-                accessible={false}
-                accessibilityElementsHidden={true}
-                importantForAccessibility="no-hide-descendants"
-              >
-                <View style={styles.portraitCircle}>
-                  <SpriteAnimator
-                    source={SPRINTY_IDLE_SPRITE}
-                    style={styles.portraitSprite}
-                    frameCount={4}
-                    fps={8}
-                  />
-                </View>
-              </View>
-            </View>
-
-            {/* Centered Readable Percentage Pill on Deep Teal */}
-            {summary.status === 'ready' && (
-              <View style={styles.percentRow}>
-                <View style={styles.percentPill}>
-                  <Text style={styles.percentText}>{summary.percent}% complete</Text>
-                </View>
-              </View>
-            )}
-          </View>
-
-          {/* ─── 5. Actions Bar on Teal Surface ─── */}
-          <View style={styles.actionsBand}>
-            {summary.status === 'error' ? (
-              <Pressable
-                onPress={handleRetryPress}
-                style={({ pressed }) => [styles.primaryPillBtn, pressed && styles.pressedBtn]}
-                accessibilityRole="button"
-                accessibilityLabel="Retry"
-              >
-                <Text style={styles.primaryPillBtnText}>Retry</Text>
-              </Pressable>
-            ) : summary.status === 'loading' ? (
-              <View style={styles.loadingActionSpacer} />
-            ) : summary.status === 'empty' ? (
-              <Pressable
-                onPress={handleStatsPress}
-                style={({ pressed }) => [styles.secondaryPillBtn, pressed && styles.pressedBtn]}
-                accessibilityRole="button"
-                accessibilityLabel="Stats"
-              >
-                <Text style={styles.secondaryPillText}>Stats</Text>
-              </Pressable>
-            ) : summary.actionMode === 'sprint' ? (
-              <View
-                testID="actions-row"
-                style={[styles.actionsRow, stackSummary && styles.actionsRowWrapped]}
-              >
-                <Pressable
-                  onPress={handlePathPress}
-                  style={({ pressed }) => [styles.secondaryPillBtn, pressed && styles.pressedBtn]}
-                  accessibilityRole="button"
-                  accessibilityLabel="Open learning path"
-                >
-                  <Text style={styles.secondaryPillText}>Path</Text>
-                </Pressable>
-
-                <Pressable
-                  onPress={handleSprintPress}
-                  style={({ pressed }) => [styles.playColumnBtn, pressed && styles.pressedBtn]}
-                  accessibilityRole="button"
-                  accessibilityLabel={`Start sprint: ${summary.currentTopic}`}
-                >
-                  <View style={styles.playCircle}>
-                    <Svg width={22} height={22} viewBox="0 0 24 24" accessibilityElementsHidden={true}>
-                      <Path d="M8 5.5v13l10.5-6.5L8 5.5z" fill={LEARNING_CARD_COLORS.ink} />
-                    </Svg>
-                  </View>
-                  <View style={styles.playLabelPill}>
-                    <Text style={styles.playLabelText}>Start sprint</Text>
-                  </View>
-                </Pressable>
-
-                <Pressable
-                  onPress={handleStatsPress}
-                  style={({ pressed }) => [styles.secondaryPillBtn, pressed && styles.pressedBtn]}
-                  accessibilityRole="button"
-                  accessibilityLabel="Open performance stats"
-                >
-                  <Text style={styles.secondaryPillText}>Stats</Text>
-                </Pressable>
-              </View>
-            ) : (
-              /* Map-only states: 15 of 15 (Review path) or partial without current node (View path) */
-              <View style={styles.mapOnlyActionsRow}>
-                <Pressable
-                  onPress={handlePathPress}
-                  style={({ pressed }) => [styles.primaryPillBtn, pressed && styles.pressedBtn]}
-                  accessibilityRole="button"
-                  accessibilityLabel={
-                    summary.actionMode === 'review-path' ? 'Review path' : 'View path'
-                  }
-                >
-                  <Text style={styles.primaryPillBtnText}>
-                    {summary.actionMode === 'review-path' ? 'Review path' : 'View path'}
-                  </Text>
-                </Pressable>
-
-                <Pressable
-                  onPress={handleStatsPress}
-                  style={({ pressed }) => [styles.secondaryPillBtn, pressed && styles.pressedBtn]}
-                  accessibilityRole="button"
-                  accessibilityLabel="Open performance stats"
-                >
-                  <Text style={styles.secondaryPillText}>Stats</Text>
-                </Pressable>
-              </View>
-            )}
-          </View>
+        {/* ─── 3 & 4. Artwork, gauge and sprint launcher ─── */}
+        <View
+          accessible={summary.status === 'ready'}
+          accessibilityRole={summary.status === 'ready' ? 'progressbar' : undefined}
+          accessibilityLabel={summary.status === 'ready' ? 'Learning progress' : undefined}
+          accessibilityValue={
+            summary.status === 'ready'
+              ? {
+                  min: 0,
+                  max: 100,
+                  now: summary.percent,
+                  text: `${summary.completedCount} of ${summary.totalNodes} lessons completed, ${summary.percent} percent`,
+                }
+              : undefined
+          }
+        >
+          <HomeProgressArtwork
+            width={panelWidth}
+            fraction={summary.fraction}
+            percent={summary.percent}
+            status={summary.status}
+            soundEnabled={soundEnabled}
+            playLabel={playLabel}
+            playAccessibilityLabel={playAccessibilityLabel}
+            fontFamily={fontFamily}
+            onPressSound={handleSoundPress}
+            onPressPlay={handleSprintPress}
+            onPressLessons={handlePathPress}
+          />
         </View>
       </View>
     </View>
   );
 }
 
-const sansFont = Platform.select({
-  ios: 'System',
-  android: 'sans-serif',
-  default: 'sans-serif',
-});
-
 const styles = StyleSheet.create({
   outerWrap: {
     width: '100%',
     paddingHorizontal: 16,
-    paddingTop: 12,
+    paddingTop: 8,
     alignItems: 'center',
   },
   card: {
     width: '100%',
     maxWidth: 440,
-    borderRadius: 28,
+    borderRadius: 30,
     overflow: 'hidden',
-    backgroundColor: LEARNING_CARD_COLORS.cream,
-    shadowColor: '#171C19',
-    shadowOffset: { width: 0, height: 8 },
-    shadowOpacity: 0.12,
-    shadowRadius: 16,
-    elevation: 6,
+    backgroundColor: HOME_COLORS.cream,
+    shadowColor: HOME_COLORS.ink,
+    shadowOffset: { width: 0, height: 10 },
+    shadowOpacity: 0.16,
+    shadowRadius: 22,
+    elevation: 8,
   },
 
   // ── 1. Coral Greeting Band ──
   greetingBand: {
-    backgroundColor: LEARNING_CARD_COLORS.coral,
-    paddingHorizontal: 20,
-    paddingTop: 20,
-    paddingBottom: 38,
+    backgroundColor: HOME_COLORS.coral,
+    paddingHorizontal: 32,
+    paddingTop: 26,
+    paddingBottom: 56,
+  },
+  greetingRow: {
     flexDirection: 'row',
-    alignItems: 'center',
+    alignItems: 'flex-start',
     justifyContent: 'space-between',
     gap: 12,
   },
@@ -587,74 +569,155 @@ const styles = StyleSheet.create({
   },
   greetingText: {
     fontFamily: sansFont,
-    fontSize: 18,
-    fontWeight: '700',
-    color: LEARNING_CARD_COLORS.ink,
-    lineHeight: 24,
+    fontSize: 24,
+    fontWeight: '800',
+    color: HOME_COLORS.ink,
+    lineHeight: 31,
   },
   dateText: {
     fontFamily: sansFont,
-    fontSize: 13,
+    fontSize: 15,
     fontWeight: '600',
-    color: LEARNING_CARD_COLORS.ink,
-    opacity: 0.85,
-    marginTop: 2,
+    color: HOME_COLORS.ink,
+    opacity: 0.9,
+    marginTop: 3,
   },
-  avatarCircle: {
-    width: 44,
-    height: 44,
-    borderRadius: 22,
-    backgroundColor: LEARNING_CARD_COLORS.cream,
-    borderWidth: 2,
-    borderColor: LEARNING_CARD_COLORS.ink,
+  iconsRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+  },
+  iconCircle: {
+    width: 48,
+    height: 48,
+    borderRadius: 24,
     alignItems: 'center',
     justifyContent: 'center',
+    backgroundColor: HOME_COLORS.cream,
+    borderWidth: 2,
+    borderColor: HOME_COLORS.ink,
+  },
+  searchCircle: {
+    backgroundColor: 'rgba(253, 252, 233, 0.55)',
+    marginRight: -10,
+  },
+  iconFocused: {
+    borderColor: HOME_COLORS.white,
+    borderWidth: 3,
   },
   avatarInitial: {
     fontFamily: sansFont,
-    fontSize: 18,
+    fontSize: 19,
+    fontWeight: '900',
+    color: HOME_COLORS.ink,
+  },
+  ctaRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    gap: 14,
+    marginTop: 26,
+  },
+  ctaRowStacked: {
+    flexDirection: 'column',
+    alignItems: 'flex-start',
+    gap: 6,
+  },
+  chooseSprintPill: {
+    minHeight: 48,
+    minWidth: 180,
+    paddingHorizontal: 22,
+    borderRadius: 999,
+    backgroundColor: HOME_COLORS.ink,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  chooseSprintText: {
+    fontFamily: sansFont,
+    fontSize: 17,
     fontWeight: '800',
-    color: LEARNING_CARD_COLORS.ink,
+    color: HOME_COLORS.cream,
+  },
+  viewStatsButton: {
+    minHeight: 48,
+    minWidth: 100,
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'center',
+    gap: 4,
+    paddingHorizontal: 6,
+  },
+  viewStatsText: {
+    fontFamily: sansFont,
+    fontSize: 16,
+    fontWeight: '800',
+    color: HOME_COLORS.ink,
+  },
+  arrowGlyph: {
+    fontSize: 20,
+    fontWeight: '800',
+    color: HOME_COLORS.ink,
   },
 
   // ── 2. Cream Summary Panel ──
   summaryPanel: {
-    backgroundColor: LEARNING_CARD_COLORS.cream,
-    borderTopLeftRadius: 28,
-    borderTopRightRadius: 28,
-    marginTop: -20,
-    paddingHorizontal: 20,
-    paddingTop: 20,
-    paddingBottom: 14,
+    backgroundColor: HOME_COLORS.cream,
+    borderTopLeftRadius: 32,
+    borderTopRightRadius: 32,
+    marginTop: -28,
+    paddingHorizontal: 32,
+    paddingTop: 30,
+    paddingBottom: 22,
+  },
+  summaryPanelCompact: {
+    paddingHorizontal: 24,
+  },
+  notch: {
+    position: 'absolute',
+    top: -9,
+    left: '50%',
+    marginLeft: -26,
+    width: 52,
+    height: 18,
+    borderRadius: 12,
+    backgroundColor: HOME_COLORS.cream,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  notchDash: {
+    width: 20,
+    height: 3,
+    borderRadius: 2,
+    backgroundColor: HOME_COLORS.white,
   },
   skillLabel: {
     fontFamily: sansFont,
-    fontSize: 13,
+    fontSize: 15,
     fontWeight: '700',
-    color: LEARNING_CARD_COLORS.inkMuted,
+    color: HOME_COLORS.inkMuted,
     marginBottom: 4,
   },
   cardHeading: {
     fontFamily: sansFont,
-    fontSize: 28,
-    fontWeight: '800',
-    color: LEARNING_CARD_COLORS.ink,
-    lineHeight: 34,
-    marginBottom: 16,
+    fontSize: 37,
+    fontWeight: '900',
+    color: HOME_COLORS.ink,
+    lineHeight: 42,
+    marginBottom: 14,
   },
   metricsRow: {
     flexDirection: 'row',
     alignItems: 'flex-start',
-    gap: 12,
+    gap: 16,
   },
   metricsRowStacked: {
     flexDirection: 'column',
+    gap: 12,
   },
-  topicCol: {
+  metricCol: {
     flex: 2,
     minWidth: 0,
   },
-  countCol: {
+  metricColCount: {
     flex: 1,
     minWidth: 0,
   },
@@ -665,52 +728,52 @@ const styles = StyleSheet.create({
   metaLabelRow: {
     flexDirection: 'row',
     alignItems: 'center',
-    gap: 6,
-    marginBottom: 4,
+    gap: 8,
+    marginBottom: 5,
   },
   metaIconDot: {
-    width: 22,
-    height: 22,
-    borderRadius: 11,
-    backgroundColor: LEARNING_CARD_COLORS.creamMuted,
+    width: 26,
+    height: 26,
+    borderRadius: 13,
+    backgroundColor: HOME_COLORS.creamMuted,
     alignItems: 'center',
     justifyContent: 'center',
   },
   metaIconGlyph: {
-    fontSize: 11,
-    color: LEARNING_CARD_COLORS.ink,
-    fontWeight: '700',
+    fontSize: 13,
+    color: HOME_COLORS.ink,
+    fontWeight: '800',
   },
   metaCaption: {
     fontFamily: sansFont,
-    fontSize: 12,
-    fontWeight: '600',
-    color: LEARNING_CARD_COLORS.inkMuted,
+    fontSize: 14,
+    fontWeight: '700',
+    color: HOME_COLORS.inkMuted,
     flexShrink: 1,
   },
   metaValue: {
     fontFamily: sansFont,
-    fontSize: 16,
-    fontWeight: '700',
-    color: LEARNING_CARD_COLORS.ink,
-    lineHeight: 22,
+    fontSize: 18,
+    fontWeight: '800',
+    color: HOME_COLORS.ink,
+    lineHeight: 24,
   },
   emptyNotice: {
-    paddingVertical: 8,
+    paddingVertical: 4,
   },
   emptyTitle: {
     fontFamily: sansFont,
-    fontSize: 17,
-    fontWeight: '700',
-    color: LEARNING_CARD_COLORS.ink,
+    fontSize: 18,
+    fontWeight: '800',
+    color: HOME_COLORS.ink,
     marginBottom: 4,
   },
   emptySub: {
     fontFamily: sansFont,
-    fontSize: 13,
-    fontWeight: '500',
-    color: LEARNING_CARD_COLORS.inkMuted,
-    lineHeight: 18,
+    fontSize: 14,
+    fontWeight: '600',
+    color: HOME_COLORS.inkMuted,
+    lineHeight: 20,
   },
   placeholderWrap: {
     gap: 10,
@@ -720,165 +783,32 @@ const styles = StyleSheet.create({
     height: 18,
     width: '72%',
     borderRadius: 9,
-    backgroundColor: LEARNING_CARD_COLORS.creamMuted,
+    backgroundColor: HOME_COLORS.creamMuted,
   },
   placeholderLineShort: {
     height: 14,
     width: '42%',
     borderRadius: 7,
-    backgroundColor: LEARNING_CARD_COLORS.creamMuted,
+    backgroundColor: HOME_COLORS.creamMuted,
   },
-
-  // ── 3 & 4. Curves + Gauge + Sprinty Portrait ──
-  curvesStage: {
-    backgroundColor: LEARNING_CARD_COLORS.teal,
-  },
-  svgAspectBox: {
-    width: '100%',
-    aspectRatio: 360 / 166,
-    backgroundColor: LEARNING_CARD_COLORS.cream,
-    position: 'relative',
-  },
-  portraitWrap: {
-    position: 'absolute',
-    left: '4.5%',
-    top: '8%',
-  },
-  portraitCircle: {
-    width: 64,
-    height: 64,
-    borderRadius: 32,
-    backgroundColor: '#FFF3C4',
-    borderWidth: 3.5,
-    borderColor: LEARNING_CARD_COLORS.cream,
-    alignItems: 'center',
-    justifyContent: 'center',
-    overflow: 'hidden',
-    shadowColor: '#171C19',
-    shadowOffset: { width: 0, height: 3 },
-    shadowOpacity: 0.16,
-    shadowRadius: 6,
-    elevation: 4,
-  },
-  portraitSprite: {
-    width: 50,
-    height: 50,
-  },
-  percentRow: {
-    alignItems: 'center',
-    marginTop: -6,
-    marginBottom: 14,
-  },
-  percentPill: {
-    backgroundColor: LEARNING_CARD_COLORS.deepTeal,
-    paddingHorizontal: 14,
-    paddingVertical: 5,
-    borderRadius: 999,
-  },
-  percentText: {
-    fontFamily: sansFont,
-    fontSize: 13,
-    fontWeight: '700',
-    color: LEARNING_CARD_COLORS.cream,
-  },
-
-  // ── 5. Actions Band ──
-  actionsBand: {
-    backgroundColor: LEARNING_CARD_COLORS.teal,
-    paddingHorizontal: 20,
-    paddingBottom: 20,
-    paddingTop: 2,
-    alignItems: 'center',
-  },
-  actionsRow: {
-    width: '100%',
-    flexDirection: 'row',
-    flexWrap: 'wrap',
-    alignItems: 'center',
-    justifyContent: 'space-between',
-    gap: 10,
-  },
-  actionsRowWrapped: {
-    justifyContent: 'center',
-    rowGap: 12,
-  },
-  mapOnlyActionsRow: {
-    width: '100%',
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'center',
-    gap: 14,
-    flexWrap: 'wrap',
-  },
-  playColumnBtn: {
-    minWidth: 92,
-    minHeight: 56,
-    alignItems: 'center',
-    justifyContent: 'center',
-    gap: 6,
-  },
-  playCircle: {
-    width: 56,
-    height: 56,
-    borderRadius: 28,
-    backgroundColor: LEARNING_CARD_COLORS.cream,
-    alignItems: 'center',
-    justifyContent: 'center',
-    shadowColor: '#171C19',
-    shadowOffset: { width: 0, height: 4 },
-    shadowOpacity: 0.18,
-    shadowRadius: 8,
-    elevation: 5,
-  },
-  playLabelPill: {
-    backgroundColor: LEARNING_CARD_COLORS.deepTeal,
-    paddingHorizontal: 12,
-    paddingVertical: 4,
-    borderRadius: 999,
-  },
-  playLabelText: {
-    fontFamily: sansFont,
-    fontSize: 12,
-    fontWeight: '700',
-    color: LEARNING_CARD_COLORS.cream,
-  },
-  secondaryPillBtn: {
-    minWidth: 68,
+  retryPill: {
     minHeight: 48,
-    paddingHorizontal: 16,
-    paddingVertical: 12,
-    borderRadius: 999,
-    backgroundColor: LEARNING_CARD_COLORS.deepTeal,
-    alignItems: 'center',
-    justifyContent: 'center',
-  },
-  secondaryPillText: {
-    fontFamily: sansFont,
-    fontSize: 14,
-    fontWeight: '700',
-    color: LEARNING_CARD_COLORS.cream,
-  },
-  primaryPillBtn: {
-    minWidth: 132,
-    minHeight: 48,
+    minWidth: 120,
+    alignSelf: 'flex-start',
+    marginTop: 12,
     paddingHorizontal: 22,
-    paddingVertical: 12,
     borderRadius: 999,
-    backgroundColor: LEARNING_CARD_COLORS.cream,
+    backgroundColor: HOME_COLORS.ink,
     alignItems: 'center',
     justifyContent: 'center',
   },
-  primaryPillBtnText: {
+  retryText: {
     fontFamily: sansFont,
     fontSize: 15,
     fontWeight: '800',
-    color: LEARNING_CARD_COLORS.ink,
+    color: HOME_COLORS.cream,
   },
   pressedBtn: {
     opacity: 0.85,
-    transform: [{ scale: 0.97 }],
-  },
-  loadingActionSpacer: {
-    height: 48,
   },
 });

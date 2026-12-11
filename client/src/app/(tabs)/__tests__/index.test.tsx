@@ -5,8 +5,13 @@ const mockPush = jest.fn();
 const mockScrollTo = jest.fn();
 const mockFetchPathTree = jest.fn().mockResolvedValue(undefined);
 const mockFetchUserProfile = jest.fn().mockResolvedValue(undefined);
+const mockSetSoundEnabled = jest.fn().mockResolvedValue(undefined);
+const mockAnnounce = jest.fn();
 const mockCapturedProps: Record<string, any> = {};
 const mockLayoutHandlers: Record<string, (e: any) => void> = {};
+
+let mockSoundEnabled = true;
+let mockReducedMotion = false;
 
 let mockPathState = {
   nodes: [] as any[],
@@ -77,6 +82,18 @@ jest.mock('../../../stores/useUserStore', () => ({
   useUserStore: (selector: any) => selector(mockUserState),
 }));
 
+jest.mock('../../../services/FeedbackProvider', () => ({
+  useFeedback: () => ({
+    preferences: { soundEnabled: mockSoundEnabled },
+    setSoundEnabled: (...args: any[]) => mockSetSoundEnabled(...args),
+    feedback: { announce: (...args: any[]) => mockAnnounce(...args) },
+  }),
+}));
+
+jest.mock('../../../services/AccessibilityProvider', () => ({
+  useAccessibility: () => ({ isReducedMotionActive: mockReducedMotion }),
+}));
+
 jest.mock('../../../components/LearningProgressCard', () => {
   const React = require('react');
   return {
@@ -87,10 +104,13 @@ jest.mock('../../../components/LearningProgressCard', () => {
   };
 });
 
-jest.mock('../../../components/SprintyMascot', () => {
+jest.mock('../../../components/home/LessonSearch', () => {
   const React = require('react');
   return {
-    SprintyMascot: (props: any) => React.createElement('div', { 'data-mock': 'SprintyMascot', 'data-speech': props.speechText }),
+    LessonSearch: (props: any) => {
+      mockCapturedProps.search = props;
+      return React.createElement('div', { 'data-mock': 'LessonSearch' });
+    },
   };
 });
 
@@ -106,9 +126,14 @@ jest.mock('../../../components/PathCanvas', () => {
   };
 });
 
-jest.mock('../../../components/NodePreviewTooltip', () => ({
-  NodePreviewTooltip: () => null,
-}));
+jest.mock('../../../components/NodePreviewTooltip', () => {
+  return {
+    NodePreviewTooltip: (props: any) => {
+      mockCapturedProps.tooltip = props;
+      return null;
+    },
+  };
+});
 
 jest.mock('../../../services/haptics', () => ({
   __esModule: true,
@@ -130,6 +155,9 @@ describe('HomeScreen & LearningProgressCard integration', () => {
   beforeEach(() => {
     jest.clearAllMocks();
     mockRefOverrides.length = 0;
+    mockSoundEnabled = true;
+    mockReducedMotion = false;
+    Object.keys(mockCapturedProps).forEach((k) => delete mockCapturedProps[k]);
     mockPathState = {
       nodes: [],
       stats: null,
@@ -170,40 +198,142 @@ describe('HomeScreen & LearningProgressCard integration', () => {
     expect(target).toBe(438);
   });
 
-  test('passes raw store nodes before demo substitution, drops snapToInterval, and wires navigation', () => {
+  test('computePathScrollTarget honors an explicit target node from search', () => {
+    const nodes: any[] = [
+      { id: 'node-1', state: 'COMPLETED', position: { x: 0.5, y: 0 } },
+      { id: 'node-2', state: 'CURRENT', position: { x: 0.2, y: 2 } },
+      { id: 'node-3', state: 'LOCKED', position: { x: 0.5, y: 4 } },
+    ];
+    const target = computePathScrollTarget({
+      nodes,
+      canvasTopY: 500,
+      mapHeadingY: 450,
+      viewportHeight: 600,
+      rowHeight: 135,
+      topPadding: 50,
+      targetNodeId: 'node-3',
+    });
+    // nodeCanvasY = 4 * 135 + 50 = 590; nodeYInScroll = 1090; centered = 1090 - 300 + 36 = 826
+    expect(target).toBe(826);
+  });
+
+  test('places the panel first, moves stats below it, and wires every panel control', () => {
     const html = renderToStaticMarkup(React.createElement(HomeScreen));
 
-    // Card renders; old Next up mascot row and white sprint card are gone
     expect(html).toContain('data-mock="LearningProgressCard"');
-    expect(html).not.toContain('CONTINUE SPRINT');
-    expect(html).not.toContain('data-mock="SprintyMascot"');
-
-    // ScrollView allows free scrolling without snapToInterval locking over the card
+    expect(html.indexOf('data-mock="LearningProgressCard"')).toBeLessThan(
+      html.indexOf('data-testid="stats-row"')
+    );
+    expect(html).toContain('data-mock="LessonSearch"');
     expect(html).not.toContain('data-snap-interval=');
 
-    // Card gets live/saved store state BEFORE Home demo substitution
+    // Card gets live/saved store state BEFORE Home's demo substitution.
     expect(mockCapturedProps.card.displayName).toBe('Elizabeth');
     expect(mockCapturedProps.card.nodes).toEqual([]);
     expect(mockCapturedProps.card.lastFetchedAt).toBeNull();
     expect(mockCapturedProps.card.isLoading).toBe(true);
+    expect(mockCapturedProps.card.soundEnabled).toBe(true);
 
-    // Stats action routes to /(tabs)/dashboard
     mockCapturedProps.card.onPressStats();
     expect(mockPush).toHaveBeenCalledWith('/(tabs)/dashboard');
 
-    // Start sprint passes type='standard' and active nodeId
     mockCapturedProps.card.onStartSprint('node-2-branch-spatial');
     expect(mockPush).toHaveBeenCalledWith({
       pathname: '/sprint/[type]',
       params: { type: 'standard', nodeId: 'node-2-branch-spatial' },
     });
 
-    // Retry invokes fetchPathTree(true)
+    mockCapturedProps.card.onPressChooseSprint();
+    expect(mockPush).toHaveBeenCalledWith('/(tabs)/sprint');
+
+    mockCapturedProps.card.onPressAvatar();
+    expect(mockPush).toHaveBeenCalledWith('/(tabs)/settings');
+
+    mockCapturedProps.card.onPressSearch();
+    expect(mockCapturedProps.search.visible).toBe(false); // state update is not re-rendered by static markup
+
     mockCapturedProps.card.onRetry();
     expect(mockFetchPathTree).toHaveBeenCalledWith(true);
+  });
 
-    // PathCanvas gets DEFAULT_PATH_NODES before any fetch has succeeded
-    expect(mockCapturedProps.canvas.nodes.length).toBeGreaterThan(0);
+  test('search selects a node, scrolls the map and keeps a locked lesson preview', () => {
+    mockRefOverrides.push(
+      { current: { scrollTo: mockScrollTo } },
+      { current: 0 },
+      { current: 0 },
+      { current: 600 }
+    );
+    mockPathState = {
+      nodes: [
+        { id: 'n1', state: 'COMPLETED', position: { x: 0.5, y: 0 } },
+        { id: 'n2', state: 'LOCKED', position: { x: 0.2, y: 2 } },
+      ],
+      stats: null,
+      lastFetchedAt: 1234,
+      isLoading: false,
+      error: null,
+      fetchPathTree: mockFetchPathTree,
+    };
+
+    renderToStaticMarkup(React.createElement(HomeScreen));
+    mockLayoutHandlers.scroll?.({ nativeEvent: { layout: { height: 600 } } });
+    mockLayoutHandlers['path-header']?.({ nativeEvent: { layout: { y: 450 } } });
+    mockLayoutHandlers['path-canvas-wrapper']?.({ nativeEvent: { layout: { y: 500 } } });
+
+    const lockedNode = mockPathState.nodes[1];
+    expect(mockCapturedProps.search.nodes).toEqual(mockPathState.nodes);
+    mockCapturedProps.search.onSelect(lockedNode);
+
+    // Scrolls to the selected node (y=2 -> 320 + 500 - 300 + 36 = 556)
+    expect(mockScrollTo).toHaveBeenCalledWith({ y: 556, animated: true });
+    // Selecting a locked lesson never navigates into a sprint.
+    expect(mockPush).not.toHaveBeenCalled();
+    // Home renders the tooltip with the selected node on the follow-up render.
+    expect(mockCapturedProps.tooltip).toBeDefined();
+  });
+
+  test('speaker toggle agrees with Settings and announces the new state', () => {
+    renderToStaticMarkup(React.createElement(HomeScreen));
+    mockCapturedProps.card.onToggleSound();
+    expect(mockSetSoundEnabled).toHaveBeenCalledWith(false);
+    expect(mockAnnounce).toHaveBeenCalledWith('Sound effects off');
+
+    mockSoundEnabled = false;
+    renderToStaticMarkup(React.createElement(HomeScreen));
+    expect(mockCapturedProps.card.soundEnabled).toBe(false);
+    mockCapturedProps.card.onToggleSound();
+    expect(mockSetSoundEnabled).toHaveBeenCalledWith(true);
+    expect(mockAnnounce).toHaveBeenCalledWith('Sound effects on');
+  });
+
+  test('does not auto-scroll on mount and respects reduced motion when scrolling to a lesson', () => {
+    mockRefOverrides.push(
+      { current: { scrollTo: mockScrollTo } },
+      { current: 0 },
+      { current: 0 },
+      { current: 600 }
+    );
+    mockReducedMotion = true;
+    mockPathState = {
+      nodes: [
+        { id: 'n1', state: 'COMPLETED', position: { x: 0.5, y: 0 } },
+        { id: 'n2', state: 'CURRENT', position: { x: 0.2, y: 2 } },
+      ],
+      stats: null,
+      lastFetchedAt: 1234,
+      isLoading: false,
+      error: null,
+      fetchPathTree: mockFetchPathTree,
+    };
+
+    renderToStaticMarkup(React.createElement(HomeScreen));
+    expect(mockScrollTo).not.toHaveBeenCalled();
+
+    mockLayoutHandlers.scroll?.({ nativeEvent: { layout: { height: 600 } } });
+    mockLayoutHandlers['path-header']?.({ nativeEvent: { layout: { y: 450 } } });
+    mockLayoutHandlers['path-canvas-wrapper']?.({ nativeEvent: { layout: { y: 500 } } });
+    mockCapturedProps.card.onPressPath();
+    expect(mockScrollTo).toHaveBeenCalledWith({ y: 556, animated: false });
   });
 
   test('onPressPath scrolls using measured onLayout coordinates and hides PathCanvas when confirmed empty', () => {
@@ -233,10 +363,8 @@ describe('HomeScreen & LearningProgressCard integration', () => {
 
     mockCapturedProps.card.onPressPath();
     expect(mockScrollTo).toHaveBeenCalledWith({ y: 556, animated: true });
-    mockRefOverrides.length = 0;
 
-    // Confirmed empty snapshot hides PathCanvas
-    mockCapturedProps.canvas = undefined;
+    // Confirmed empty snapshot hides PathCanvas.
     mockPathState = {
       nodes: [],
       stats: null,

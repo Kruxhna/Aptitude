@@ -73,7 +73,7 @@ function SectionHeader({ title }: { title: string }) {
 
 export default function SettingsScreen() {
   const router = useRouter();
-  const { preferences, updatePreferences, feedback } = useFeedback();
+  const { preferences, updatePreferences, setSoundEnabled, feedback } = useFeedback();
   const mascot = useMascot();
   const theme = useTheme();
   const {
@@ -100,12 +100,8 @@ export default function SettingsScreen() {
     syncPreferencesToAPI({ hapticsEnabled: value });
   };
 
-  const handleSoundToggle = async (value: boolean) => {
-    await updatePreferences({ soundEnabled: value });
-    if (value) {
-      setTimeout(() => feedback.audio.buttonTap(), 200);
-    }
-    syncPreferencesToAPI({ soundEnabled: value });
+  const handleSoundToggle = (value: boolean) => {
+    setSoundEnabled(value).catch(() => {});
   };
 
   const handleVolumeChange = (value: number) => {

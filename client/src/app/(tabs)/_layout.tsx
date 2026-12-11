@@ -69,7 +69,7 @@ export default function TabLayout() {
         name="index"
         options={{
           title: 'Home',
-          headerTitle: 'GATE Aptitude',
+          headerShown: false,
           tabBarIcon: ({ focused }) => (
             <TabIcon emoji="🏠" focused={focused} />
           ),

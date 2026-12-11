@@ -53,7 +53,7 @@ jest.mock('react-native', () => {
         style: typeof props.style === 'function' ? props.style({ pressed: false }) : props.style,
       }),
     TouchableOpacity: (props: any) => serializeProps('button', props),
-    StyleSheet: { create: (s: any) => s },
+    StyleSheet: { create: (s: any) => s, absoluteFill: { position: 'absolute', left: 0, top: 0, right: 0, bottom: 0 } },
     useWindowDimensions: () => mockDimensions,
     Platform: { OS: 'ios', select: (obj: any) => obj.ios ?? obj.default },
   };
@@ -73,10 +73,17 @@ jest.mock('react-native-svg', () => {
       },
       children
     );
-  const Path = ({ d, testID, stroke, strokeDasharray, fill }: any) =>
-    React.createElement('path', { d, 'data-testid': testID, stroke, strokeDasharray, fill });
-  const Circle = ({ cx, cy, r, testID, fill }: any) =>
-    React.createElement('circle', { cx, cy, r, 'data-testid': testID, fill });
+  const Path = ({ d, testID, stroke, strokeDasharray, strokeWidth, fill }: any) =>
+    React.createElement('path', {
+      d,
+      'data-testid': testID,
+      stroke,
+      strokeDasharray,
+      strokeWidth,
+      fill,
+    });
+  const Circle = ({ cx, cy, r, testID, fill, stroke }: any) =>
+    React.createElement('circle', { cx, cy, r, 'data-testid': testID, fill, stroke });
   return {
     __esModule: true,
     default: Svg,
@@ -86,26 +93,29 @@ jest.mock('react-native-svg', () => {
   };
 });
 
-jest.mock('../SpriteAnimator', () => {
+jest.mock('expo-image', () => {
   const React = require('react');
   return {
-    SpriteAnimator: ({ frameCount, fps, source, style }: any) =>
-      React.createElement('div', {
-        'data-mock': 'SpriteAnimator',
-        'data-framecount': frameCount,
-        'data-fps': fps,
+    Image: ({ source, testID, contentFit, accessibilityElementsHidden }: any) =>
+      React.createElement('img', {
+        'data-testid': testID ?? 'expo-image',
         'data-source': String(source),
-        'data-style': JSON.stringify(style),
+        'data-contentfit': contentFit,
+        'data-a11y-hidden': accessibilityElementsHidden ? 'true' : undefined,
       }),
   };
 });
+
+jest.mock('../home/assets', () => ({ STUDY_PHOTO: 1 }));
+
+jest.mock('../../services/AccessibilityProvider', () => ({
+  useAccessibility: () => ({ fontFamily: undefined, isReducedMotionActive: false }),
+}));
 
 jest.mock('../../services/haptics', () => ({
   __esModule: true,
   default: { impactLight: (...args: any[]) => mockLightTap(...args) },
 }));
-
-jest.mock('../../../assets/sprites/sprinty_idle_hover_sprite.png', () => 1, { virtual: true });
 
 import {
   LearningProgressCard,
@@ -152,6 +162,18 @@ function makeFifteenNodes(completedCount: number, withCurrent = true): PathNode[
 }
 
 describe('LearningProgressCard', () => {
+  const baseCallbacks = {
+    onStartSprint: jest.fn(),
+    onPressPath: jest.fn(),
+    onPressStats: jest.fn(),
+    onRetry: jest.fn(),
+    onPressSearch: jest.fn(),
+    onPressAvatar: jest.fn(),
+    onPressChooseSprint: jest.fn(),
+    onToggleSound: jest.fn(),
+    soundEnabled: true,
+  };
+
   beforeEach(() => {
     jest.clearAllMocks();
     mockDimensions = { width: 390, height: 844, scale: 2, fontScale: 1 };
@@ -277,14 +299,7 @@ describe('LearningProgressCard', () => {
   });
 
   describe('Rendering & Accessibility', () => {
-    const baseCallbacks = {
-      onStartSprint: jest.fn(),
-      onPressPath: jest.fn(),
-      onPressStats: jest.fn(),
-      onRetry: jest.fn(),
-    };
-
-    test('renders normal 2-of-15 card with accessible gauge, hidden Sprinty, and 3 actions', () => {
+    test('renders normal 2-of-15 card with accessible gauge, artwork, and all controls', () => {
       const html = renderToStaticMarkup(
         React.createElement(LearningProgressCard, {
           displayName: 'Elizabeth',
@@ -304,17 +319,28 @@ describe('LearningProgressCard', () => {
       expect(html).toContain('2D Rotations &amp; Mirrors');
       expect(html).toContain('2 of 15');
       expect(html).toContain('13% complete');
+      expect(html).toContain('Choose sprint');
+      expect(html).toContain('View stats');
+      expect(html).toContain('Current activity');
+      expect(html).toContain('Lessons completed');
       expect(html).toContain('Start sprint');
-      expect(html).toContain('Path');
-      expect(html).toContain('Stats');
+      expect(html).toContain('data-label="Search lessons"');
+      expect(html).toContain('data-label="Open account preferences"');
+      expect(html).toContain('data-label="Open lesson list"');
+      expect(html).toContain('data-label="Sound effects on. Tap to turn off"');
       expect(html).toContain('data-role="progressbar"');
       expect(html).toContain('2 of 15 lessons completed, 13 percent');
-      expect(html).toContain('data-a11y-hidden="true"');
       expect(html).toContain('data-testid="gauge-progress-arc"');
       expect(html).toContain('data-testid="gauge-tip-dot"');
-      // Verify >= 48dp touch targets on action buttons
+      expect(html).toContain('data-testid="study-photo"');
+      expect(html).toContain('data-contentfit="cover"');
+      // Sampled amber and teal fills, and the wide gauge viewBox.
+      expect(html).toContain('fill="#FBB036"');
+      expect(html).toContain('fill="#429386"');
+      expect(html).toContain('viewBox="0 0 360 390"');
+      // Minimum 48dp touch targets on icon controls and 96dp on the play control.
       expect(html).toContain('&quot;minHeight&quot;:48');
-      expect(html).toContain('&quot;minHeight&quot;:56');
+      expect(html).toContain('&quot;width&quot;:96');
     });
 
     test('0 of 15 renders 0% with empty arc (no progress arc or tip dot)', () => {
@@ -336,7 +362,7 @@ describe('LearningProgressCard', () => {
       expect(html).not.toContain('data-testid="gauge-tip-dot"');
     });
 
-    test('15 of 15 renders 100% complete and Review path once without duplicate Path button', () => {
+    test('15 of 15 renders 100% complete and Review path once without duplicate sprint action', () => {
       const html = renderToStaticMarkup(
         React.createElement(LearningProgressCard, {
           displayName: 'Elizabeth',
@@ -351,12 +377,11 @@ describe('LearningProgressCard', () => {
 
       expect(html).toContain('100% complete');
       expect(html).toContain('Review path');
-      expect(html).not.toContain('Start sprint');
-      // Ensure map button isn't duplicated alongside Review path
-      expect((html.match(/data-label="Open learning path"|data-label="Review path"/g) || []).length).toBe(1);
+      expect(html).not.toContain('Start sprint:');
+      expect((html.match(/data-label="Review path"/g) || []).length).toBe(1);
     });
 
-    test('partial path with no CURRENT node renders View path once without Start sprint', () => {
+    test('partial path with no CURRENT node renders View path with no sprint action', () => {
       const html = renderToStaticMarkup(
         React.createElement(LearningProgressCard, {
           displayName: 'Elizabeth',
@@ -370,8 +395,8 @@ describe('LearningProgressCard', () => {
       );
 
       expect(html).toContain('View path');
-      expect(html).not.toContain('Start sprint');
-      expect((html.match(/data-label="View path"|data-label="Open learning path"/g) || []).length).toBe(1);
+      expect(html).not.toContain('Start sprint:');
+      expect((html.match(/data-label="View path"/g) || []).length).toBe(1);
     });
 
     test('confirmed empty path renders No lessons available and omits gauge', () => {
@@ -392,7 +417,7 @@ describe('LearningProgressCard', () => {
       expect(html).not.toContain('% complete');
     });
 
-    test('loading without saved path shows loading placeholder, failed fetch offers Retry', () => {
+    test('loading without saved path shows placeholder, failed fetch offers Retry', () => {
       const loadingHtml = renderToStaticMarkup(
         React.createElement(LearningProgressCard, {
           displayName: 'GATE Aspirant',
@@ -423,7 +448,7 @@ describe('LearningProgressCard', () => {
       expect(baseCallbacks.onRetry).toHaveBeenCalledTimes(1);
     });
 
-    test('triggers onStartSprint, onPressPath, and onPressStats callbacks when pressed', () => {
+    test('triggers sprint, path, stats, search, avatar, sprint-choice and sound callbacks', () => {
       renderToStaticMarkup(
         React.createElement(LearningProgressCard, {
           displayName: 'Elizabeth',
@@ -439,15 +464,27 @@ describe('LearningProgressCard', () => {
       mockButtonHandlers['Start sprint: 2D Rotations & Mirrors']?.();
       expect(baseCallbacks.onStartSprint).toHaveBeenCalledWith('node-3');
 
-      mockButtonHandlers['Open learning path']?.();
-      expect(baseCallbacks.onPressPath).toHaveBeenCalledTimes(1);
+      mockButtonHandlers['Open lesson list']?.();
+      expect(baseCallbacks.onPressPath).toHaveBeenCalledWith('node-3');
 
-      mockButtonHandlers['Open performance stats']?.();
+      mockButtonHandlers['View stats']?.();
       expect(baseCallbacks.onPressStats).toHaveBeenCalledTimes(1);
+
+      mockButtonHandlers['Search lessons']?.();
+      expect(baseCallbacks.onPressSearch).toHaveBeenCalledTimes(1);
+
+      mockButtonHandlers['Open account preferences']?.();
+      expect(baseCallbacks.onPressAvatar).toHaveBeenCalledTimes(1);
+
+      mockButtonHandlers['Choose sprint']?.();
+      expect(baseCallbacks.onPressChooseSprint).toHaveBeenCalledTimes(1);
+
+      mockButtonHandlers['Sound effects on. Tap to turn off']?.();
+      expect(baseCallbacks.onToggleSound).toHaveBeenCalledTimes(1);
     });
 
-    test('wraps action row and stacks summary on 360dp screen with fontScale >= 1.3', () => {
-      mockDimensions = { width: 360, height: 780, scale: 2, fontScale: 1.5 };
+    test('stacks summary metrics and wraps the greeting on 360dp screen with fontScale >= 1.3', () => {
+      mockDimensions = { width: 360, height: 740, scale: 2, fontScale: 1.5 };
       const html = renderToStaticMarkup(
         React.createElement(LearningProgressCard, {
           displayName: 'Elizabeth',
@@ -461,11 +498,24 @@ describe('LearningProgressCard', () => {
       );
 
       expect(html).toContain('&quot;flexDirection&quot;:&quot;column&quot;');
-      expect(html).toContain('data-testid="actions-row"');
-      expect(html).toContain('&quot;flexWrap&quot;:&quot;wrap&quot;');
+      expect(html).not.toContain('data-testid="actions-row"');
     });
 
-    test('clamps over-100% stats and keeps cached nodes readable even when error is present', () => {
+    test('announces sound-off state when the preference is off and clamps over-100% stats', () => {
+      const html = renderToStaticMarkup(
+        React.createElement(LearningProgressCard, {
+          displayName: 'Elizabeth',
+          nodes: makeFifteenNodes(2, true),
+          stats: null,
+          lastFetchedAt: 1234,
+          isLoading: false,
+          error: null,
+          ...baseCallbacks,
+          soundEnabled: false,
+        })
+      );
+      expect(html).toContain('Sound effects off. Tap to turn on');
+
       const summary = deriveLearningProgress({
         nodes: makeFifteenNodes(15, false),
         stats: {

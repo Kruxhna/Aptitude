@@ -35,6 +35,7 @@ import { AccessibilityInfo } from 'react-native';
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import { hapticsService, HapticPatterns } from './haptics';
 import { audioService } from './audio';
+import { api } from '../api';
 
 // ─── Types ───────────────────────────────────────────────────────────────────
 
@@ -55,6 +56,11 @@ const STORAGE_KEY = '@gate_aptitude_prefs_v1';
 export interface FeedbackContextValue {
   preferences: UserPreferences;
   updatePreferences: (patch: Partial<UserPreferences>) => Promise<void>;
+  /**
+   * Shared sound toggle used by Settings and Home. Persists locally through
+   * updatePreferences and pushes the change to the API on a best-effort basis.
+   */
+  setSoundEnabled: (value: boolean) => Promise<void>;
   /** Wrappers that respect enabled/volume state — use these in components. */
   feedback: {
     haptics: typeof HapticPatterns;
@@ -125,6 +131,21 @@ export function FeedbackProvider({ children }: { children: React.ReactNode }) {
     });
   }, []);
 
+  const setSoundEnabled = useCallback(
+    async (value: boolean) => {
+      await updatePreferences({ soundEnabled: value });
+      if (value) {
+        setTimeout(() => audioService.buttonTap(), 200);
+      }
+      try {
+        await api.updatePreferences({ soundEnabled: value });
+      } catch {
+        // Network unavailable — the local AsyncStorage change is already applied.
+      }
+    },
+    [updatePreferences]
+  );
+
   const announce = useCallback((message: string) => {
     // Always announce regardless of sound preference — screen reader is separate
     try {
@@ -136,6 +157,7 @@ export function FeedbackProvider({ children }: { children: React.ReactNode }) {
     () => ({
       preferences,
       updatePreferences,
+      setSoundEnabled,
       feedback: {
         haptics: HapticPatterns,
         audio: audioService,
@@ -143,7 +165,7 @@ export function FeedbackProvider({ children }: { children: React.ReactNode }) {
       },
       prefsLoaded,
     }),
-    [preferences, updatePreferences, announce, prefsLoaded]
+    [preferences, updatePreferences, setSoundEnabled, announce, prefsLoaded]
   );
 
   return (

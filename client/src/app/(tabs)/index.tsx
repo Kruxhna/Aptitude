@@ -5,8 +5,8 @@ import {
   StyleSheet,
   ScrollView,
   RefreshControl,
-  useWindowDimensions,
   LayoutChangeEvent,
+  useWindowDimensions,
 } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { useRouter } from 'expo-router';
@@ -15,8 +15,12 @@ import { usePathStore } from '../../stores/usePathStore';
 import { useUserStore } from '../../stores/useUserStore';
 import { colors } from '../../theme';
 import { LearningProgressCard } from '../../components/LearningProgressCard';
+import { LessonSearch } from '../../components/home/LessonSearch';
+import { HOME_COLORS } from '../../components/home/homeTheme';
 import { PathCanvas, ROW_HEIGHT, TOP_PADDING } from '../../components/PathCanvas';
 import { NodePreviewTooltip } from '../../components/NodePreviewTooltip';
+import { useFeedback } from '../../services/FeedbackProvider';
+import { useAccessibility } from '../../services/AccessibilityProvider';
 import haptics from '../../services/haptics';
 
 export function computePathScrollTarget(params: {
@@ -26,12 +30,17 @@ export function computePathScrollTarget(params: {
   viewportHeight: number;
   rowHeight: number;
   topPadding: number;
+  /** When provided (e.g. from lesson search), scroll to this node. */
+  targetNodeId?: string | null;
 }): number {
-  const currentNode = params.nodes.find((n) => n.state === 'CURRENT');
-  if (!currentNode) {
+  const node = params.targetNodeId
+    ? params.nodes.find((n) => n.id === params.targetNodeId) || null
+    : params.nodes.find((n) => n.state === 'CURRENT') || null;
+
+  if (!node) {
     return Math.max(0, params.mapHeadingY - 12);
   }
-  const nodeCanvasY = currentNode.position.y * params.rowHeight + params.topPadding;
+  const nodeCanvasY = node.position.y * params.rowHeight + params.topPadding;
   const nodeYInScroll = params.canvasTopY + nodeCanvasY;
   return Math.max(0, nodeYInScroll - params.viewportHeight / 2 + 36);
 }
@@ -268,6 +277,7 @@ export default function HomeScreen() {
   const fetchUserProfile = useUserStore((s) => s.fetchUserProfile);
 
   const [refreshing, setRefreshing] = useState(false);
+  const [searchVisible, setSearchVisible] = useState(false);
 
   // Tooltip State
   const [selectedNode, setSelectedNode] = useState<PathNode | null>(null);
@@ -280,6 +290,25 @@ export default function HomeScreen() {
     pageY: number;
   } | null>(null);
   const [tooltipVisible, setTooltipVisible] = useState(false);
+
+  let feedbackValue: ReturnType<typeof useFeedback> | null = null;
+  try {
+    feedbackValue = useFeedback();
+  } catch {
+    // Home can render without a FeedbackProvider in isolated tests.
+  }
+
+  let reducedMotion = false;
+  try {
+    reducedMotion = useAccessibility().isReducedMotionActive === true;
+  } catch {
+    // Home can render outside AccessibilityProvider in isolated tests.
+  }
+
+  const soundEnabled = feedbackValue?.preferences.soundEnabled ?? true;
+
+  const columnOuterWidth = Math.min(472, windowWidth);
+  const panelWidth = columnOuterWidth - 32;
 
   useEffect(() => {
     fetchPathTree().catch(() => {});
@@ -302,6 +331,22 @@ export default function HomeScreen() {
       : lastFetchedAt !== null
       ? []
       : DEFAULT_PATH_NODES;
+
+  const scrollToNode = useCallback(
+    (targetNodeId?: string | null) => {
+      const targetY = computePathScrollTarget({
+        nodes: mapNodes,
+        canvasTopY: canvasTopYRef.current,
+        mapHeadingY: mapHeadingYRef.current,
+        viewportHeight: viewportHeightRef.current || windowHeight,
+        rowHeight: ROW_HEIGHT,
+        topPadding: TOP_PADDING,
+        targetNodeId,
+      });
+      scrollViewRef.current?.scrollTo({ y: targetY, animated: !reducedMotion });
+    },
+    [mapNodes, windowHeight, reducedMotion]
+  );
 
   const handleNodePress = useCallback(
     (
@@ -333,21 +378,41 @@ export default function HomeScreen() {
     [navigateToSprint]
   );
 
-  const handlePressPath = useCallback(() => {
-    const targetY = computePathScrollTarget({
-      nodes: mapNodes,
-      canvasTopY: canvasTopYRef.current,
-      mapHeadingY: mapHeadingYRef.current,
-      viewportHeight: viewportHeightRef.current || windowHeight,
-      rowHeight: ROW_HEIGHT,
-      topPadding: TOP_PADDING,
-    });
-    scrollViewRef.current?.scrollTo({ y: targetY, animated: true });
-  }, [mapNodes, windowHeight]);
+  const handlePressPath = useCallback(
+    (nodeId?: string) => {
+      scrollToNode(nodeId);
+    },
+    [scrollToNode]
+  );
+
+  const handleSearchSelect = useCallback(
+    (node: PathNode) => {
+      setSearchVisible(false);
+      setSelectedNode(node);
+      setAnchorLayout(null);
+      setTooltipVisible(true);
+      scrollToNode(node.id);
+    },
+    [scrollToNode]
+  );
 
   const handlePressStats = useCallback(() => {
     router.push('/(tabs)/dashboard' as any);
   }, [router]);
+
+  const handleChooseSprint = useCallback(() => {
+    router.push('/(tabs)/sprint' as any);
+  }, [router]);
+
+  const handleAvatar = useCallback(() => {
+    router.push('/(tabs)/settings' as any);
+  }, [router]);
+
+  const handleToggleSound = useCallback(() => {
+    const next = !soundEnabled;
+    feedbackValue?.setSoundEnabled(next).catch(() => {});
+    feedbackValue?.feedback.announce(next ? 'Sound effects on' : 'Sound effects off');
+  }, [soundEnabled, feedbackValue]);
 
   const handleRetryPath = useCallback(() => {
     fetchPathTree(true).catch(() => {});
@@ -374,29 +439,16 @@ export default function HomeScreen() {
   );
 
   return (
-    <SafeAreaView style={styles.container}>
-      {/* ─── Top Stat Header Bar (Duolingo Pill Bar) ─── */}
-      <View style={styles.topBar}>
-        <View style={styles.statPill}>
-          <Text style={styles.statEmoji}>🔥</Text>
-          <Text style={[styles.statNum, { color: '#FF9600' }]}>{streakCount}</Text>
-        </View>
-        <View style={styles.statPill}>
-          <Text style={styles.statEmoji}>⚡</Text>
-          <Text style={[styles.statNum, { color: '#FFC800' }]}>{totalXp.toLocaleString()}</Text>
-        </View>
-        <View style={styles.statPill}>
-          <Text style={styles.statEmoji}>🎯</Text>
-          <Text style={[styles.statNum, { color: '#1CB0F6' }]}>{avgElo}</Text>
-        </View>
-        <View style={styles.statPill}>
-          <Text style={styles.statEmoji}>🏆</Text>
-          <Text style={[styles.statNum, { color: '#CE82FF' }]}>
-            {currentLeague || 'Bronze'}
-          </Text>
-        </View>
-      </View>
-
+    <SafeAreaView
+      edges={['top', 'left', 'right']}
+      style={[
+        styles.container,
+        {
+          backgroundColor:
+            windowWidth >= 600 ? HOME_COLORS.surround : colors.background,
+        },
+      ]}
+    >
       {/* Offline Pending Sync Banner */}
       {isPendingSync && (
         <View style={styles.syncBanner}>
@@ -406,7 +458,7 @@ export default function HomeScreen() {
         </View>
       )}
 
-      {/* ─── Free-Scrolling Container (Card + Learning Path Map) ─── */}
+      {/* ─── Free-Scrolling Container: panel first, then path ─── */}
       <ScrollView
         ref={scrollViewRef}
         onLayout={handleScrollLayout}
@@ -416,45 +468,69 @@ export default function HomeScreen() {
           <RefreshControl refreshing={refreshing} onRefresh={onRefresh} tintColor={colors.primary} />
         }
       >
-        {/* ─── Top Learning Progress Card ─── */}
-        <LearningProgressCard
-          displayName={displayName}
-          nodes={storeNodes}
-          stats={storeStats}
-          lastFetchedAt={lastFetchedAt}
-          isLoading={isPathLoading}
-          error={pathError}
-          onStartSprint={navigateToSprint}
-          onPressPath={handlePressPath}
-          onPressStats={handlePressStats}
-          onRetry={handleRetryPath}
-        />
+        <View style={[styles.pageSurface, { width: columnOuterWidth }]}>
+          {/* ─── 1. Tall rounded Home panel ─── */}
+          <LearningProgressCard
+            displayName={displayName}
+            nodes={storeNodes}
+            stats={storeStats}
+            lastFetchedAt={lastFetchedAt}
+            isLoading={isPathLoading}
+            error={pathError}
+            soundEnabled={soundEnabled}
+            onStartSprint={navigateToSprint}
+            onPressPath={handlePressPath}
+            onPressStats={handlePressStats}
+            onRetry={handleRetryPath}
+            onPressSearch={() => setSearchVisible(true)}
+            onPressAvatar={handleAvatar}
+            onPressChooseSprint={handleChooseSprint}
+            onToggleSound={handleToggleSound}
+          />
 
-        {/* ─── Section Header ─── */}
-        <View
-          testID="path-header"
-          onLayout={handleMapHeaderLayout}
-          style={[styles.pathHeaderRow, { width: Math.max(280, windowWidth - 32) }]}
-        >
-          <View style={styles.headerLine} />
-          <Text style={styles.sectionHeader}>LEARNING PATH</Text>
-          <View style={styles.headerLine} />
-        </View>
-
-        {/* ─── 2D Coordinate-Based Path Canvas with SVG Bezier Connectors ─── */}
-        {mapNodes.length > 0 && (
-          <View
-            testID="path-canvas-wrapper"
-            onLayout={handleCanvasLayout}
-            style={[styles.canvasWrapper, { width: windowWidth }]}
-          >
-            <PathCanvas
-              nodes={mapNodes}
-              onNodePress={handleNodePress}
-              width={Math.max(280, windowWidth - 20)}
-            />
+          {/* ─── 2. Streak / XP / Elo / league row at the start of the path ─── */}
+          <View testID="stats-row" style={[styles.topBar, { width: panelWidth }]}>
+            <View style={styles.statPill}>
+              <Text style={styles.statEmoji}>🔥</Text>
+              <Text style={[styles.statNum, { color: '#FF9600' }]}>{streakCount}</Text>
+            </View>
+            <View style={styles.statPill}>
+              <Text style={styles.statEmoji}>⚡</Text>
+              <Text style={[styles.statNum, { color: '#FFC800' }]}>{totalXp.toLocaleString()}</Text>
+            </View>
+            <View style={styles.statPill}>
+              <Text style={styles.statEmoji}>🎯</Text>
+              <Text style={[styles.statNum, { color: '#1CB0F6' }]}>{avgElo}</Text>
+            </View>
+            <View style={styles.statPill}>
+              <Text style={styles.statEmoji}>🏆</Text>
+              <Text style={[styles.statNum, { color: '#CE82FF' }]}>
+                {currentLeague || 'Bronze'}
+              </Text>
+            </View>
           </View>
-        )}
+
+          {/* ─── 3. Learning path header + canvas ─── */}
+          <View
+            testID="path-header"
+            onLayout={handleMapHeaderLayout}
+            style={[styles.pathHeaderRow, { width: panelWidth }]}
+          >
+            <View style={styles.headerLine} />
+            <Text style={styles.sectionHeader}>LEARNING PATH</Text>
+            <View style={styles.headerLine} />
+          </View>
+
+          {mapNodes.length > 0 && (
+            <View
+              testID="path-canvas-wrapper"
+              onLayout={handleCanvasLayout}
+              style={[styles.canvasWrapper, { width: panelWidth }]}
+            >
+              <PathCanvas nodes={mapNodes} onNodePress={handleNodePress} width={panelWidth} />
+            </View>
+          )}
+        </View>
       </ScrollView>
 
       {/* ─── Floating Anchored Node Preview Tooltip ─── */}
@@ -465,6 +541,14 @@ export default function HomeScreen() {
         onDismiss={() => setTooltipVisible(false)}
         onStartSprint={handleTooltipStartSprint}
       />
+
+      {/* ─── Local lesson search sheet ─── */}
+      <LessonSearch
+        visible={searchVisible}
+        nodes={mapNodes}
+        onClose={() => setSearchVisible(false)}
+        onSelect={handleSearchSelect}
+      />
     </SafeAreaView>
   );
 }
@@ -472,39 +556,6 @@ export default function HomeScreen() {
 const styles = StyleSheet.create({
   container: {
     flex: 1,
-    backgroundColor: colors.background,
-  },
-  topBar: {
-    flexDirection: 'row',
-    justifyContent: 'space-between',
-    paddingHorizontal: 16,
-    paddingVertical: 10,
-    backgroundColor: '#FFFFFF',
-    borderBottomWidth: 2,
-    borderBottomColor: colors.cardBorder,
-    gap: 8,
-  },
-  statPill: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    paddingHorizontal: 10,
-    paddingVertical: 6,
-    borderRadius: 20,
-    backgroundColor: colors.backgroundSoft,
-    borderWidth: 2,
-    borderColor: colors.cardBorder,
-    borderBottomWidth: 3,
-    borderBottomColor: '#D5D5D5',
-    gap: 5,
-    flex: 1,
-    justifyContent: 'center',
-  },
-  statEmoji: {
-    fontSize: 16,
-  },
-  statNum: {
-    fontSize: 14,
-    fontWeight: '800',
   },
   syncBanner: {
     backgroundColor: '#FEF3C7',
@@ -518,8 +569,46 @@ const styles = StyleSheet.create({
     fontWeight: '700',
   },
   scrollContent: {
-    paddingBottom: 60,
+    paddingBottom: 140,
     alignItems: 'center',
+    flexGrow: 1,
+  },
+  pageSurface: {
+    backgroundColor: colors.background,
+    alignItems: 'center',
+  },
+  topBar: {
+    flexDirection: 'row',
+    justifyContent: 'space-between',
+    paddingHorizontal: 8,
+    paddingVertical: 10,
+    backgroundColor: '#FFFFFF',
+    borderBottomWidth: 2,
+    borderBottomColor: colors.cardBorder,
+    gap: 8,
+    marginTop: 8,
+  },
+  statPill: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    paddingHorizontal: 8,
+    paddingVertical: 6,
+    borderRadius: 20,
+    backgroundColor: colors.backgroundSoft,
+    borderWidth: 2,
+    borderColor: colors.cardBorder,
+    borderBottomWidth: 3,
+    borderBottomColor: '#D5D5D5',
+    gap: 4,
+    flex: 1,
+    justifyContent: 'center',
+  },
+  statEmoji: {
+    fontSize: 16,
+  },
+  statNum: {
+    fontSize: 14,
+    fontWeight: '800',
   },
   pathHeaderRow: {
     flexDirection: 'row',
@@ -542,4 +631,3 @@ const styles = StyleSheet.create({
     alignItems: 'center',
   },
 });
-
