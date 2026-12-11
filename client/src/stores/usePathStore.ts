@@ -37,11 +37,11 @@ export const usePathStore = create<PathState>()(
       error: null,
 
       fetchPathTree: async (forceRefresh = false) => {
-        const { lastFetchedAt, nodes, isLoading } = get();
+        const { lastFetchedAt, isLoading } = get();
         const now = Date.now();
 
-        // Use cache if fresh and nodes exist
-        if (!forceRefresh && nodes.length > 0 && lastFetchedAt && now - lastFetchedAt < PATH_TREE_TTL_MS) {
+        // Use cache if fresh (including a confirmed empty snapshot)
+        if (!forceRefresh && lastFetchedAt !== null && now - lastFetchedAt < PATH_TREE_TTL_MS) {
           return;
         }
 
@@ -50,7 +50,7 @@ export const usePathStore = create<PathState>()(
         try {
           set({ isLoading: true, error: null });
           const response = await api.getPathTree();
-          if (response && Array.isArray(response.nodes) && response.nodes.length > 0) {
+          if (response && Array.isArray(response.nodes)) {
             get().setPathTreeData(response);
           } else {
             set({ isLoading: false });
