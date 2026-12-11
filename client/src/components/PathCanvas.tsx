@@ -178,7 +178,7 @@ export function PathCanvas({
                   strokeWidth={9}
                   strokeLinecap="round"
                   fill="none"
-                  translateY={2}
+                  transform="translate(0, 2)"
                 />
                 {/* Vibrant Top Track */}
                 <SvgPath
