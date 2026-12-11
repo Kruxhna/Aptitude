@@ -1,4 +1,8 @@
 const mockGetSprint = jest.fn();
+const mockSubmitSprint = jest.fn();
+const mockFetchPathTree = jest.fn();
+const mockEnqueueOfflineSprint = jest.fn();
+const mockSetUserFromResponse = jest.fn();
 
 jest.mock('react-native', () => ({
   View: 'View',
@@ -25,14 +29,25 @@ jest.mock('react-native-reanimated', () => ({
 jest.mock('../../../api', () => ({
   api: {
     getSprint: (...args: any[]) => mockGetSprint(...args),
-    submitSprint: jest.fn(),
+    submitSprint: (...args: any[]) => mockSubmitSprint(...args),
   },
 }));
 jest.mock('../../../stores/useQuizStore', () => ({ useQuizStore: () => null }));
-jest.mock('../../../stores/useUserStore', () => ({ useUserStore: { getState: () => ({}) } }));
-jest.mock('../../../stores/usePathStore', () => ({ usePathStore: { getState: () => ({ fetchPathTree: jest.fn() }) } }));
+jest.mock('../../../stores/useUserStore', () => ({
+  useUserStore: {
+    getState: () => ({
+      totalXp: 100,
+      currentStreak: 2,
+      elo: { verbal: 1000, quantitative: 1000, logical: 1000, spatial: 1000 },
+      setUserFromResponse: mockSetUserFromResponse,
+    }),
+  },
+}));
+jest.mock('../../../stores/usePathStore', () => ({
+  usePathStore: { getState: () => ({ fetchPathTree: mockFetchPathTree }) },
+}));
 jest.mock('../../../services/syncQueue', () => ({
-  enqueueOfflineSprint: jest.fn(),
+  enqueueOfflineSprint: (...args: any[]) => mockEnqueueOfflineSprint(...args),
   isNetworkOnline: jest.fn().mockResolvedValue(true),
 }));
 jest.mock('../../../components/QuestionCard', () => ({ QuestionCard: 'QuestionCard' }));
@@ -45,7 +60,7 @@ jest.mock('../../../hooks/use-theme', () => ({ useTheme: () => ({}) }));
 jest.mock('../../../services/FeedbackProvider', () => ({ useFeedback: () => ({ feedback: {} }) }));
 jest.mock('../../../mascot/MascotContext', () => ({ useMascot: () => ({}) }));
 
-import { normalizeNodeIdParam, fetchSprintSession } from '../[type]';
+import { normalizeNodeIdParam, fetchSprintSession, completeSprintSubmission } from '../[type]';
 
 describe('sprint/[type] nodeId forwarding', () => {
   beforeEach(() => {
@@ -71,3 +86,139 @@ describe('sprint/[type] nodeId forwarding', () => {
     expect(mockGetSprint).toHaveBeenCalledWith('standard', 'test', 'node-2-branch-spatial');
   });
 });
+
+describe('completeSprintSubmission', () => {
+  const sampleSession: any = {
+    sprintId: 'sprint_user_555',
+    type: 'standard',
+    mode: 'test',
+    questionCount: 1,
+    questions: [
+      {
+        id: 'q1',
+        _id: 'q1',
+        type: 'mcq',
+        skill: 'spatial',
+        text: 'Rotate?',
+        correctAnswer: 'A',
+        explanation: 'Rotates 90deg',
+      },
+    ],
+  };
+
+  const sampleResponses = [{ questionId: 'q1', answer: 'A', timeMs: 3000 }];
+
+  beforeEach(() => {
+    jest.clearAllMocks();
+    mockFetchPathTree.mockResolvedValue(undefined);
+  });
+
+  test('online path sprint calls fetchPathTree(true) after submitSprint succeeds', async () => {
+    const serverResp = {
+      message: 'OK',
+      mode: 'test',
+      accuracy: 1,
+      totalCorrect: 1,
+      totalQuestions: 1,
+      xpEarned: 15,
+      xpMultiplier: 1,
+      xpTotal: 265,
+      streak: { current: 4, freezesAvailable: 1 },
+      eloBefore: {},
+      eloAfter: { spatial: 1016 },
+      results: [],
+    };
+    mockSubmitSprint.mockResolvedValueOnce(serverResp);
+
+    const out = await completeSprintSubmission({
+      session: sampleSession,
+      responses: sampleResponses,
+      sprintType: 'standard',
+      activeNodeId: 'node-2-branch-spatial',
+      online: true,
+    });
+
+    expect(mockSubmitSprint).toHaveBeenCalledWith({
+      sprintId: 'sprint_user_555',
+      responses: sampleResponses,
+    });
+    expect(mockFetchPathTree).toHaveBeenCalledWith(true);
+    expect(out.result).toEqual(serverResp);
+    expect(out.queuedOffline).toBe(false);
+  });
+
+  test('failed path refresh is handled independently of a successful submission', async () => {
+    const serverResp = {
+      message: 'OK',
+      mode: 'test',
+      accuracy: 1,
+      totalCorrect: 1,
+      totalQuestions: 1,
+      xpEarned: 15,
+      xpMultiplier: 1,
+      xpTotal: 265,
+      streak: { current: 4, freezesAvailable: 1 },
+      eloBefore: {},
+      eloAfter: {},
+      results: [],
+    };
+    mockSubmitSprint.mockResolvedValueOnce(serverResp);
+    mockFetchPathTree.mockRejectedValueOnce(new Error('Refresh timeout'));
+
+    const out = await completeSprintSubmission({
+      session: sampleSession,
+      responses: sampleResponses,
+      sprintType: 'standard',
+      activeNodeId: 'node-2-branch-spatial',
+      online: true,
+    });
+
+    expect(out.result).toEqual(serverResp);
+    expect(out.queuedOffline).toBe(false);
+    expect(mockEnqueueOfflineSprint).not.toHaveBeenCalled();
+  });
+
+  test('offline server-issued session queues existing sprintId and nodeId without refreshing path yet', async () => {
+    const out = await completeSprintSubmission({
+      session: sampleSession,
+      responses: sampleResponses,
+      sprintType: 'standard',
+      activeNodeId: 'node-2-branch-spatial',
+      online: false,
+    });
+
+    expect(mockEnqueueOfflineSprint).toHaveBeenCalledWith(
+      expect.objectContaining({
+        sprintId: 'sprint_user_555',
+        nodeId: 'node-2-branch-spatial',
+        type: 'standard',
+      })
+    );
+    expect(mockSubmitSprint).not.toHaveBeenCalled();
+    expect(mockFetchPathTree).not.toHaveBeenCalled();
+    expect(out.queuedOffline).toBe(true);
+  });
+
+  test('local fallback quiz cannot supply a server-confirmed completion or enqueue replay', async () => {
+    const localSession = {
+      ...sampleSession,
+      sprintId: 'offline_sprint_999',
+      isOfflineFallback: true,
+    };
+
+    const out = await completeSprintSubmission({
+      session: localSession,
+      responses: sampleResponses,
+      sprintType: 'standard',
+      activeNodeId: 'node-2-branch-spatial',
+      online: true,
+    });
+
+    expect(mockSubmitSprint).not.toHaveBeenCalled();
+    expect(mockEnqueueOfflineSprint).not.toHaveBeenCalled();
+    expect(mockFetchPathTree).not.toHaveBeenCalled();
+    expect(out.queuedOffline).toBe(false);
+    expect(out.result.totalQuestions).toBe(1);
+  });
+});
+
