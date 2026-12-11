@@ -134,6 +134,8 @@ export interface SprintSession {
   sprintId: string;
   type: string;
   mode: SprintMode;
+  nodeId?: string | null;
+  isOfflineFallback?: boolean;
   questionCount: number;
   questions: Question[];
 }
@@ -267,6 +269,7 @@ function createOfflineSprintFallback(type: string, mode: SprintMode = 'test'): S
     sprintId: `offline_sprint_${Date.now()}`,
     type,
     mode,
+    isOfflineFallback: true,
     questionCount: 5,
     questions: [
       {
@@ -348,9 +351,15 @@ export const api = {
     }
   },
 
-  getSprint: async (type: string, mode: SprintMode = 'test'): Promise<SprintSession> => {
+  getSprint: async (
+    type: string,
+    mode: SprintMode = 'test',
+    nodeId?: string
+  ): Promise<SprintSession> => {
     try {
-      const response = await apiClient.get('/sprint', { params: { type, mode } });
+      const params: Record<string, string> = { type, mode };
+      if (nodeId) params.nodeId = nodeId;
+      const response = await apiClient.get('/sprint', { params });
       return response.data;
     } catch (err) {
       console.warn('[api.getSprint] Failed to fetch remote sprint. Serving offline fallback quiz:', err);

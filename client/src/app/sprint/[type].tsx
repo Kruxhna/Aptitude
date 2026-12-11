@@ -37,8 +37,31 @@ const PER_QUESTION_TIMERS: Record<string, number> = {
   spatial: 35,
 };
 
+export function normalizeNodeIdParam(nodeId?: string | string[]): string | undefined {
+  const value = Array.isArray(nodeId) ? nodeId[0] : nodeId;
+  return value && value.trim().length > 0 ? value : undefined;
+}
+
+export async function fetchSprintSession(
+  type: string | undefined,
+  mode: string | undefined,
+  nodeId?: string | string[]
+) {
+  const sprintType = type || 'standard';
+  const sprintMode = (mode === 'learn' ? 'learn' : 'test') as SprintMode;
+  const activeNodeId = normalizeNodeIdParam(nodeId);
+  return activeNodeId
+    ? api.getSprint(sprintType, sprintMode, activeNodeId)
+    : api.getSprint(sprintType, sprintMode);
+}
+
 export default function ActiveSprintScreen() {
-  const { type, mode: paramMode } = useLocalSearchParams<{ type: string; mode?: string }>();
+  const { type, mode: paramMode, nodeId: paramNodeId } = useLocalSearchParams<{
+    type: string;
+    mode?: string;
+    nodeId?: string | string[];
+  }>();
+  const activeNodeId = normalizeNodeIdParam(paramNodeId);
   const router = useRouter();
   const { feedback } = useFeedback();
   const mascot = useMascot();
@@ -80,7 +103,7 @@ export default function ActiveSprintScreen() {
 
   useEffect(() => {
     fetchSprint();
-  }, [type, paramMode]);
+  }, [type, paramMode, activeNodeId]);
 
   const triggerQuestionEntryAnimation = () => {
     questionOpacity.value = 0;
@@ -93,7 +116,7 @@ export default function ActiveSprintScreen() {
     try {
       setLoading(true);
       const sprintMode = (paramMode === 'learn' ? 'learn' : 'test') as SprintMode;
-      const data = await api.getSprint(type || 'standard', sprintMode);
+      const data = await fetchSprintSession(type, paramMode, activeNodeId);
       initSession(data, type || 'standard', sprintMode);
       questionStartTime.current = Date.now();
       triggerQuestionEntryAnimation();
