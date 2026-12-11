@@ -54,3 +54,7 @@ bun.lock
 # Assets
 assets/
 client/assets/
+
+# Git worktrees
+.worktrees/
+
