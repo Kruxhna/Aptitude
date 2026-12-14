@@ -91,7 +91,7 @@ export default function TabLayout() {
         name="sprint"
         options={{
           title: 'Sprint',
-          headerTitle: 'Daily Sprint',
+          headerShown: false,
           tabBarIcon: ({ focused }) => <TabIcon name="sprint" focused={focused} />,
           tabBarAccessibilityLabel: 'Sprint tab',
         }}

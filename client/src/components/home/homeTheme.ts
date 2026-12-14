@@ -39,6 +39,22 @@ export const HOME_COLORS = {
   promoTagLight: '#F792A7',
   promoTagDark: '#B24F6A',
 
+  // Sprint Learning Plan palette
+  sprintCanvas: '#FCF8EB',
+  sprintCardFill: '#ECE9D2',
+  sprintCardOutline: '#DCD7C6',
+  sprintBadgeMint: '#93D8CB',
+  sprintBadgePink: '#F68DA2',
+  sprintBadgeSand: '#EAE6D5',
+  sprintCoralCurve: '#E95D78',
+  sprintCoralRule: '#EC6C84',
+  sprintCoralWash: '#F6BDC7',
+  sprintDeltaPink: 'rgba(218, 175, 174, 0.42)',
+  sprintDeltaSand: 'rgba(216, 211, 194, 0.50)',
+  sprintInkMuted: '#6E675C',
+  sprintRuleInactive: '#E5E0CE',
+  sprintHeroBtn: '#EFEAD5',
+
   // Shared semantic aliases used across home & path components
   coral: '#F06482',
   coralSoft: '#F7A2B4',
