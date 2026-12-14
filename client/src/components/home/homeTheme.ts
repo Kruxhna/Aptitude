@@ -78,6 +78,25 @@ export const HOME_COLORS = {
   navIconActive: '#8F95F8',
   navIconInactive: '#6D7282',
 
+  // Settings light-parchment palette
+  settingsCanvas: '#F6F1E6',
+  settingsHeaderBg: '#FCF9F2',
+  settingsCard: '#FFFFFF',
+  settingsCardBorder: '#EAE3D5',
+  settingsInset: '#F4EFE4',
+  settingsBackBtn: '#EFEAE0',
+  settingsAvatarBg: '#C5C2F5',
+  settingsMintActive: '#8CDAC9',
+  settingsMintBadgeBg: '#D9F4EC',
+  settingsMintBorder: '#4CBBA6',
+  settingsMintText: '#0F766E',
+  settingsCoral: '#F5844C',
+  settingsToggleOff: '#DAD5C9',
+  settingsSliderStart: '#9D9DF2',
+  settingsInk: '#1A1411',
+  settingsMuted: '#6E675C',
+  settingsA11yBlue: '#2563EB',
+
   // Shared semantic aliases used across home & path components
   coral: '#F06482',
   coralSoft: '#F7A2B4',
@@ -105,3 +124,93 @@ export const HOME_SYSTEM_TYPE: HomeTypography = {
   label: { fontWeight: '700' },
   heading: { fontWeight: '800' },
 };
+
+export interface SettingsTheme {
+  canvas: string;
+  headerBg: string;
+  card: string;
+  cardBorder: string;
+  cardBorderWidth: number;
+  inset: string;
+  backBtn: string;
+  avatarBg: string;
+  mintActive: string;
+  mintBadgeBg: string;
+  mintBorder: string;
+  mintText: string;
+  coral: string;
+  coralText: string;
+  toggleOff: string;
+  sliderStart: string;
+  sliderTrackOff: string;
+  ink: string;
+  muted: string;
+  swatchTextOnColor: string;
+}
+
+export function resolveSettingsTheme(params: {
+  isDark: boolean;
+  isHighContrast: boolean;
+  colors: {
+    background: string;
+    backgroundSoft: string;
+    card: string;
+    cardBorder: string;
+    contrastBorder: string;
+    backgroundElement: string;
+    text: string;
+    textMuted: string;
+    primary: string;
+  };
+}): SettingsTheme {
+  const { isDark, isHighContrast, colors } = params;
+
+  if (!isDark && !isHighContrast) {
+    return {
+      canvas: HOME_COLORS.settingsCanvas,
+      headerBg: HOME_COLORS.settingsHeaderBg,
+      card: HOME_COLORS.settingsCard,
+      cardBorder: HOME_COLORS.settingsCardBorder,
+      cardBorderWidth: 1,
+      inset: HOME_COLORS.settingsInset,
+      backBtn: HOME_COLORS.settingsBackBtn,
+      avatarBg: HOME_COLORS.settingsAvatarBg,
+      mintActive: HOME_COLORS.settingsMintActive,
+      mintBadgeBg: HOME_COLORS.settingsMintBadgeBg,
+      mintBorder: HOME_COLORS.settingsMintBorder,
+      mintText: HOME_COLORS.settingsMintText,
+      coral: HOME_COLORS.settingsCoral,
+      coralText: HOME_COLORS.settingsInk,
+      toggleOff: HOME_COLORS.settingsToggleOff,
+      sliderStart: HOME_COLORS.settingsSliderStart,
+      sliderTrackOff: '#E4DFD3',
+      ink: HOME_COLORS.settingsInk,
+      muted: HOME_COLORS.settingsMuted,
+      swatchTextOnColor: HOME_COLORS.white,
+    };
+  }
+
+  // Adapt surfaces & typography live for Dark Mode and/or WCAG AAA High Contrast.
+  return {
+    canvas: isHighContrast ? colors.background : colors.backgroundSoft,
+    headerBg: isHighContrast ? colors.background : colors.card,
+    card: colors.card,
+    cardBorder: isHighContrast ? colors.contrastBorder : colors.cardBorder,
+    cardBorderWidth: isHighContrast ? 2 : 1,
+    inset: colors.backgroundElement,
+    backBtn: isDark ? '#2B3548' : colors.backgroundElement,
+    avatarBg: HOME_COLORS.settingsAvatarBg,
+    mintActive: isHighContrast ? colors.primary : isDark ? '#2DD4BF' : HOME_COLORS.settingsMintActive,
+    mintBadgeBg: isDark ? '#113A36' : HOME_COLORS.settingsMintBadgeBg,
+    mintBorder: isHighContrast ? colors.contrastBorder : HOME_COLORS.settingsMintBorder,
+    mintText: isDark ? '#5EEAD4' : '#004D40',
+    coral: isHighContrast && !isDark ? '#D9531E' : HOME_COLORS.settingsCoral,
+    coralText: isHighContrast && !isDark ? HOME_COLORS.white : HOME_COLORS.settingsInk,
+    toggleOff: isDark ? '#475569' : '#94A3B8',
+    sliderStart: HOME_COLORS.settingsSliderStart,
+    sliderTrackOff: isDark ? '#334155' : '#CBD5E1',
+    ink: colors.text,
+    muted: colors.textMuted,
+    swatchTextOnColor: isDark && isHighContrast ? '#000000' : HOME_COLORS.white,
+  };
+}
