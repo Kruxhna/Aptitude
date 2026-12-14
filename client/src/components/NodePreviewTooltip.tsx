@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react';
 import { Modal, Pressable, ScrollView, StyleSheet, Text, useWindowDimensions, View } from 'react-native';
-import Animated, { useAnimatedStyle, useSharedValue, withTiming } from 'react-native-reanimated';
+import Animated, { cancelAnimation, useAnimatedStyle, useSharedValue, withTiming } from 'react-native-reanimated';
 import type { NodeState, PathNode, SkillCategory } from '../api';
 import haptics from '../services/haptics';
 import { HomeButton } from './home/HomeButton';
@@ -56,6 +56,7 @@ export function NodePreviewTooltip({
 
   useEffect(() => {
     opacity.value = visible ? withTiming(1, { duration: reducedMotion ? 0 : 160 }) : 0;
+    return () => cancelAnimation(opacity);
   }, [visible, reducedMotion, opacity]);
 
   useEffect(() => {

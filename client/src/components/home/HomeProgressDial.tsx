@@ -1,8 +1,19 @@
-import { useMemo, useRef, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { PanResponder, Platform, StyleSheet, Text, View } from 'react-native';
+import Animated, {
+  cancelAnimation,
+  useAnimatedProps,
+  useSharedValue,
+} from 'react-native-reanimated';
 import Svg, { Path } from 'react-native-svg';
 import type { PathNode } from '../../api';
+import { useAccessibleAnimation } from '../../hooks/useAccessibleAnimation';
 import { HOME_COLORS, type HomeTypography } from './homeTheme';
+
+const AnimatedPath =
+  typeof Animated?.createAnimatedComponent === 'function'
+    ? Animated.createAnimatedComponent(Path)
+    : Path;
 
 const VIEW_WIDTH = 360;
 const VIEW_HEIGHT = 120;
@@ -14,6 +25,30 @@ const HANDLE = 44;
 const TRACK_START = `M ${CENTER_X - RADIUS_X} ${CENTER_Y} A ${RADIUS_X} ${RADIUS_Y} 0 0 1`;
 const TRACK = `${TRACK_START} ${CENTER_X + RADIUS_X} ${CENTER_Y}`;
 const webDial = Platform.select({ web: { touchAction: 'none', cursor: 'pointer' as const } });
+
+function measureEllipseArc(fractionLimit: number): number {
+  'worklet';
+  const clamped = Math.max(0, Math.min(1, fractionLimit));
+  if (clamped <= 0) return 0;
+  const steps = 32;
+  let total = 0;
+  let prevX = CENTER_X - RADIUS_X;
+  let prevY = CENTER_Y;
+  for (let i = 1; i <= steps; i++) {
+    const f = (clamped * i) / steps;
+    const angle = Math.PI * (1 - f);
+    const x = CENTER_X + RADIUS_X * Math.cos(angle);
+    const y = CENTER_Y - RADIUS_Y * Math.sin(angle);
+    const dx = x - prevX;
+    const dy = y - prevY;
+    total += Math.sqrt(dx * dx + dy * dy);
+    prevX = x;
+    prevY = y;
+  }
+  return total;
+}
+
+const TOTAL_ARC_LENGTH = measureEllipseArc(1);
 
 function pointAt(fraction: number) {
   const angle = Math.PI * (1 - fraction);
@@ -35,6 +70,7 @@ type DialProps = {
   progressDescription: string;
   lessons: PathNode[];
   typography: HomeTypography;
+  reducedMotion?: boolean;
   onSelectLesson: (nodeId: string) => void;
   onActivateLesson: (node: PathNode) => void;
 };
@@ -46,18 +82,36 @@ export function HomeProgressDial({
   progressDescription,
   lessons,
   typography,
+  reducedMotion,
   onSelectLesson,
   onActivateLesson,
 }: DialProps) {
   const [preview, setPreview] = useState<number | null>(null);
   const [focused, setFocused] = useState(false);
   const dragStartX = useRef(0);
+  const { isReducedMotion, accessibleTiming } = useAccessibleAnimation();
+  const skipMotion = reducedMotion ?? isReducedMotion;
+  const clampedFraction = Math.max(0, Math.min(1, fraction));
+  const animatedFraction = useSharedValue(skipMotion ? clampedFraction : 0);
+
+  useEffect(() => {
+    animatedFraction.value = skipMotion
+      ? clampedFraction
+      : (accessibleTiming(clampedFraction, { duration: 520 }) as number);
+    return () => cancelAnimation(animatedFraction);
+  }, [clampedFraction, skipMotion, accessibleTiming, animatedFraction]);
+
+  const animatedArcProps = useAnimatedProps(() => ({
+    strokeDashoffset: Math.max(0, TOTAL_ARC_LENGTH - measureEllipseArc(animatedFraction.value)),
+  }));
+
   const height = Math.round(Math.min(118, width * 0.30));
   const lastLesson = lessons.length - 1;
-  const currentPoint = pointAt(fraction);
+  const currentPoint = pointAt(clampedFraction);
   const handlePoint = preview === null ? currentPoint : pointAt(preview);
-  const lessonIndex = Math.round((preview ?? fraction) * lastLesson);
+  const lessonIndex = Math.round((preview ?? clampedFraction) * lastLesson);
   const lesson = lessons[lessonIndex];
+  const staticDashOffset = Math.max(0, TOTAL_ARC_LENGTH - measureEllipseArc(clampedFraction));
 
   const responder = useMemo(() => {
     function positionFromDrag(dx: number) {
@@ -132,18 +186,21 @@ export function HomeProgressDial({
             <Path
               testID="gauge-track-arc"
               d={TRACK}
-              stroke="#A5D4C9"
+              stroke={HOME_COLORS.dialTrack}
               strokeWidth={8}
               strokeDasharray="1 15"
               strokeLinecap="round"
               fill="none"
             />
-            {fraction > 0 && (
-              <Path
+            {clampedFraction > 0 && (
+              <AnimatedPath
                 testID="gauge-progress-arc"
-                d={fraction >= 1 ? TRACK : `${TRACK_START} ${currentPoint.x} ${currentPoint.y}`}
-                stroke={HOME_COLORS.cream}
+                d={TRACK}
+                animatedProps={animatedArcProps}
+                stroke={HOME_COLORS.white}
                 strokeWidth={11}
+                strokeDasharray={`${TOTAL_ARC_LENGTH} ${TOTAL_ARC_LENGTH}`}
+                strokeDashoffset={staticDashOffset}
                 strokeLinecap="round"
                 fill="none"
               />

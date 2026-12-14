@@ -2,15 +2,15 @@ import { useFonts } from 'expo-font';
 import { HOME_SYSTEM_TYPE, type HomeTypography } from './homeTheme';
 
 const outfitFonts = {
-  OutfitMedium: require('./outfit/Outfit_500Medium.ttf'),
-  OutfitBold: require('./outfit/Outfit_700Bold.ttf'),
-  OutfitExtraBold: require('./outfit/Outfit_800ExtraBold.ttf'),
+  Outfit_500Medium: require('./outfit/Outfit_500Medium.ttf'),
+  Outfit_700Bold: require('./outfit/Outfit_700Bold.ttf'),
+  Outfit_800ExtraBold: require('./outfit/Outfit_800ExtraBold.ttf'),
 };
 
 const outfitType: HomeTypography = {
-  body: { fontFamily: 'OutfitMedium', fontWeight: 'normal' },
-  label: { fontFamily: 'OutfitBold', fontWeight: 'normal' },
-  heading: { fontFamily: 'OutfitExtraBold', fontWeight: 'normal' },
+  body: { fontFamily: 'Outfit_500Medium', fontWeight: 'normal' },
+  label: { fontFamily: 'Outfit_700Bold', fontWeight: 'normal' },
+  heading: { fontFamily: 'Outfit_800ExtraBold', fontWeight: 'normal' },
 };
 
 export function useHomeTypography(accessibilityFont?: string): HomeTypography {

@@ -75,15 +75,16 @@ export function formatGreeting(displayName?: string | null): { greeting: string;
   if (!trimmed || UNAVAILABLE_NAMES.has(trimmed.toLowerCase())) {
     return { greeting: 'Hi there', initial: 'G' };
   }
+  const firstName = trimmed.split(/\s+/)[0];
   return {
-    greeting: `Hi, ${trimmed}`,
-    initial: trimmed.charAt(0).toUpperCase(),
+    greeting: `Hi, ${firstName}`,
+    initial: firstName.charAt(0).toUpperCase(),
   };
 }
 
 export function formatLocalDateLabel(date: Date = new Date()): string {
   try {
-    return date.toLocaleDateString(undefined, {
+    return date.toLocaleDateString('en-GB', {
       weekday: 'short',
       day: 'numeric',
       month: 'long',
@@ -217,15 +218,21 @@ function ProgressMetric({
   glyph,
   accent,
   typography,
+  onPress,
+  reducedMotion,
+  accessibilityLabel,
 }: {
   label: string;
   value: React.ReactNode;
   glyph: string;
   accent: string;
   typography: HomeTypography;
+  onPress?: () => void;
+  reducedMotion?: boolean;
+  accessibilityLabel?: string;
 }) {
-  return (
-    <View style={styles.metric}>
+  const inner = (
+    <>
       <View style={styles.metricDisc} aria-hidden>
         <Svg width={24} height={24} viewBox="0 0 24 24" accessibilityElementsHidden>
           <Path d={glyph} fill="none" stroke={HOME_COLORS.inkMuted} strokeWidth={1.65} strokeLinecap="round" strokeLinejoin="round" />
@@ -235,8 +242,23 @@ function ProgressMetric({
         <Text style={[styles.metricLabel, typography.body]}>{label}</Text>
         <Text style={[styles.metricValue, typography.label, { color: accent }]}>{value}</Text>
       </View>
-    </View>
+    </>
   );
+
+  if (onPress) {
+    return (
+      <HomeButton
+        onPress={onPress}
+        reducedMotion={reducedMotion}
+        accessibilityLabel={accessibilityLabel}
+        style={[styles.metric, styles.metricInteractive]}
+      >
+        {inner}
+      </HomeButton>
+    );
+  }
+
+  return <View style={styles.metric}>{inner}</View>;
 }
 
 export function LearningProgressCard({
@@ -313,7 +335,7 @@ export function LearningProgressCard({
               </Svg>
             </HomeButton>
             <HomeButton
-              accessibilityLabel="Open account preferences"
+              accessibilityLabel="Open mascot wardrobe"
               onPress={withPressFeedback(onPressAvatar)}
               reducedMotion={reducedMotion}
               style={styles.avatar}
@@ -366,14 +388,17 @@ export function LearningProgressCard({
               label="Current activity"
               value={summary.currentTopic}
               glyph="m2 9 10-5 10 5-10 5L2 9Zm4 2v5c0 1.5 2.7 3 6 3s6-1.5 6-3v-5m4-2v6"
-              accent={HOME_COLORS.deepTeal}
+              accent={HOME_COLORS.activityTeal}
               typography={typography}
+              onPress={summary.currentNodeId ? pressPlay : undefined}
+              reducedMotion={reducedMotion}
+              accessibilityLabel={summary.currentNodeId ? `Start current activity: ${summary.currentTopic}` : undefined}
             />
             <ProgressMetric
               label="Lessons completed"
               value={`${summary.completedCount} of ${summary.totalNodes}`}
               glyph="M12 6v14m0-14C9 4 6 4 3 5v13c3-1 6-1 9 2 3-3 6-3 9-2V5c-3-1-6-1-9 1Zm-6 3h3m-3 4h3"
-              accent={HOME_COLORS.coralDark}
+              accent={HOME_COLORS.lessonsBerry}
               typography={typography}
             />
           </View>
@@ -444,7 +469,7 @@ const styles = StyleSheet.create({
   greetingRow: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', gap: 12 },
   greetingStack: { flexWrap: 'wrap' },
   greetingCopy: { flex: 1, minWidth: 0, gap: 3 },
-  greeting: { color: HOME_COLORS.white, fontSize: 29, letterSpacing: -0.4 },
+  greeting: { color: HOME_COLORS.white, fontSize: 30, letterSpacing: -0.5 },
   date: { color: HOME_COLORS.ink, fontSize: 15 },
   iconsRow: { flexDirection: 'row', alignItems: 'center' },
   search: { width: 54, height: 54, borderRadius: 27, backgroundColor: HOME_COLORS.coralSoft },
@@ -452,7 +477,7 @@ const styles = StyleSheet.create({
     width: 56,
     height: 56,
     borderRadius: 28,
-    backgroundColor: HOME_COLORS.amber,
+    backgroundColor: HOME_COLORS.avatarYellow,
     borderWidth: 3,
     borderColor: HOME_COLORS.coral,
     marginLeft: -6,
@@ -461,9 +486,9 @@ const styles = StyleSheet.create({
   ctaRow: { flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', justifyContent: 'space-between', gap: 10 },
   ctaRing: {
     borderRadius: 999,
-    borderColor: HOME_COLORS.coralDark,
-    borderWidth: 1.5,
-    padding: 4,
+    borderColor: 'rgba(26, 20, 17, 0.45)',
+    borderWidth: 1,
+    padding: 3,
     flexShrink: 1,
   },
   primary: {
@@ -484,19 +509,20 @@ const styles = StyleSheet.create({
   },
   notchDash: {
     position: 'absolute',
-    top: 0,
-    width: 19,
-    height: 7,
-    borderRadius: 4,
-    backgroundColor: HOME_COLORS.cream,
+    top: 2,
+    width: 26,
+    height: 5,
+    borderRadius: 999,
+    backgroundColor: HOME_COLORS.white,
   },
   summary: { paddingHorizontal: 26, paddingBottom: 15 },
   skillLabel: { color: HOME_COLORS.inkMuted, fontSize: 15, marginBottom: 2 },
-  heading: { color: HOME_COLORS.ink, fontSize: 38, letterSpacing: -0.9, marginBottom: 16 },
-  headingCompact: { fontSize: 33 },
+  heading: { color: HOME_COLORS.ink, fontSize: 32, letterSpacing: -0.8, marginBottom: 16 },
+  headingCompact: { fontSize: 28 },
   metricsRow: { flexDirection: 'row', alignItems: 'flex-start', gap: 12 },
   stacked: { flexDirection: 'column', alignItems: 'stretch' },
   metric: { flex: 1, minWidth: 0, flexDirection: 'row', alignItems: 'center', gap: 9 },
+  metricInteractive: { justifyContent: 'flex-start', borderRadius: 14 },
   metricDisc: {
     width: 43,
     height: 43,

@@ -365,6 +365,15 @@ export default function HomeScreen() {
     [router]
   );
 
+  const handleStartSprintFromCard = useCallback(
+    (nodeId?: string) => {
+      feedback.haptics?.mediumTap?.();
+      feedback.audio?.sprintStart?.();
+      navigateToSprint(nodeId);
+    },
+    [feedback, navigateToSprint]
+  );
+
   const handleTooltipStartSprint = useCallback(
     (node: PathNode) => {
       navigateToSprint(node.id);
@@ -403,7 +412,7 @@ export default function HomeScreen() {
   }, [router]);
 
   const handleAvatar = useCallback(() => {
-    router.push('/(tabs)/settings' as any);
+    router.push('/wardrobe' as any);
   }, [router]);
 
   const handleToggleSound = useCallback(() => {
@@ -482,7 +491,7 @@ export default function HomeScreen() {
             isLoading={isPathLoading}
             error={pathError}
             soundEnabled={soundEnabled}
-            onStartSprint={navigateToSprint}
+            onStartSprint={handleStartSprintFromCard}
             onPressPath={handlePressPath}
             onPreviewLesson={handlePreviewLesson}
             onPressStats={handlePressStats}

@@ -7,6 +7,8 @@ const mockFetchPathTree = jest.fn().mockResolvedValue(undefined);
 const mockFetchUserProfile = jest.fn().mockResolvedValue(undefined);
 const mockSetSoundEnabled = jest.fn().mockResolvedValue(undefined);
 const mockAnnounce = jest.fn();
+const mockMediumTap = jest.fn();
+const mockSprintStart = jest.fn();
 const mockCapturedProps: Record<string, any> = {};
 const mockLayoutHandlers: Record<string, (e: any) => void> = {};
 
@@ -87,7 +89,11 @@ jest.mock('../../../services/FeedbackProvider', () => ({
   useFeedback: () => ({
     preferences: { soundEnabled: mockSoundEnabled },
     setSoundEnabled: (...args: any[]) => mockSetSoundEnabled(...args),
-    feedback: { announce: (...args: any[]) => mockAnnounce(...args) },
+    feedback: {
+      announce: (...args: any[]) => mockAnnounce(...args),
+      haptics: { mediumTap: (...args: any[]) => mockMediumTap(...args) },
+      audio: { sprintStart: (...args: any[]) => mockSprintStart(...args) },
+    },
   }),
 }));
 
@@ -245,6 +251,8 @@ describe('HomeScreen & LearningProgressCard integration', () => {
     expect(mockPush).toHaveBeenCalledWith('/(tabs)/dashboard');
 
     mockCapturedProps.card.onStartSprint('node-2-branch-spatial');
+    expect(mockMediumTap).toHaveBeenCalledTimes(1);
+    expect(mockSprintStart).toHaveBeenCalledTimes(1);
     expect(mockPush).toHaveBeenCalledWith({
       pathname: '/sprint/[type]',
       params: { type: 'standard', nodeId: 'node-2-branch-spatial' },
@@ -257,7 +265,7 @@ describe('HomeScreen & LearningProgressCard integration', () => {
     expect(mockPush).toHaveBeenCalledWith('/(tabs)/leaderboard');
 
     mockCapturedProps.card.onPressAvatar();
-    expect(mockPush).toHaveBeenCalledWith('/(tabs)/settings');
+    expect(mockPush).toHaveBeenCalledWith('/wardrobe');
 
     mockCapturedProps.card.onPressSearch();
     expect(mockCapturedProps.search.visible).toBe(false); // state update is not re-rendered by static markup

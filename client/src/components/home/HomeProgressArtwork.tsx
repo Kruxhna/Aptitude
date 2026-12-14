@@ -76,10 +76,10 @@ export function HomeProgressArtwork({
             <Path d="M0 43 Q180 -41 360 43 V170 H0Z" fill={HOME_COLORS.amber} />
             <Path
               d="M3 139 Q172 36 357 132"
-              stroke="#9C5B17"
-              strokeOpacity={0.48}
-              strokeWidth={5}
-              strokeDasharray="2 12"
+              stroke={HOME_COLORS.amberDot}
+              strokeOpacity={0.55}
+              strokeWidth={4}
+              strokeDasharray="1 13"
               strokeLinecap="round"
               fill="none"
             />
@@ -100,7 +100,7 @@ export function HomeProgressArtwork({
           ]}
         >
           <Svg width={23} height={30} viewBox="0 0 23 30" style={styles.photoTail}>
-            <Path d="M2 2 21 3 6 26Z" fill={HOME_COLORS.cream} stroke={HOME_COLORS.cream} strokeWidth={2} strokeLinejoin="round" />
+            <Path d="M2 2 21 3 6 26Z" fill={HOME_COLORS.white} stroke={HOME_COLORS.white} strokeWidth={2} strokeLinejoin="round" />
           </Svg>
           <View style={styles.photoFrame}>
             <Image testID="study-photo" source={STUDY_PHOTO} style={styles.photo} contentFit="cover" />
@@ -137,6 +137,7 @@ export function HomeProgressArtwork({
               progressDescription={progressDescription}
               lessons={lessons}
               typography={typography}
+              reducedMotion={reducedMotion}
               onSelectLesson={onSelectLesson}
               onActivateLesson={onActivateLesson}
             />
@@ -201,7 +202,7 @@ const styles = StyleSheet.create({
     flex: 1,
     borderWidth: 4,
     borderRadius: 999,
-    borderColor: HOME_COLORS.cream,
+    borderColor: HOME_COLORS.white,
     backgroundColor: HOME_COLORS.creamMuted,
     overflow: 'hidden',
   },
@@ -226,15 +227,15 @@ const styles = StyleSheet.create({
     justifyContent: 'space-evenly',
     paddingTop: 10,
   },
-  sideControl: { borderRadius: 999, backgroundColor: '#89C2B6' },
-  playControl: { borderRadius: 999, backgroundColor: HOME_COLORS.tealSoft },
+  sideControl: { borderRadius: 999, backgroundColor: HOME_COLORS.tealControlBg },
+  playControl: { borderRadius: 999, backgroundColor: HOME_COLORS.tealControlBg },
   playInner: {
     alignItems: 'center',
     justifyContent: 'center',
-    borderWidth: 3,
-    borderColor: HOME_COLORS.cream,
+    borderWidth: 3.5,
+    borderColor: HOME_COLORS.tealRingLight,
     borderRadius: 999,
-    backgroundColor: '#94C7BD',
+    backgroundColor: HOME_COLORS.tealControlBg,
   },
   playLabel: {
     color: HOME_COLORS.ink,

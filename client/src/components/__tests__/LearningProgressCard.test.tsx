@@ -2,6 +2,7 @@ import React from 'react';
 const { renderToStaticMarkup } = require('react-dom/server');
 
 const mockLightTap = jest.fn();
+const mockCancelAnimation = jest.fn();
 let mockDimensions = { width: 390, height: 844, scale: 2, fontScale: 1 };
 const mockButtonHandlers: Record<string, () => void> = {};
 let mockDialTap: (() => void) | undefined;
@@ -124,6 +125,20 @@ jest.mock('expo-image', () => {
 
 jest.mock('../home/assets', () => ({ STUDY_PHOTO: 1 }));
 
+jest.mock('react-native-reanimated', () => ({
+  __esModule: true,
+  default: {
+    createAnimatedComponent: (Comp: any) => Comp,
+    View: 'div',
+  },
+  useSharedValue: (v: any) => ({ value: v }),
+  useAnimatedStyle: () => ({}),
+  useAnimatedProps: (fn: () => any) => fn(),
+  withTiming: (v: any) => v,
+  withSpring: (v: any) => v,
+  cancelAnimation: (...args: any[]) => mockCancelAnimation(...args),
+}));
+
 jest.mock('../../services/AccessibilityProvider', () => ({
   useAccessibility: () => ({ fontFamily: undefined, isReducedMotionActive: false }),
 }));
@@ -200,8 +215,9 @@ describe('LearningProgressCard', () => {
   });
 
   describe('formatGreeting', () => {
-    test('uses personal name when provided', () => {
+    test('uses personal first name when provided', () => {
       expect(formatGreeting('Elizabeth')).toEqual({ greeting: 'Hi, Elizabeth', initial: 'E' });
+      expect(formatGreeting('Elizabeth Jones')).toEqual({ greeting: 'Hi, Elizabeth', initial: 'E' });
     });
 
     test('falls back to "Hi there" for missing or default placeholder names', () => {
@@ -344,7 +360,7 @@ describe('LearningProgressCard', () => {
       expect(html).toContain('Lessons completed');
       expect(html).toContain('Start sprint');
       expect(html).toContain('data-label="Search lessons"');
-      expect(html).toContain('data-label="Open account preferences"');
+      expect(html).toContain('data-label="Open mascot wardrobe"');
       expect(html).toContain('data-label="Open lesson list"');
       expect(html).toContain('data-label="Sound effects on. Tap to turn off"');
       expect(html).toContain('data-role="progressbar"');
@@ -355,8 +371,10 @@ describe('LearningProgressCard', () => {
       expect(html).toContain('data-testid="gauge-tip-dot"');
       expect(html).toContain('data-testid="study-photo"');
       expect(html).toContain('data-contentfit="cover"');
-      expect(html).toContain('fill="#FCB034"');
-      expect(html).toContain('fill="#3F9183"');
+      expect(html).toContain('fill="#F2AE34"');
+      expect(html).toContain('fill="#3B8D80"');
+      expect(html).toContain('stroke="#B57816"');
+      expect(html).toContain('stroke="#A6D5CC"');
       expect(html).toContain('data-label="Browse lessons"');
     });
 
@@ -481,6 +499,10 @@ describe('LearningProgressCard', () => {
       mockButtonHandlers['Start sprint: 2D Rotations & Mirrors']?.();
       expect(baseCallbacks.onStartSprint).toHaveBeenCalledWith('node-3');
 
+      mockButtonHandlers['Start current activity: 2D Rotations & Mirrors']?.();
+      expect(baseCallbacks.onStartSprint).toHaveBeenCalledTimes(2);
+      expect(baseCallbacks.onStartSprint).toHaveBeenLastCalledWith('node-3');
+
       mockButtonHandlers['Open lesson list']?.();
       expect(baseCallbacks.onPressPath).toHaveBeenCalledWith('node-3');
 
@@ -490,7 +512,7 @@ describe('LearningProgressCard', () => {
       mockButtonHandlers['Search lessons']?.();
       expect(baseCallbacks.onPressSearch).toHaveBeenCalledTimes(1);
 
-      mockButtonHandlers['Open account preferences']?.();
+      mockButtonHandlers['Open mascot wardrobe']?.();
       expect(baseCallbacks.onPressAvatar).toHaveBeenCalledTimes(1);
 
       mockButtonHandlers['Choose sprint']?.();
