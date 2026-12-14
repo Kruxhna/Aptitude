@@ -4,22 +4,46 @@ import {
   Text,
   StyleSheet,
   ScrollView,
-  TouchableOpacity,
   RefreshControl,
-  Dimensions,
+  LayoutChangeEvent,
+  useWindowDimensions,
 } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { useRouter } from 'expo-router';
 import { PathNode } from '../../api';
 import { usePathStore } from '../../stores/usePathStore';
 import { useUserStore } from '../../stores/useUserStore';
-import { colors, duo } from '../../theme';
-import { SprintyMascot } from '../../components/SprintyMascot';
+import { LearningProgressCard } from '../../components/LearningProgressCard';
+import { LessonSearch } from '../../components/home/LessonSearch';
+import { HOME_COLORS } from '../../components/home/homeTheme';
+import { useHomeTypography } from '../../components/home/useHomeTypography';
 import { PathCanvas, ROW_HEIGHT, TOP_PADDING } from '../../components/PathCanvas';
 import { NodePreviewTooltip } from '../../components/NodePreviewTooltip';
+import { useFeedback } from '../../services/FeedbackProvider';
+import { useAccessibility } from '../../services/AccessibilityProvider';
 import haptics from '../../services/haptics';
 
-const { width: SCREEN_WIDTH, height: SCREEN_HEIGHT } = Dimensions.get('window');
+export function computePathScrollTarget(params: {
+  nodes: PathNode[];
+  canvasTopY: number;
+  mapHeadingY: number;
+  viewportHeight: number;
+  rowHeight: number;
+  topPadding: number;
+  /** When provided (e.g. from lesson search), scroll to this node. */
+  targetNodeId?: string | null;
+}): number {
+  const node = params.targetNodeId
+    ? params.nodes.find((n) => n.id === params.targetNodeId) || null
+    : params.nodes.find((n) => n.state === 'CURRENT') || null;
+
+  if (!node) {
+    return Math.max(0, params.mapHeadingY - 12);
+  }
+  const nodeCanvasY = node.position.y * params.rowHeight + params.topPadding;
+  const nodeYInScroll = params.canvasTopY + nodeCanvasY;
+  return Math.max(0, nodeYInScroll - params.viewportHeight / 2 + 36);
+}
 
 // ─── Default Fallback DAG Nodes for Instant Offline Load ─────────
 const DEFAULT_PATH_NODES: PathNode[] = [
@@ -230,12 +254,22 @@ const DEFAULT_PATH_NODES: PathNode[] = [
 
 export default function HomeScreen() {
   const router = useRouter();
+  const { width: windowWidth, height: windowHeight, fontScale } = useWindowDimensions();
   const scrollViewRef = useRef<ScrollView>(null);
+  const canvasTopYRef = useRef<number>(0);
+  const mapHeadingYRef = useRef<number>(0);
+  const viewportHeightRef = useRef<number>(windowHeight);
+  const contentOffsets = useRef({ layoutY: 0, pathY: 0 });
 
   // Granular atomic Zustand selectors
   const storeNodes = usePathStore((s) => s.nodes);
+  const storeStats = usePathStore((s) => s.stats);
+  const lastFetchedAt = usePathStore((s) => s.lastFetchedAt);
+  const isPathLoading = usePathStore((s) => s.isLoading);
+  const pathError = usePathStore((s) => s.error);
   const fetchPathTree = usePathStore((s) => s.fetchPathTree);
 
+  const displayName = useUserStore((s) => s.displayName);
   const streakCount = useUserStore((s) => s.currentStreak);
   const totalXp = useUserStore((s) => s.totalXp);
   const currentLeague = useUserStore((s) => s.currentLeague);
@@ -244,7 +278,7 @@ export default function HomeScreen() {
   const fetchUserProfile = useUserStore((s) => s.fetchUserProfile);
 
   const [refreshing, setRefreshing] = useState(false);
-  const [initialScrolled, setInitialScrolled] = useState(false);
+  const [searchVisible, setSearchVisible] = useState(false);
 
   // Tooltip State
   const [selectedNode, setSelectedNode] = useState<PathNode | null>(null);
@@ -257,6 +291,17 @@ export default function HomeScreen() {
     pageY: number;
   } | null>(null);
   const [tooltipVisible, setTooltipVisible] = useState(false);
+
+  const { preferences, setSoundEnabled, feedback } = useFeedback();
+  const { fontFamily, isReducedMotionActive: reducedMotion } = useAccessibility();
+  const typography = useHomeTypography(fontFamily);
+  const soundEnabled = preferences.soundEnabled;
+  const availableWidth = Math.min(1160, windowWidth - (windowWidth >= 920 ? 48 : 24));
+  const wide = availableWidth >= 820;
+  const panelWidth = wide ? Math.round(availableWidth * 0.44) : Math.min(520, availableWidth);
+  const pathWidth = wide ? availableWidth - panelWidth - 24 : panelWidth;
+  const wrapStats = pathWidth < 348 || fontScale >= 1.3;
+  const rowHeight = ROW_HEIGHT * Math.max(1, (fontScale + 1) / 2);
 
   useEffect(() => {
     fetchPathTree().catch(() => {});
@@ -273,48 +318,124 @@ export default function HomeScreen() {
     setRefreshing(false);
   }, [fetchPathTree, fetchUserProfile]);
 
-  const nodes = storeNodes && storeNodes.length > 0 ? storeNodes : DEFAULT_PATH_NODES;
+  const mapNodes =
+    storeNodes.length > 0
+      ? storeNodes
+      : lastFetchedAt !== null
+      ? []
+      : DEFAULT_PATH_NODES;
 
-  // Auto-Focus Active (CURRENT) Node
-  useEffect(() => {
-    if (!initialScrolled && nodes.length > 0) {
-      const currentNode = nodes.find((n) => n.state === 'CURRENT');
-      if (currentNode) {
-        const nodeCanvasY = currentNode.position.y * ROW_HEIGHT + TOP_PADDING;
-        const targetScrollY = Math.max(0, nodeCanvasY + 220 - SCREEN_HEIGHT / 2 + 60);
+  const scrollToNode = useCallback(
+    (targetNodeId?: string | null) => {
+      const pathOrigin = contentOffsets.current.layoutY + contentOffsets.current.pathY;
+      const targetY = computePathScrollTarget({
+        nodes: mapNodes,
+        canvasTopY: pathOrigin + canvasTopYRef.current,
+        mapHeadingY: pathOrigin + mapHeadingYRef.current,
+        viewportHeight: viewportHeightRef.current || windowHeight,
+        rowHeight,
+        topPadding: TOP_PADDING,
+        targetNodeId,
+      });
+      scrollViewRef.current?.scrollTo({ y: targetY, animated: !reducedMotion });
+    },
+    [mapNodes, windowHeight, rowHeight, reducedMotion]
+  );
 
-        const timer = setTimeout(() => {
-          scrollViewRef.current?.scrollTo({ y: targetScrollY, animated: true });
-          setInitialScrolled(true);
-        }, 350);
+  const handleNodePress = useCallback(
+    (
+      node: PathNode,
+      layout: { x: number; y: number; width: number; height: number; pageX: number; pageY: number }
+    ) => {
+      setSelectedNode(node);
+      setAnchorLayout(layout);
+      setTooltipVisible(true);
+    },
+    []
+  );
 
-        return () => clearTimeout(timer);
-      }
-    }
-  }, [nodes, initialScrolled]);
+  const navigateToSprint = useCallback(
+    (nodeId?: string) => {
+      setTooltipVisible(false);
+      router.push({
+        pathname: '/sprint/[type]',
+        params: nodeId ? { type: 'standard', nodeId } : { type: 'standard' },
+      } as any);
+    },
+    [router]
+  );
 
-  const handleNodePress = (
-    node: PathNode,
-    layout: { x: number; y: number; width: number; height: number; pageX: number; pageY: number }
-  ) => {
-    setSelectedNode(node);
-    setAnchorLayout(layout);
-    setTooltipVisible(true);
+  const handleStartSprintFromCard = useCallback(
+    (nodeId?: string) => {
+      feedback.haptics?.mediumTap?.();
+      feedback.audio?.sprintStart?.();
+      navigateToSprint(nodeId);
+    },
+    [feedback, navigateToSprint]
+  );
+
+  const handleTooltipStartSprint = useCallback(
+    (node: PathNode) => {
+      navigateToSprint(node.id);
+    },
+    [navigateToSprint]
+  );
+
+  const handlePressPath = useCallback(
+    (nodeId?: string) => {
+      scrollToNode(nodeId);
+    },
+    [scrollToNode]
+  );
+
+  const handlePreviewLesson = useCallback(
+    (node: PathNode) => {
+      setSearchVisible(false);
+      setSelectedNode(node);
+      setAnchorLayout(null);
+      setTooltipVisible(true);
+      scrollToNode(node.id);
+    },
+    [scrollToNode]
+  );
+
+  const handlePressStats = useCallback(() => {
+    router.push('/(tabs)/dashboard' as any);
+  }, [router]);
+
+  const handleChooseSprint = useCallback(() => {
+    router.push('/(tabs)/sprint' as any);
+  }, [router]);
+
+  const handlePressLeague = useCallback(() => {
+    router.push('/(tabs)/leaderboard');
+  }, [router]);
+
+  const handleAvatar = useCallback(() => {
+    router.push('/wardrobe' as any);
+  }, [router]);
+
+  const handleToggleSound = useCallback(() => {
+    const next = !soundEnabled;
+    setSoundEnabled(next).catch(() => {});
+    feedback.announce(next ? 'Sound effects on' : 'Sound effects off');
+  }, [soundEnabled, setSoundEnabled, feedback]);
+
+  const handleRetryPath = useCallback(() => {
+    fetchPathTree(true).catch(() => {});
+  }, [fetchPathTree]);
+
+  const handleScrollLayout = (e: LayoutChangeEvent) => {
+    viewportHeightRef.current = e.nativeEvent.layout.height;
   };
 
-  const handleStartSprint = (node: PathNode) => {
-    setTooltipVisible(false);
-    router.push({
-      pathname: '/sprint/[type]',
-      params: { type: 'standard', nodeId: node.id },
-    } as any);
+  const handleMapHeaderLayout = (e: LayoutChangeEvent) => {
+    mapHeadingYRef.current = e.nativeEvent.layout.y;
   };
 
-  const currentNode = nodes.find((n) => n.state === 'CURRENT') || nodes[0];
-  const completedCount = nodes.filter(
-    (n) => n.state === 'COMPLETED' || n.state === 'PERFECT' || n.state === 'REVIEW'
-  ).length;
-  const progressPercent = Math.round((completedCount / nodes.length) * 100);
+  const handleCanvasLayout = (e: LayoutChangeEvent) => {
+    canvasTopYRef.current = e.nativeEvent.layout.y;
+  };
 
   const avgElo = Math.round(
     ((userElo.verbal || 1000) +
@@ -324,111 +445,103 @@ export default function HomeScreen() {
       4
   );
 
-  return (
-    <SafeAreaView style={styles.container}>
-      {/* ─── Top Stat Header Bar (Duolingo Pill Bar) ─── */}
-      <View style={styles.topBar}>
-        <View style={styles.statPill}>
-          <Text style={styles.statEmoji}>🔥</Text>
-          <Text style={[styles.statNum, { color: '#FF9600' }]}>{streakCount}</Text>
-        </View>
-        <View style={styles.statPill}>
-          <Text style={styles.statEmoji}>⚡</Text>
-          <Text style={[styles.statNum, { color: '#FFC800' }]}>{totalXp.toLocaleString()}</Text>
-        </View>
-        <View style={styles.statPill}>
-          <Text style={styles.statEmoji}>🎯</Text>
-          <Text style={[styles.statNum, { color: '#1CB0F6' }]}>{avgElo}</Text>
-        </View>
-        <View style={styles.statPill}>
-          <Text style={styles.statEmoji}>🏆</Text>
-          <Text style={[styles.statNum, { color: '#CE82FF' }]}>
-            {currentLeague || 'Bronze'}
-          </Text>
-        </View>
-      </View>
+  const pathStats = [
+    { icon: '🔥', label: 'Streak', value: streakCount, fill: HOME_COLORS.coralSoft },
+    { icon: '⚡', label: 'XP', value: totalXp.toLocaleString(), fill: HOME_COLORS.amberSoft },
+    { icon: '🎯', label: 'Elo', value: avgElo, fill: HOME_COLORS.tealSoft },
+    { icon: '🏆', label: 'League', value: currentLeague || 'Bronze', fill: HOME_COLORS.creamMuted },
+  ];
 
-      {/* Offline Pending Sync Banner */}
+  return (
+    <SafeAreaView edges={['top', 'left', 'right']} style={styles.container}>
       {isPendingSync && (
         <View style={styles.syncBanner}>
-          <Text style={styles.syncBannerText}>
+          <Text style={[styles.syncBannerText, typography.label]}>
             ☁️ Pending offline sync — will update when back online
           </Text>
         </View>
       )}
 
-      {/* ─── Scroll Container with Uniform Snapping ─── */}
       <ScrollView
         ref={scrollViewRef}
+        onLayout={handleScrollLayout}
         showsVerticalScrollIndicator={false}
         contentContainerStyle={styles.scrollContent}
-        snapToInterval={ROW_HEIGHT}
-        decelerationRate="fast"
-        snapToAlignment="center"
         refreshControl={
-          <RefreshControl refreshing={refreshing} onRefresh={onRefresh} tintColor={colors.primary} />
+          <RefreshControl refreshing={refreshing} onRefresh={onRefresh} tintColor={HOME_COLORS.deepTeal} />
         }
       >
-        {/* ─── SPRINTY Companion + Dynamic Speech Bubble ─── */}
-        <SprintyMascot
-          size="md"
-          showSpeechBubble={true}
-          speechText="Next up:"
-          speechHighlight={currentNode?.topic || 'GATE Aptitude'}
-          style={styles.mascotRow}
-        />
-
-        {/* ─── Daily Sprint Card (3D Chunky) ─── */}
-        <View style={styles.sprintCard}>
-          <View style={styles.sprintRow}>
-            <View>
-              <Text style={styles.sprintTag}>GATE APTITUDE PATH</Text>
-              <Text style={styles.sprintTitle}>
-                {completedCount}/{nodes.length} Lessons Completed
-              </Text>
-            </View>
-          </View>
-
-          {/* Progress bar */}
-          <View style={styles.progressTrack}>
-            <View style={[styles.progressFill, { width: `${progressPercent}%` }]} />
-          </View>
-          <Text style={styles.progressLabel}>
-            {progressPercent}% Path Mastery · {nodes.length - completedCount} lessons remaining
-          </Text>
-
-          {/* 3D Quick Start Button */}
-          <TouchableOpacity
-            style={styles.startBtn}
-            activeOpacity={0.88}
-            onPress={() => {
-              haptics.buttonPress();
-              router.push({
-                pathname: '/sprint/[type]',
-                params: { type: 'standard', nodeId: currentNode?.id },
-              } as any);
-            }}
-          >
-            <View style={styles.startBtnInner}>
-              <Text style={styles.startBtnText}>CONTINUE SPRINT 🚀</Text>
-            </View>
-          </TouchableOpacity>
-        </View>
-
-        {/* ─── Section Header ─── */}
-        <View style={styles.pathHeaderRow}>
-          <View style={styles.headerLine} />
-          <Text style={styles.sectionHeader}>LEARNING PATH</Text>
-          <View style={styles.headerLine} />
-        </View>
-
-        {/* ─── 2D Coordinate-Based Path Canvas with SVG Bezier Connectors ─── */}
-        <View style={styles.canvasWrapper}>
-          <PathCanvas
-            nodes={nodes}
-            onNodePress={handleNodePress}
-            width={SCREEN_WIDTH - 20}
+        <View
+          testID="home-layout"
+          onLayout={({ nativeEvent }) => { contentOffsets.current.layoutY = nativeEvent.layout.y; }}
+          style={[
+            styles.pageLayout,
+            wide && styles.desktopLayout,
+            { width: wide ? availableWidth : panelWidth },
+          ]}
+        >
+          <LearningProgressCard
+            displayName={displayName}
+            width={panelWidth}
+            typography={typography}
+            reducedMotion={reducedMotion}
+            nodes={storeNodes}
+            stats={storeStats}
+            lastFetchedAt={lastFetchedAt}
+            isLoading={isPathLoading}
+            error={pathError}
+            soundEnabled={soundEnabled}
+            onStartSprint={handleStartSprintFromCard}
+            onPressPath={handlePressPath}
+            onPreviewLesson={handlePreviewLesson}
+            onPressStats={handlePressStats}
+            onRetry={handleRetryPath}
+            onPressSearch={() => setSearchVisible(true)}
+            onPressAvatar={handleAvatar}
+            onPressChooseSprint={handleChooseSprint}
+            onPressLeague={handlePressLeague}
+            onToggleSound={handleToggleSound}
           />
+
+          <View
+            testID="learning-path-panel"
+            onLayout={({ nativeEvent }) => { contentOffsets.current.pathY = nativeEvent.layout.y; }}
+            style={[styles.pathPanel, { width: pathWidth }]}
+          >
+            <View
+              testID="path-header"
+              onLayout={handleMapHeaderLayout}
+              style={styles.pathHeader}
+            >
+              <Text accessibilityRole="header" style={[styles.sectionHeading, typography.heading]}>Learning path</Text>
+            </View>
+            <View testID="stats-row" style={styles.statsRow}>
+              {pathStats.map(({ icon, label, value, fill }) => (
+                <View
+                  key={label}
+                  accessible
+                  accessibilityLabel={`${label}, ${value}`}
+                  style={[styles.stat, { backgroundColor: fill }, wrapStats && styles.statWrapped]}
+                >
+                  <Text style={styles.statEmoji} aria-hidden>{icon}</Text>
+                  <Text style={[styles.statValue, typography.heading]}>{value}</Text>
+                  <Text style={[styles.statLabel, typography.body]}>{label}</Text>
+                </View>
+              ))}
+            </View>
+            {mapNodes.length > 0 && (
+              <View testID="path-canvas-wrapper" onLayout={handleCanvasLayout}>
+                <PathCanvas
+                  nodes={mapNodes}
+                  onNodePress={handleNodePress}
+                  width={pathWidth}
+                  rowHeight={rowHeight}
+                  typography={typography}
+                  reducedMotion={reducedMotion}
+                />
+              </View>
+            )}
+          </View>
         </View>
       </ScrollView>
 
@@ -438,157 +551,65 @@ export default function HomeScreen() {
         anchorLayout={anchorLayout}
         visible={tooltipVisible}
         onDismiss={() => setTooltipVisible(false)}
-        onStartSprint={handleStartSprint}
+        onStartSprint={handleTooltipStartSprint}
+        typography={typography}
+        reducedMotion={reducedMotion}
+      />
+
+      {/* ─── Local lesson search sheet ─── */}
+      <LessonSearch
+        visible={searchVisible}
+        nodes={mapNodes}
+        onClose={() => setSearchVisible(false)}
+        onSelect={handlePreviewLesson}
+        typography={typography}
+        reducedMotion={reducedMotion}
       />
     </SafeAreaView>
   );
 }
 
 const styles = StyleSheet.create({
-  container: {
-    flex: 1,
-    backgroundColor: colors.background,
-  },
-  topBar: {
-    flexDirection: 'row',
-    justifyContent: 'space-between',
-    paddingHorizontal: 16,
-    paddingVertical: 10,
-    backgroundColor: '#FFFFFF',
-    borderBottomWidth: 2,
-    borderBottomColor: colors.cardBorder,
-    gap: 8,
-  },
-  statPill: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    paddingHorizontal: 10,
-    paddingVertical: 6,
-    borderRadius: 20,
-    backgroundColor: colors.backgroundSoft,
-    borderWidth: 2,
-    borderColor: colors.cardBorder,
-    borderBottomWidth: 3,
-    borderBottomColor: '#D5D5D5',
-    gap: 5,
-    flex: 1,
-    justifyContent: 'center',
-  },
-  statEmoji: {
-    fontSize: 16,
-  },
-  statNum: {
-    fontSize: 14,
-    fontWeight: '800',
-  },
+  container: { flex: 1, backgroundColor: HOME_COLORS.surround },
   syncBanner: {
-    backgroundColor: '#FEF3C7',
-    paddingVertical: 6,
-    paddingHorizontal: 12,
-    alignItems: 'center',
-  },
-  syncBannerText: {
-    color: '#B45309',
-    fontSize: 11,
-    fontWeight: '700',
-  },
-  scrollContent: {
-    paddingBottom: 60,
-    alignItems: 'center',
-  },
-  mascotRow: {
-    width: '100%',
+    backgroundColor: HOME_COLORS.amberSoft,
+    paddingVertical: 8,
     paddingHorizontal: 16,
-    marginTop: 12,
-    marginBottom: 8,
-  },
-  sprintCard: {
-    width: SCREEN_WIDTH - 32,
-    backgroundColor: '#FFFFFF',
-    borderRadius: duo.radiusCard,
-    borderWidth: 2,
-    borderColor: colors.cardBorder,
-    borderBottomWidth: 4,
-    borderBottomColor: '#D5D5D5',
-    padding: 16,
-    marginVertical: 10,
-  },
-  sprintRow: {
-    flexDirection: 'row',
-    justifyContent: 'space-between',
     alignItems: 'center',
-    marginBottom: 12,
   },
-  sprintTag: {
-    fontSize: 11,
-    fontWeight: '800',
-    color: colors.primary,
-    letterSpacing: 0.5,
+  syncBannerText: { color: HOME_COLORS.ink, fontSize: 13, textAlign: 'center' },
+  scrollContent: {
+    paddingTop: 12,
+    paddingBottom: 38,
+    alignItems: 'center',
+    flexGrow: 1,
   },
-  sprintTitle: {
-    fontSize: 18,
-    fontWeight: '800',
-    color: colors.text,
-    marginTop: 2,
-  },
-  progressTrack: {
-    height: 12,
-    backgroundColor: colors.cardBorder,
-    borderRadius: 6,
-    borderWidth: 1.5,
-    borderColor: colors.cardBorder,
-    overflow: 'hidden',
-    marginBottom: 6,
-  },
-  progressFill: {
-    height: '100%',
-    backgroundColor: colors.duoGold,
-    borderRadius: 6,
-  },
-  progressLabel: {
-    fontSize: 12,
-    fontWeight: '600',
-    color: colors.textMuted,
-    marginBottom: 14,
-  },
-  startBtn: {
-    borderRadius: duo.radiusButton,
-    borderBottomWidth: 4,
-    borderBottomColor: colors.duoGreenDark,
+  pageLayout: { gap: 16 },
+  desktopLayout: { flexDirection: 'row', alignItems: 'flex-start', gap: 24, marginTop: 12 },
+  pathPanel: {
+    backgroundColor: HOME_COLORS.cream,
+    borderRadius: 36,
+    paddingTop: 24,
+    paddingBottom: 14,
     overflow: 'hidden',
   },
-  startBtnInner: {
-    backgroundColor: colors.duoGreen,
-    paddingVertical: 14,
+  pathHeader: { paddingHorizontal: 22, paddingBottom: 14 },
+  sectionHeading: { color: HOME_COLORS.ink, fontSize: 32, letterSpacing: -0.6 },
+  statsRow: {
+    flexDirection: 'row', flexWrap: 'wrap', marginHorizontal: 18, gap: 7, marginBottom: 10,
+  },
+  stat: {
+    flexBasis: 0,
+    flexGrow: 1,
+    minWidth: 0,
     alignItems: 'center',
-    justifyContent: 'center',
+    paddingHorizontal: 4,
+    paddingVertical: 9,
+    borderRadius: 18,
+    gap: 1,
   },
-  startBtnText: {
-    color: '#FFFFFF',
-    fontSize: 15,
-    fontWeight: '900',
-    letterSpacing: 0.8,
-  },
-  pathHeaderRow: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    width: SCREEN_WIDTH - 32,
-    marginVertical: 18,
-    gap: 12,
-  },
-  headerLine: {
-    flex: 1,
-    height: 2,
-    backgroundColor: colors.cardBorder,
-  },
-  sectionHeader: {
-    fontSize: 12,
-    fontWeight: '900',
-    color: colors.textMuted,
-    letterSpacing: 1.5,
-  },
-  canvasWrapper: {
-    width: SCREEN_WIDTH,
-    alignItems: 'center',
-  },
+  statWrapped: { flexBasis: '46%' },
+  statEmoji: { fontSize: 17 },
+  statValue: { color: HOME_COLORS.ink, fontSize: 18, textAlign: 'center' },
+  statLabel: { color: HOME_COLORS.inkMuted, fontSize: 12, textAlign: 'center' },
 });

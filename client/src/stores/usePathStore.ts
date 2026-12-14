@@ -26,6 +26,8 @@ export interface PathState {
 }
 
 const PATH_TREE_TTL_MS = 5 * 60 * 1000; // 5 minutes
+let pathRequestSeq = 0;
+let inFlightPathPromise: Promise<void> | null = null;
 
 export const usePathStore = create<PathState>()(
   persist(
@@ -37,31 +39,45 @@ export const usePathStore = create<PathState>()(
       error: null,
 
       fetchPathTree: async (forceRefresh = false) => {
-        const { lastFetchedAt, nodes, isLoading } = get();
+        const { lastFetchedAt } = get();
         const now = Date.now();
 
-        // Use cache if fresh and nodes exist
-        if (!forceRefresh && nodes.length > 0 && lastFetchedAt && now - lastFetchedAt < PATH_TREE_TTL_MS) {
+        // Use cache if fresh (including a confirmed empty snapshot)
+        if (!forceRefresh && lastFetchedAt !== null && now - lastFetchedAt < PATH_TREE_TTL_MS) {
           return;
         }
 
-        if (isLoading) return;
-
-        try {
-          set({ isLoading: true, error: null });
-          const response = await api.getPathTree();
-          if (response && Array.isArray(response.nodes) && response.nodes.length > 0) {
-            get().setPathTreeData(response);
-          } else {
-            set({ isLoading: false });
-          }
-        } catch (err: any) {
-          console.warn('[usePathStore] fetchPathTree offline fallback:', err);
-          set({
-            isLoading: false,
-            error: err?.message || 'Failed to load path tree',
-          });
+        if (!forceRefresh && inFlightPathPromise) {
+          return inFlightPathPromise;
         }
+
+        const mySeq = ++pathRequestSeq;
+        const requestPromise = (async () => {
+          try {
+            set({ isLoading: true, error: null });
+            const response = await api.getPathTree();
+            if (mySeq !== pathRequestSeq) return;
+            if (response && Array.isArray(response.nodes)) {
+              get().setPathTreeData(response);
+            } else {
+              set({ isLoading: false });
+            }
+          } catch (err: any) {
+            if (mySeq !== pathRequestSeq) return;
+            console.warn('[usePathStore] fetchPathTree offline fallback:', err);
+            set({
+              isLoading: false,
+              error: err?.message || 'Failed to load path tree',
+            });
+          } finally {
+            if (mySeq === pathRequestSeq) {
+              inFlightPathPromise = null;
+            }
+          }
+        })();
+
+        inFlightPathPromise = requestPromise;
+        return requestPromise;
       },
 
       setPathTreeData: (data: PathTreeResponse) => {
@@ -124,6 +140,8 @@ export const usePathStore = create<PathState>()(
       },
 
       resetPath: () => {
+        pathRequestSeq += 1;
+        inFlightPathPromise = null;
         set({
           nodes: [],
           stats: null,

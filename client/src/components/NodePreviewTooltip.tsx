@@ -1,26 +1,10 @@
-import React, { useEffect } from 'react';
-import {
-  View,
-  Text,
-  StyleSheet,
-  TouchableOpacity,
-  Modal,
-  Pressable,
-  Dimensions,
-} from 'react-native';
-import Animated, {
-  useSharedValue,
-  useAnimatedStyle,
-  withSpring,
-  withTiming,
-  FadeIn,
-  FadeOut,
-} from 'react-native-reanimated';
-import { PathNode, SkillCategory } from '../api';
-import { colors, duo, SPRING } from '../theme';
+import { useEffect, useState } from 'react';
+import { Modal, Pressable, ScrollView, StyleSheet, Text, useWindowDimensions, View } from 'react-native';
+import Animated, { cancelAnimation, useAnimatedStyle, useSharedValue, withTiming } from 'react-native-reanimated';
+import type { NodeState, PathNode, SkillCategory } from '../api';
 import haptics from '../services/haptics';
-
-const { width: SCREEN_WIDTH, height: SCREEN_HEIGHT } = Dimensions.get('window');
+import { HomeButton } from './home/HomeButton';
+import { HOME_COLORS, HOME_SYSTEM_TYPE, type HomeTypography } from './home/homeTheme';
 
 interface NodePreviewTooltipProps {
   node: PathNode | null;
@@ -28,14 +12,33 @@ interface NodePreviewTooltipProps {
   visible: boolean;
   onDismiss: () => void;
   onStartSprint: (node: PathNode) => void;
+  typography?: HomeTypography;
+  reducedMotion?: boolean;
 }
 
-const SKILL_ICONS: Record<SkillCategory, { icon: string; color: string; bg: string }> = {
-  QUANTITATIVE: { icon: '⚡', color: '#FF4B4B', bg: '#FFDFE0' },
-  VERBAL: { icon: '📖', color: '#CE82FF', bg: '#F3E8FF' },
-  LOGICAL: { icon: '🧠', color: '#1CB0F6', bg: '#DDF4FF' },
-  SPATIAL: { icon: '📐', color: '#FFC800', bg: '#FFF4CC' },
+const skillIcons: Record<SkillCategory, string> = {
+  QUANTITATIVE: '⚡',
+  VERBAL: '📖',
+  LOGICAL: '🧠',
+  SPATIAL: '📐',
 };
+
+const stateLabels: Partial<Record<NodeState, { label: string; fill: string }>> = {
+  PERFECT: { label: '★ PERFECT', fill: HOME_COLORS.amberSoft },
+  REVIEW: { label: '⚠️ DECAY', fill: HOME_COLORS.coralSoft },
+  COMPLETED: { label: '✓ COMPLETED', fill: HOME_COLORS.tealSoft },
+  LOCKED: { label: '🔒 LOCKED', fill: HOME_COLORS.creamMuted },
+};
+
+const actionLabels: Record<NodeState, string> = {
+  LOCKED: 'LOCKED',
+  CURRENT: 'START SPRINT 🚀',
+  REVIEW: 'REFRESH SKILL ⚡',
+  COMPLETED: 'PRACTICE AGAIN 🔄',
+  PERFECT: 'PRACTICE AGAIN 🔄',
+};
+
+const EDGE = 16;
 
 export function NodePreviewTooltip({
   node,
@@ -43,330 +46,164 @@ export function NodePreviewTooltip({
   visible,
   onDismiss,
   onStartSprint,
+  typography = HOME_SYSTEM_TYPE,
+  reducedMotion = false,
 }: NodePreviewTooltipProps) {
-  const scale = useSharedValue(0.85);
+  const { width, height } = useWindowDimensions();
+  const [measuredHeight, setMeasuredHeight] = useState(0);
   const opacity = useSharedValue(0);
-
-  const animStyle = useAnimatedStyle(() => ({
-    transform: [{ scale: scale.value }],
-    opacity: opacity.value,
-  }));
+  const motion = useAnimatedStyle(() => ({ opacity: opacity.value }));
 
   useEffect(() => {
-    if (visible && node) {
-      scale.value = withSpring(1.0, { damping: 14, stiffness: 220 });
-      opacity.value = withTiming(1.0, { duration: 180 });
-      haptics.modalOpen();
-    } else {
-      scale.value = 0.85;
-      opacity.value = 0;
-    }
+    opacity.value = visible ? withTiming(1, { duration: reducedMotion ? 0 : 160 }) : 0;
+    return () => cancelAnimation(opacity);
+  }, [visible, reducedMotion, opacity]);
+
+  useEffect(() => {
+    if (visible && node) haptics.modalOpen();
   }, [visible, node]);
 
-  if (!visible || !node) {
-    return null;
-  }
+  if (!visible || !node) return null;
 
-  const skillInfo = SKILL_ICONS[node.skill] || SKILL_ICONS.QUANTITATIVE;
-  const isLocked = node.state === 'LOCKED';
-  const isReview = node.state === 'REVIEW';
-  const isPerfect = node.state === 'PERFECT';
-  const isCompleted = node.state === 'COMPLETED';
-  const isCurrent = node.state === 'CURRENT';
-
-  // Calculate modal card position relative to anchor
-  const cardWidth = Math.min(SCREEN_WIDTH - 40, 340);
-  let cardTop = SCREEN_HEIGHT / 2 - 130;
-
+  const locked = node.state === 'LOCKED';
+  const state = stateLabels[node.state];
+  const cardWidth = Math.min(width - EDGE * 2, 400);
+  const maxHeight = height - EDGE * 2;
+  const cardHeight = Math.min(measuredHeight || 310, maxHeight);
+  let left = (width - cardWidth) / 2;
+  let top = (height - cardHeight) / 2;
   if (anchorLayout) {
-    // If node is in upper half of screen, position below it; if lower half, position above it
-    if (anchorLayout.pageY < SCREEN_HEIGHT * 0.55) {
-      cardTop = Math.min(anchorLayout.pageY + anchorLayout.height + 15, SCREEN_HEIGHT - 280);
-    } else {
-      cardTop = Math.max(anchorLayout.pageY - 260, 80);
-    }
+    const anchorCenter = anchorLayout.pageX + anchorLayout.width / 2;
+    left = Math.max(EDGE, Math.min(width - EDGE - cardWidth, anchorCenter - cardWidth / 2));
+    const below = anchorLayout.pageY + anchorLayout.height + 10;
+    const above = anchorLayout.pageY - cardHeight - 10;
+    if (below >= EDGE && below + cardHeight <= height - EDGE) top = below;
+    else if (above >= EDGE && above + cardHeight <= height - EDGE) top = above;
   }
 
-  const handleCTA = () => {
-    if (isLocked) {
-      haptics.error();
-      return;
-    }
+  const startSprint = () => {
     haptics.buttonPress();
     onDismiss();
     onStartSprint(node);
   };
 
+  const metadata = [
+    ['📝', `${node.questionCount} questions`],
+    ['⏱️', `~${node.estimatedMinutes} min`],
+    ['⚡', `+${node.xpReward || 35} XP`],
+  ];
+
   return (
     <Modal visible={visible} transparent animationType="none" onRequestClose={onDismiss}>
-      <Pressable style={styles.backdrop} onPress={onDismiss}>
+      <View style={styles.overlay} accessibilityViewIsModal>
+        <Pressable style={StyleSheet.absoluteFill} onPress={onDismiss} accessibilityRole="button" accessibilityLabel="Close lesson preview" />
         <Animated.View
+          onLayout={({ nativeEvent }) => setMeasuredHeight(nativeEvent.layout.height)}
           style={[
             styles.card,
-            {
-              width: cardWidth,
-              top: cardTop,
-              left: (SCREEN_WIDTH - cardWidth) / 2,
-            },
-            animStyle,
+            { width: cardWidth, maxHeight, top, left },
+            motion,
           ]}
         >
-          {/* ── Header Skill Badge ── */}
-          <View style={styles.headerRow}>
-            <View style={[styles.skillBadge, { backgroundColor: skillInfo.bg }]}>
-              <Text style={styles.skillIcon}>{skillInfo.icon}</Text>
-              <Text style={[styles.skillText, { color: skillInfo.color }]}>
-                {node.skill}
+          <ScrollView contentContainerStyle={styles.cardContent} bounces={false}>
+            <View style={styles.badges}>
+              <Text style={[styles.pill, styles.skillPill, typography.label]}>
+                {skillIcons[node.skill]} {node.skill}
               </Text>
+              {state && (
+                <Text style={[styles.pill, typography.label, { backgroundColor: state.fill }]}>{state.label}</Text>
+              )}
             </View>
 
-            {/* State pill */}
-            {isPerfect && (
-              <View style={[styles.statePill, { backgroundColor: '#FFF9C4', borderColor: '#FFD700' }]}>
-                <Text style={styles.statePillText}>★ PERFECT</Text>
-              </View>
-            )}
-            {isReview && (
-              <View style={[styles.statePill, { backgroundColor: '#FFE0B2', borderColor: '#FF9800' }]}>
-                <Text style={[styles.statePillText, { color: '#E65100' }]}>⚠️ DECAY</Text>
-              </View>
-            )}
-            {isCompleted && !isPerfect && (
-              <View style={[styles.statePill, { backgroundColor: '#E8F5E9', borderColor: '#4CAF50' }]}>
-                <Text style={[styles.statePillText, { color: '#2E7D32' }]}>✓ COMPLETED</Text>
-              </View>
-            )}
-            {isLocked && (
-              <View style={[styles.statePill, { backgroundColor: '#F5F5F5', borderColor: '#BDBDBD' }]}>
-                <Text style={[styles.statePillText, { color: '#757575' }]}>🔒 LOCKED</Text>
-              </View>
-            )}
-          </View>
+            <Text accessibilityRole="header" style={[styles.title, typography.heading]}>{node.topic}</Text>
+            {node.description ? <Text style={[styles.description, typography.body]}>{node.description}</Text> : null}
 
-          {/* ── Topic Title & Description ── */}
-          <Text style={styles.topicTitle}>{node.topic}</Text>
-          {node.description ? (
-            <Text style={styles.topicDescription}>{node.description}</Text>
-          ) : null}
+            <View style={styles.metadata}>
+              {metadata.map(([icon, value]) => (
+                <View key={value} style={styles.metaItem}>
+                  <Text aria-hidden style={styles.metaIcon}>{icon}</Text>
+                  <Text style={[styles.metaText, typography.label]}>{value}</Text>
+                </View>
+              ))}
+            </View>
 
-          {/* ── Metadata Row ── */}
-          <View style={styles.metaRow}>
-            <View style={styles.metaItem}>
-              <Text style={styles.metaIcon}>📝</Text>
-              <Text style={styles.metaText}>{node.questionCount} questions</Text>
-            </View>
-            <View style={styles.metaDivider} />
-            <View style={styles.metaItem}>
-              <Text style={styles.metaIcon}>⏱️</Text>
-              <Text style={styles.metaText}>~{node.estimatedMinutes} min</Text>
-            </View>
-            <View style={styles.metaDivider} />
-            <View style={styles.metaItem}>
-              <Text style={styles.metaIcon}>⚡</Text>
-              <Text style={styles.metaText}>+{node.xpReward || 35} XP</Text>
-            </View>
-          </View>
-
-          {/* ── Accuracy & Status Note ── */}
-          {node.accuracy !== null && node.accuracy !== undefined && !isLocked && (
-            <View style={styles.accuracyBanner}>
-              <Text style={styles.accuracyText}>
-                Best Accuracy: <Text style={styles.accuracyValue}>{Math.round(node.accuracy * 100)}%</Text>
+            {node.accuracy != null && !locked && (
+              <Text style={[styles.note, styles.accuracy, typography.label]}>
+                Best Accuracy: {Math.round(node.accuracy * 100)}%
               </Text>
-            </View>
-          )}
-
-          {isLocked && (
-            <View style={styles.lockedWarning}>
-              <Text style={styles.lockedWarningText}>
+            )}
+            {locked && (
+              <Text style={[styles.note, styles.lockedNote, typography.body]}>
                 Complete previous lessons on the path to unlock this topic.
               </Text>
-            </View>
-          )}
+            )}
 
-          {/* ── 3D Chunky Action Button ── */}
-          <TouchableOpacity
-            style={[
-              styles.actionButton,
-              isLocked
-                ? styles.actionButtonLocked
-                : isReview
-                ? styles.actionButtonReview
-                : styles.actionButtonActive,
-            ]}
-            activeOpacity={isLocked ? 1 : 0.85}
-            onPress={handleCTA}
-            disabled={isLocked}
-          >
-            <Text style={[styles.actionButtonText, isLocked && styles.actionButtonTextLocked]}>
-              {isLocked
-                ? 'LOCKED'
-                : isCurrent
-                ? 'START SPRINT 🚀'
-                : isReview
-                ? 'REFRESH SKILL ⚡'
-                : 'PRACTICE AGAIN 🔄'}
-            </Text>
-          </TouchableOpacity>
+            <HomeButton
+              disabled={locked}
+              accessibilityState={{ disabled: locked }}
+              onPress={startSprint}
+              reducedMotion={reducedMotion}
+              style={[styles.action, locked && styles.lockedAction]}
+            >
+              <Text style={[styles.actionLabel, typography.label, locked && styles.lockedLabel]}>
+                {actionLabels[node.state]}
+              </Text>
+            </HomeButton>
+          </ScrollView>
         </Animated.View>
-      </Pressable>
+      </View>
     </Modal>
   );
 }
 
 const styles = StyleSheet.create({
-  backdrop: {
-    flex: 1,
-    backgroundColor: 'rgba(0, 0, 0, 0.42)',
-  },
+  overlay: { flex: 1, backgroundColor: 'rgba(28,19,8,0.38)' },
   card: {
     position: 'absolute',
-    backgroundColor: '#FFFFFF',
-    borderRadius: 20,
-    padding: 20,
-    borderWidth: 2,
-    borderColor: colors.cardBorder,
-    borderBottomWidth: 5,
-    borderBottomColor: '#D0D0D0',
-    shadowColor: '#000',
-    shadowOffset: { width: 0, height: 10 },
-    shadowOpacity: 0.25,
-    shadowRadius: 16,
-    elevation: 12,
+    borderRadius: 30,
+    backgroundColor: HOME_COLORS.cream,
+    borderWidth: 1,
+    borderColor: HOME_COLORS.border,
+    overflow: 'hidden',
   },
-  headerRow: {
-    flexDirection: 'row',
-    justifyContent: 'space-between',
-    alignItems: 'center',
-    marginBottom: 12,
-  },
-  skillBadge: {
-    flexDirection: 'row',
-    alignItems: 'center',
+  cardContent: { padding: 20, gap: 12 },
+  badges: { flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', gap: 6 },
+  pill: {
     paddingHorizontal: 10,
-    paddingVertical: 4,
-    borderRadius: 12,
-    gap: 5,
-  },
-  skillIcon: {
-    fontSize: 13,
-  },
-  skillText: {
+    paddingVertical: 5,
+    borderRadius: 999,
+    overflow: 'hidden',
     fontSize: 11,
-    fontWeight: '800',
-    letterSpacing: 0.8,
-    textTransform: 'uppercase',
+    color: HOME_COLORS.ink,
   },
-  statePill: {
-    borderWidth: 1.5,
-    paddingHorizontal: 8,
-    paddingVertical: 3,
-    borderRadius: 10,
-  },
-  statePillText: {
-    fontSize: 10,
-    fontWeight: '900',
-    color: '#F57F17',
-    letterSpacing: 0.5,
-  },
-  topicTitle: {
-    fontSize: 19,
-    fontWeight: '800',
-    color: colors.text,
-    lineHeight: 24,
-    marginBottom: 6,
-  },
-  topicDescription: {
-    fontSize: 13,
-    fontWeight: '500',
-    color: colors.textMuted,
-    lineHeight: 18,
-    marginBottom: 14,
-  },
-  metaRow: {
+  skillPill: { backgroundColor: HOME_COLORS.amberSoft },
+  title: { color: HOME_COLORS.ink, fontSize: 25 },
+  description: { color: HOME_COLORS.inkMuted, fontSize: 15 },
+  metadata: {
     flexDirection: 'row',
+    flexWrap: 'wrap',
     alignItems: 'center',
-    justifyContent: 'space-around',
-    backgroundColor: '#F8F9FA',
-    borderRadius: 12,
-    paddingVertical: 10,
-    paddingHorizontal: 8,
-    marginBottom: 14,
-  },
-  metaItem: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 4,
-  },
-  metaIcon: {
-    fontSize: 13,
-  },
-  metaText: {
-    fontSize: 12,
-    fontWeight: '700',
-    color: colors.text,
-  },
-  metaDivider: {
-    width: 1,
-    height: 16,
-    backgroundColor: '#E0E0E0',
-  },
-  accuracyBanner: {
-    backgroundColor: '#E8F5E9',
-    borderRadius: 10,
-    paddingVertical: 6,
+    gap: 12,
     paddingHorizontal: 12,
-    alignItems: 'center',
-    marginBottom: 14,
-  },
-  accuracyText: {
-    fontSize: 12,
-    fontWeight: '600',
-    color: '#2E7D32',
-  },
-  accuracyValue: {
-    fontWeight: '800',
-  },
-  lockedWarning: {
-    backgroundColor: '#F5F5F5',
-    borderRadius: 10,
-    padding: 8,
-    marginBottom: 14,
-  },
-  lockedWarningText: {
-    fontSize: 12,
-    color: '#757575',
-    fontWeight: '500',
-    textAlign: 'center',
-  },
-
-  // ── 3D Buttons ──
-  actionButton: {
-    paddingVertical: 14,
+    paddingVertical: 10,
     borderRadius: 16,
-    alignItems: 'center',
-    justifyContent: 'center',
-    borderBottomWidth: 4,
+    backgroundColor: HOME_COLORS.creamMuted,
   },
-  actionButtonActive: {
-    backgroundColor: colors.primary,
-    borderBottomColor: colors.primaryDark,
+  metaItem: { flexDirection: 'row', alignItems: 'center', gap: 4 },
+  metaIcon: { fontSize: 13 },
+  metaText: { color: HOME_COLORS.ink, fontSize: 12 },
+  note: {
+    paddingHorizontal: 12,
+    paddingVertical: 8,
+    borderRadius: 14,
+    overflow: 'hidden',
+    textAlign: 'center',
+    fontSize: 13,
   },
-  actionButtonReview: {
-    backgroundColor: '#FF9800',
-    borderBottomColor: '#E65100',
-  },
-  actionButtonLocked: {
-    backgroundColor: '#E0E0E0',
-    borderBottomColor: '#BDBDBD',
-  },
-  actionButtonText: {
-    color: '#FFFFFF',
-    fontSize: 15,
-    fontWeight: '800',
-    letterSpacing: 0.8,
-  },
-  actionButtonTextLocked: {
-    color: '#9E9E9E',
-  },
+  accuracy: { color: HOME_COLORS.deepTeal, backgroundColor: HOME_COLORS.tealSoft },
+  lockedNote: { color: HOME_COLORS.inkMuted, backgroundColor: HOME_COLORS.creamMuted },
+  action: { backgroundColor: HOME_COLORS.ink, borderRadius: 999, paddingVertical: 10, paddingHorizontal: 12 },
+  lockedAction: { backgroundColor: HOME_COLORS.creamMuted },
+  actionLabel: { color: HOME_COLORS.cream, fontSize: 14, textAlign: 'center' },
+  lockedLabel: { color: HOME_COLORS.inkMuted },
 });

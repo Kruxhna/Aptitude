@@ -15,9 +15,10 @@ import Animated, {
   withSequence,
   Easing,
 } from 'react-native-reanimated';
-import { api, Question, SprintMode, SprintSubmissionResponse } from '../../api';
-import { useQuizStore } from '../../stores/useQuizStore';
+import { api, Question, SprintMode, SprintSession, SprintSubmissionResponse } from '../../api';
+import { useQuizStore, QuizResponseRecord } from '../../stores/useQuizStore';
 import { useUserStore } from '../../stores/useUserStore';
+import { usePathStore } from '../../stores/usePathStore';
 import { enqueueOfflineSprint, isNetworkOnline } from '../../services/syncQueue';
 import { QuestionCard } from '../../components/QuestionCard';
 import { TimerBar } from '../../components/TimerBar';
@@ -37,8 +38,162 @@ const PER_QUESTION_TIMERS: Record<string, number> = {
   spatial: 35,
 };
 
+export function normalizeNodeIdParam(nodeId?: string | string[]): string | undefined {
+  const value = Array.isArray(nodeId) ? nodeId[0] : nodeId;
+  return value && value.trim().length > 0 ? value : undefined;
+}
+
+export async function fetchSprintSession(
+  type: string | undefined,
+  mode: string | undefined,
+  nodeId?: string | string[]
+) {
+  const sprintType = type || 'standard';
+  const sprintMode = (mode === 'learn' ? 'learn' : 'test') as SprintMode;
+  const activeNodeId = normalizeNodeIdParam(nodeId);
+  return activeNodeId
+    ? api.getSprint(sprintType, sprintMode, activeNodeId)
+    : api.getSprint(sprintType, sprintMode);
+}
+
+export function isLocalFallbackSession(
+  session: Pick<SprintSession, 'sprintId' | 'id' | 'isOfflineFallback'> | null | undefined
+): boolean {
+  if (!session) return false;
+  if (session.isOfflineFallback) return true;
+  const sid = session.sprintId || session.id || '';
+  return sid.startsWith('offline_sprint_');
+}
+
+function buildLocalSprintResult(
+  session: SprintSession,
+  responses: QuizResponseRecord[],
+  message: string
+): SprintSubmissionResponse {
+  const totalCorrect = responses.filter((r) => {
+    const q = session.questions.find(
+      (item) => item._id === r.questionId || item.id === r.questionId
+    );
+    return q?.correctAnswer !== undefined ? r.answer === q.correctAnswer : false;
+  }).length;
+
+  const totalQ = session.questions.length;
+  const accuracy = totalQ > 0 ? totalCorrect / totalQ : 0;
+  const xpEarned = totalCorrect * 15;
+  const userState = useUserStore.getState();
+
+  return {
+    message,
+    mode: session.mode || 'test',
+    accuracy,
+    totalCorrect,
+    totalQuestions: totalQ,
+    xpEarned,
+    xpMultiplier: 1.0,
+    xpTotal: userState.totalXp,
+    streak: {
+      current: userState.currentStreak,
+      freezesAvailable: 1,
+    },
+    eloBefore: userState.elo,
+    eloAfter: userState.elo,
+    eloDeltas: {},
+    ratingDeltas: {},
+    results: session.questions.map((q, idx) => {
+      const resp = responses[idx];
+      const correct = q.correctAnswer !== undefined ? resp?.answer === q.correctAnswer : false;
+      return {
+        questionId: q._id || q.id,
+        correct,
+        userAnswer: resp?.answer ?? 'N/A',
+        correctAnswer: q.correctAnswer ?? 'N/A',
+        explanation: q.explanation || 'Reviewed offline.',
+        timeMs: resp?.timeMs || 5000,
+        skill: q.skill,
+        strategyTip: q.strategyTip,
+      };
+    }),
+  };
+}
+
+export async function completeSprintSubmission(params: {
+  session: SprintSession;
+  responses: QuizResponseRecord[];
+  sprintType: string;
+  activeNodeId?: string;
+  online: boolean;
+}): Promise<{ result: SprintSubmissionResponse; queuedOffline: boolean }> {
+  const { session, responses, sprintType, activeNodeId, online } = params;
+  const resolvedNodeId = activeNodeId || normalizeNodeIdParam(session.nodeId ?? undefined);
+
+  // Local fallback quizzes cannot supply server-confirmed path completions or enqueue server replay
+  if (isLocalFallbackSession(session)) {
+    return {
+      result: buildLocalSprintResult(
+        session,
+        responses,
+        'Local practice completed — connect online to record path progress'
+      ),
+      queuedOffline: false,
+    };
+  }
+
+  const sprintId = session.sprintId || session.id || `sprint_${Date.now()}`;
+
+  const queueServerSessionOffline = async (message: string) => {
+    const localResult = buildLocalSprintResult(session, responses, message);
+    await enqueueOfflineSprint({
+      sprintId,
+      type: sprintType || 'standard',
+      nodeId: resolvedNodeId,
+      responses,
+      totalQuestions: localResult.totalQuestions,
+      totalCorrect: localResult.totalCorrect,
+      optimisticXp: localResult.xpEarned,
+    });
+    return { result: localResult, queuedOffline: true };
+  };
+
+  if (!online) {
+    return queueServerSessionOffline('Completed Offline — Queued for sync');
+  }
+
+  try {
+    const submissionResult = await api.submitSprint({
+      sprintId,
+      responses,
+    });
+
+    if (submissionResult.xpTotal) {
+      useUserStore.getState().setUserFromResponse({
+        xpTotal: submissionResult.xpTotal,
+        streak: submissionResult.streak,
+        elo: submissionResult.eloAfter,
+      });
+    }
+
+    if (resolvedNodeId) {
+      try {
+        await usePathStore.getState().fetchPathTree(true);
+      } catch (refreshErr: any) {
+        console.warn('[finishSprint] Path tree refresh failed independently:', refreshErr?.message || refreshErr);
+      }
+    }
+
+    return { result: submissionResult, queuedOffline: false };
+  } catch (err) {
+    console.warn('[finishSprint] API error, saving server session to offline queue:', err);
+    return queueServerSessionOffline('Saved offline — syncing when back online');
+  }
+}
+
 export default function ActiveSprintScreen() {
-  const { type, mode: paramMode } = useLocalSearchParams<{ type: string; mode?: string }>();
+  const { type, mode: paramMode, nodeId: paramNodeId } = useLocalSearchParams<{
+    type: string;
+    mode?: string;
+    nodeId?: string | string[];
+  }>();
+  const activeNodeId = normalizeNodeIdParam(paramNodeId);
   const router = useRouter();
   const { feedback } = useFeedback();
   const mascot = useMascot();
@@ -80,7 +235,7 @@ export default function ActiveSprintScreen() {
 
   useEffect(() => {
     fetchSprint();
-  }, [type, paramMode]);
+  }, [type, paramMode, activeNodeId]);
 
   const triggerQuestionEntryAnimation = () => {
     questionOpacity.value = 0;
@@ -93,7 +248,7 @@ export default function ActiveSprintScreen() {
     try {
       setLoading(true);
       const sprintMode = (paramMode === 'learn' ? 'learn' : 'test') as SprintMode;
-      const data = await api.getSprint(type || 'standard', sprintMode);
+      const data = await fetchSprintSession(type, paramMode, activeNodeId);
       initSession(data, type || 'standard', sprintMode);
       questionStartTime.current = Date.now();
       triggerQuestionEntryAnimation();
@@ -166,165 +321,35 @@ export default function ActiveSprintScreen() {
   const finishSprint = async () => {
     if (!session || isSubmitting) return;
 
-    try {
-      setSubmitting(true);
-      const online = await isNetworkOnline();
+    setSubmitting(true);
+    const online = await isNetworkOnline();
+    const { result, queuedOffline } = await completeSprintSubmission({
+      session,
+      responses,
+      sprintType: type || 'standard',
+      activeNodeId,
+      online,
+    });
 
-      if (!online) {
-        // Offline flow: Package to offline queue and compute local optimistic submission
-        const totalCorrect = responses.filter((r) => {
-          const q = session.questions.find(
-            (item) => item._id === r.questionId || item.id === r.questionId
-          );
-          return q?.correctAnswer !== undefined ? r.answer === q.correctAnswer : false;
-        }).length;
+    setSubmissionResult(result);
 
-        const totalQ = session.questions.length;
-        const accuracy = totalQ > 0 ? totalCorrect / totalQ : 0;
-        const xpEarned = totalCorrect * 15;
-
-        await enqueueOfflineSprint({
-          sprintId: session.sprintId || session.id || `sprint_${Date.now()}`,
-          type: type || 'standard',
-          responses,
-          totalQuestions: totalQ,
-          totalCorrect,
-          optimisticXp: xpEarned,
+    if (queuedOffline && !online) {
+      setOfflineToastVisible(true);
+      setTimeout(() => {
+        setSubmitting(false);
+        router.replace({
+          pathname: '/sprint/results' as any,
+          params: { data: JSON.stringify(result) },
         });
-
-        const offlineResult: SprintSubmissionResponse = {
-          message: 'Completed Offline — Queued for sync',
-          mode: 'test',
-          accuracy,
-          totalCorrect,
-          totalQuestions: totalQ,
-          xpEarned,
-          xpMultiplier: 1.0,
-          xpTotal: useUserStore.getState().totalXp,
-          streak: {
-            current: useUserStore.getState().currentStreak,
-            freezesAvailable: 1,
-          },
-          eloBefore: useUserStore.getState().elo,
-          eloAfter: useUserStore.getState().elo,
-          eloDeltas: {},
-          ratingDeltas: {},
-          results: session.questions.map((q, idx) => {
-            const resp = responses[idx];
-            const correct =
-              q.correctAnswer !== undefined ? resp?.answer === q.correctAnswer : false;
-            return {
-              questionId: q._id || q.id,
-              correct,
-              userAnswer: resp?.answer ?? 'N/A',
-              correctAnswer: q.correctAnswer ?? 'N/A',
-              explanation: q.explanation || 'Reviewed offline.',
-              timeMs: resp?.timeMs || 5000,
-              skill: q.skill,
-              strategyTip: q.strategyTip,
-            };
-          }),
-        };
-
-        setSubmissionResult(offlineResult);
-        setOfflineToastVisible(true);
-
-        setTimeout(() => {
-          setSubmitting(false);
-          router.replace({
-            pathname: '/sprint/results' as any,
-            params: { data: JSON.stringify(offlineResult) },
-          });
-        }, 800);
-        return;
-      }
-
-      // Online flow
-      const submissionResult = await api.submitSprint({
-        sprintId: session.sprintId || session.id || '',
-        responses,
-      });
-
-      // Update user store with confirmed backend stats
-      if (submissionResult.xpTotal) {
-        useUserStore.getState().setUserFromResponse({
-          xpTotal: submissionResult.xpTotal,
-          streak: submissionResult.streak,
-          elo: submissionResult.eloAfter,
-        });
-      }
-
-      setSubmissionResult(submissionResult);
-      setSubmitting(false);
-
-      router.replace({
-        pathname: '/sprint/results' as any,
-        params: { data: JSON.stringify(submissionResult) },
-      });
-    } catch (err) {
-      console.warn('[finishSprint] API error, saving to offline queue:', err);
-      const totalCorrect = responses.filter((r) => {
-        const q = session.questions.find(
-          (item) => item._id === r.questionId || item.id === r.questionId
-        );
-        return q?.correctAnswer !== undefined ? r.answer === q.correctAnswer : false;
-      }).length;
-
-      const totalQ = session.questions.length;
-      const accuracy = totalQ > 0 ? totalCorrect / totalQ : 0;
-      const xpEarned = totalCorrect * 15;
-
-      await enqueueOfflineSprint({
-        sprintId: session.sprintId || session.id || `sprint_${Date.now()}`,
-        type: type || 'standard',
-        responses,
-        totalQuestions: totalQ,
-        totalCorrect,
-        optimisticXp: xpEarned,
-      });
-
-      const fallbackResult: SprintSubmissionResponse = {
-        message: 'Saved offline — syncing when back online',
-        mode: 'test',
-        accuracy,
-        totalCorrect,
-        totalQuestions: totalQ,
-        xpEarned,
-        xpMultiplier: 1.0,
-        xpTotal: useUserStore.getState().totalXp,
-        streak: {
-          current: useUserStore.getState().currentStreak,
-          freezesAvailable: 1,
-        },
-        eloBefore: useUserStore.getState().elo,
-        eloAfter: useUserStore.getState().elo,
-        eloDeltas: {},
-        ratingDeltas: {},
-        results: session.questions.map((q, idx) => {
-          const resp = responses[idx];
-          const correct =
-            q.correctAnswer !== undefined ? resp?.answer === q.correctAnswer : false;
-          return {
-            questionId: q._id || q.id,
-            correct,
-            userAnswer: resp?.answer ?? 'N/A',
-            correctAnswer: q.correctAnswer ?? 'N/A',
-            explanation: q.explanation || 'Reviewed offline.',
-            timeMs: resp?.timeMs || 5000,
-            skill: q.skill,
-            strategyTip: q.strategyTip,
-          };
-        }),
-      };
-
-      setSubmissionResult(fallbackResult);
-      setSubmitting(false);
-
-      router.replace({
-        pathname: '/sprint/results' as any,
-        params: { data: JSON.stringify(fallbackResult) },
-      });
+      }, 800);
+      return;
     }
+
+    setSubmitting(false);
+    router.replace({
+      pathname: '/sprint/results' as any,
+      params: { data: JSON.stringify(result) },
+    });
   };
 
   const questionAnimatedStyle = useAnimatedStyle(() => ({
