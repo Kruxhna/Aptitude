@@ -1,87 +1,40 @@
-/**
- * settings.tsx
- * Comprehensive settings screen for Sound, Haptics, Mascot, Dark Mode,
- * High Contrast, Dyslexic Typography, and Color-Blind Presets.
- */
-
-import React, { useState } from 'react';
-import {
-  View,
-  Text,
-  StyleSheet,
-  Switch,
-  TouchableOpacity,
-  ScrollView,
-  Pressable,
-} from 'react-native';
+import React, { useEffect, useMemo, useState } from 'react';
+import { ScrollView, StyleSheet, Text, View } from 'react-native';
+import { SafeAreaView, useSafeAreaInsets } from 'react-native-safe-area-context';
+import Constants from 'expo-constants';
 import { useRouter } from 'expo-router';
-import Slider from '@react-native-community/slider';
+import { api } from '../../api';
+import { useAccessibility } from '../../services/AccessibilityProvider';
 import { useFeedback } from '../../services/FeedbackProvider';
 import { useMascot } from '../../mascot/MascotContext';
-import { useAccessibility } from '../../services/AccessibilityProvider';
-import { useTheme } from '../../hooks/use-theme';
-import { ThemedText } from '../../components/themed-text';
-import { ThemeMode, ColorBlindMode } from '../../constants/theme';
-import { duo } from '../../theme';
-import { api } from '../../api';
-
-// ─── Row component ───────────────────────────────────────────────────────────
-
-interface SettingsRowProps {
-  icon: string;
-  label: string;
-  sublabel?: string;
-  children: React.ReactNode;
-}
-
-function SettingsRow({ icon, label, sublabel, children }: SettingsRowProps) {
-  const theme = useTheme();
-
-  return (
-    <View style={styles.row} accessible={true}>
-      <View style={styles.rowLeft}>
-        <Text style={styles.rowIcon} accessibilityElementsHidden={true}>
-          {icon}
-        </Text>
-        <View style={{ flex: 1 }}>
-          <ThemedText style={styles.rowLabel}>{label}</ThemedText>
-          {sublabel && (
-            <ThemedText style={[styles.rowSublabel, { color: theme.textMuted }]}>
-              {sublabel}
-            </ThemedText>
-          )}
-        </View>
-      </View>
-      <View style={styles.rowRight}>{children}</View>
-    </View>
-  );
-}
-
-function SectionHeader({ title }: { title: string }) {
-  const theme = useTheme();
-  return (
-    <ThemedText
-      style={[styles.sectionHeader, { color: theme.textMuted }]}
-      accessibilityRole="header"
-    >
-      {title}
-    </ThemedText>
-  );
-}
-
-// ─── Main Screen ──────────────────────────────────────────────────────────────
+import { useUserStore } from '../../stores/useUserStore';
+import { HomeButton } from '../../components/home/HomeButton';
+import { HOME_COLORS, resolveSettingsTheme } from '../../components/home/homeTheme';
+import { useHomeTypography } from '../../components/home/useHomeTypography';
+import { SettingsIcon } from '../../components/settings/SettingsIcon';
+import { SettingsThemeSegment } from '../../components/settings/SettingsThemeSegment';
+import { SettingsToggleRow } from '../../components/settings/SettingsToggleRow';
+import { SettingsSwitch } from '../../components/settings/SettingsSwitch';
+import { ColorBlindPresetCard } from '../../components/settings/ColorBlindPresetCard';
+import { SettingsMascotCard } from '../../components/settings/SettingsMascotCard';
+import { GradientVolumeSlider } from '../../components/settings/GradientVolumeSlider';
 
 export default function SettingsScreen() {
   const router = useRouter();
+  const { bottom } = useSafeAreaInsets();
   const { preferences, updatePreferences, setSoundEnabled, feedback } = useFeedback();
   const mascot = useMascot();
-  const theme = useTheme();
+  const displayName = useUserStore((s) => s.displayName);
   const {
     themeMode,
     isHighContrast,
     isDyslexicFont,
     reducedMotion,
     colorBlindMode,
+    isDark,
+    isReducedMotionActive,
+    colors: a11yColors,
+    fontFamily,
     setThemeMode,
     setIsHighContrast,
     setIsDyslexicFont,
@@ -89,18 +42,41 @@ export default function SettingsScreen() {
     setColorBlindMode,
   } = useAccessibility();
 
-  // Local slider state for smooth dragging (syncs on release)
+  const typography = useHomeTypography(fontFamily);
+  const settingsTheme = useMemo(
+    () => resolveSettingsTheme({ isDark, isHighContrast, colors: a11yColors }),
+    [isDark, isHighContrast, a11yColors]
+  );
+
   const [sliderValue, setSliderValue] = useState(preferences.soundVolume);
+
+  useEffect(() => {
+    setSliderValue(preferences.soundVolume);
+  }, [preferences.soundVolume]);
+
+  const trimmedName = typeof displayName === 'string' ? displayName.trim() : '';
+  const avatarInitial = trimmedName ? trimmedName[0].toUpperCase() : 'G';
+  const appVersion = Constants.expoConfig?.version ?? '1.0.0';
+
+  const handleBack = () => {
+    feedback.haptics?.lightTap?.();
+    if (router.canGoBack?.()) {
+      router.back();
+    } else {
+      router.navigate('/(tabs)' as any);
+    }
+  };
 
   const handleHapticsToggle = async (value: boolean) => {
     await updatePreferences({ hapticsEnabled: value });
     if (value) {
-      setTimeout(() => feedback.haptics.mediumTap(), 100);
+      setTimeout(() => feedback.haptics?.mediumTap?.(), 100);
     }
     syncPreferencesToAPI({ hapticsEnabled: value });
   };
 
   const handleSoundToggle = (value: boolean) => {
+    feedback.haptics?.mediumTap?.();
     setSoundEnabled(value).catch(() => {});
   };
 
@@ -112,392 +88,315 @@ export default function SettingsScreen() {
     const rounded = Math.round(value);
     setSliderValue(rounded);
     await updatePreferences({ soundVolume: rounded });
-    feedback.audio.buttonTap();
+    feedback.audio?.buttonTap?.();
     syncPreferencesToAPI({ soundVolume: rounded });
   };
 
+  const groupedCardStyle = [
+    styles.groupedCard,
+    {
+      backgroundColor: settingsTheme.card,
+      borderColor: settingsTheme.cardBorder,
+      borderWidth: settingsTheme.cardBorderWidth,
+    },
+  ];
+  const dividerStyle = [styles.divider, { backgroundColor: settingsTheme.cardBorder }];
+
   return (
-    <ScrollView
-      style={[styles.container, { backgroundColor: theme.backgroundSoft }]}
-      contentContainerStyle={styles.content}
-      showsVerticalScrollIndicator={false}
+    <SafeAreaView
+      edges={['top', 'left', 'right']}
+      style={[styles.screen, { backgroundColor: settingsTheme.canvas }]}
     >
-      {/* ── 1. Accessibility & Display ─────────────────────────── */}
-      <SectionHeader title="ACCESSIBILITY & DISPLAY" />
-
+      {/* Top Bar */}
       <View
         style={[
-          styles.card,
+          styles.headerBar,
           {
-            backgroundColor: theme.card,
-            borderColor: theme.cardBorder,
-            borderBottomColor: isHighContrast ? theme.contrastBorder : '#D5D5D5',
-            borderWidth: isHighContrast ? 3 : 2,
+            backgroundColor: settingsTheme.headerBg,
+            borderBottomColor: settingsTheme.cardBorder,
           },
         ]}
       >
-        {/* Theme Mode Segmented Selector */}
-        <View style={styles.segmentContainer}>
-          <ThemedText style={styles.segmentTitle}>Theme Mode</ThemedText>
-          <View
-            style={[
-              styles.segmentRow,
-              { backgroundColor: theme.backgroundElement, borderColor: theme.cardBorder },
-            ]}
-          >
-            {(
-              [
-                { mode: 'system', label: '📱 System' },
-                { mode: 'light', label: '☀️ Light' },
-                { mode: 'dark', label: '🌙 Dark' },
-              ] as { mode: ThemeMode; label: string }[]
-            ).map((item) => {
-              const isSelected = themeMode === item.mode;
-              return (
-                <Pressable
-                  key={item.mode}
-                  onPress={() => {
-                    feedback.haptics.selectionChange();
-                    setThemeMode(item.mode);
-                  }}
-                  style={[
-                    styles.segmentButton,
-                    isSelected && [
-                      styles.segmentButtonActive,
-                      {
-                        backgroundColor: theme.primary,
-                        borderColor: theme.primaryDark,
-                      },
-                    ],
-                  ]}
-                  accessible={true}
-                  accessibilityRole="button"
-                  accessibilityState={{ selected: isSelected }}
-                  accessibilityLabel={`${item.label} theme`}
-                >
-                  <Text
-                    style={[
-                      styles.segmentButtonText,
-                      { color: isSelected ? '#FFFFFF' : theme.textSecondary },
-                    ]}
-                  >
-                    {item.label}
-                  </Text>
-                </Pressable>
-              );
-            })}
-          </View>
-        </View>
-
-        <View style={[styles.divider, { backgroundColor: theme.cardBorder }]} />
-
-        {/* High Contrast Mode Toggle */}
-        <SettingsRow
-          icon="👁️"
-          label="High Contrast Mode"
-          sublabel="WCAG AAA pure black/white & high-visibility borders"
-        >
-          <Switch
-            value={isHighContrast}
-            onValueChange={(val) => {
-              feedback.haptics.mediumTap();
-              setIsHighContrast(val);
-            }}
-            trackColor={{ false: theme.cardBorder, true: `${theme.primary}80` }}
-            thumbColor={isHighContrast ? theme.primary : '#f4f3f4'}
-            accessible={true}
-            accessibilityLabel="High Contrast Mode toggle"
-            accessibilityRole="switch"
-            accessibilityState={{ checked: isHighContrast }}
-          />
-        </SettingsRow>
-
-        <View style={[styles.divider, { backgroundColor: theme.cardBorder }]} />
-
-        {/* Dyslexic-Friendly Font */}
-        <SettingsRow
-          icon="📖"
-          label="Dyslexia-Friendly Font"
-          sublabel="OpenDyslexic typography with weighted bottoms & wider spacing"
-        >
-          <Switch
-            value={isDyslexicFont}
-            onValueChange={(val) => {
-              feedback.haptics.mediumTap();
-              setIsDyslexicFont(val);
-            }}
-            trackColor={{ false: theme.cardBorder, true: `${theme.primary}80` }}
-            thumbColor={isDyslexicFont ? theme.primary : '#f4f3f4'}
-            accessible={true}
-            accessibilityLabel="Dyslexia-friendly font toggle"
-            accessibilityRole="switch"
-            accessibilityState={{ checked: isDyslexicFont }}
-          />
-        </SettingsRow>
-
-        <View style={[styles.divider, { backgroundColor: theme.cardBorder }]} />
-
-        {/* Reduced Motion Toggle */}
-        <SettingsRow
-          icon="🧘"
-          label="Reduced Motion"
-          sublabel="Disables bouncing springs, mascot wobbles & confetti bursts"
-        >
-          <Switch
-            value={reducedMotion === true}
-            onValueChange={(val) => {
-              feedback.haptics.mediumTap();
-              setReducedMotion(val);
-            }}
-            trackColor={{ false: theme.cardBorder, true: `${theme.primary}80` }}
-            thumbColor={reducedMotion === true ? theme.primary : '#f4f3f4'}
-            accessible={true}
-            accessibilityLabel="Reduced motion toggle"
-            accessibilityRole="switch"
-            accessibilityState={{ checked: reducedMotion === true }}
-          />
-        </SettingsRow>
-
-        <View style={[styles.divider, { backgroundColor: theme.cardBorder }]} />
-
-        {/* Color-Blind Safe Presets */}
-        <View style={styles.colorBlindSection}>
-          <ThemedText style={styles.segmentTitle}>Color-Blind Palette Presets</ThemedText>
-          <ThemedText style={[styles.colorBlindSubtitle, { color: theme.textMuted }]}>
-            Adjusts quiz validation colors (green/red) to distinguishable dual-tones:
-          </ThemedText>
-
-          <View style={styles.colorBlindPillRow}>
-            {(
-              [
-                { key: 'none', label: 'Standard' },
-                { key: 'protanopia', label: 'Protanopia' },
-                { key: 'deuteranopia', label: 'Deuteranopia' },
-                { key: 'tritanopia', label: 'Tritanopia' },
-              ] as { key: ColorBlindMode; label: string }[]
-            ).map((item) => {
-              const isSelected = colorBlindMode === item.key;
-              return (
-                <TouchableOpacity
-                  key={item.key}
-                  onPress={() => {
-                    feedback.haptics.selectionChange();
-                    setColorBlindMode(item.key);
-                  }}
-                  style={[
-                    styles.colorBlindPill,
-                    {
-                      backgroundColor: isSelected
-                        ? theme.duoGreen
-                        : theme.backgroundElement,
-                      borderColor: isSelected
-                        ? theme.duoGreenDark
-                        : theme.cardBorder,
-                    },
-                  ]}
-                  activeOpacity={0.8}
-                  accessible={true}
-                  accessibilityRole="button"
-                  accessibilityState={{ selected: isSelected }}
-                >
-                  <Text
-                    style={[
-                      styles.colorBlindPillText,
-                      { color: isSelected ? '#FFFFFF' : theme.text },
-                    ]}
-                  >
-                    {item.label}
-                  </Text>
-                </TouchableOpacity>
-              );
-            })}
+        <View style={styles.headerInner}>
+          <View style={styles.headerLeft}>
+            <HomeButton
+              reducedMotion={isReducedMotionActive}
+              onPress={handleBack}
+              accessibilityLabel="Go back"
+              testID="settings-back-btn"
+              style={styles.backHit}
+            >
+              <View style={[styles.backBox, { backgroundColor: settingsTheme.backBtn }]}>
+                <SettingsIcon name="chevron-left" size={20} color={settingsTheme.ink} />
+              </View>
+            </HomeButton>
+            <Text
+              accessibilityRole="header"
+              style={[styles.headerTitle, typography.heading, { color: settingsTheme.ink }]}
+            >
+              Settings
+            </Text>
           </View>
 
-          {/* Live Color Swatch Preview */}
-          <View
-            style={[
-              styles.swatchCard,
-              { backgroundColor: theme.backgroundElement, borderColor: theme.cardBorder },
-            ]}
+          <HomeButton
+            reducedMotion={isReducedMotionActive}
+            onPress={() => {
+              feedback.haptics?.lightTap?.();
+              router.push('/(tabs)/dashboard' as any);
+            }}
+            accessibilityLabel="Open profile dashboard"
+            testID="settings-avatar-btn"
+            style={styles.avatarHit}
           >
-            <ThemedText style={styles.swatchTitle}>Active Validation Palette:</ThemedText>
-            <View style={styles.swatchRow}>
-              <View style={[styles.swatchItem, { backgroundColor: theme.duoGreen }]}>
-                <Text style={styles.swatchItemText}>✓ Correct</Text>
-              </View>
-              <View style={[styles.swatchItem, { backgroundColor: theme.duoRed }]}>
-                <Text style={styles.swatchItemText}>✕ Wrong</Text>
-              </View>
-              <View style={[styles.swatchItem, { backgroundColor: theme.duoGold }]}>
-                <Text style={styles.swatchItemText}>⚡ Streak</Text>
-              </View>
+            <View style={[styles.avatarCircle, { backgroundColor: settingsTheme.avatarBg }]}>
+              <Text style={[styles.avatarInitial, typography.heading]}>{avatarInitial}</Text>
+              <View style={[styles.avatarDot, { borderColor: settingsTheme.headerBg }]} />
             </View>
-          </View>
+          </HomeButton>
         </View>
       </View>
 
-      {/* ── 2. Mascot & Wardrobe ─────────────────────────────────── */}
-      <SectionHeader title="SPRINTY COMPANION" />
-
-      <View
-        style={[
-          styles.card,
-          {
-            backgroundColor: theme.card,
-            borderColor: theme.cardBorder,
-            borderBottomColor: isHighContrast ? theme.contrastBorder : '#D5D5D5',
-            borderWidth: isHighContrast ? 3 : 2,
-          },
+      <ScrollView
+        style={styles.scroll}
+        contentContainerStyle={[
+          styles.scrollContent,
+          { paddingBottom: Math.max(116, bottom + 96) },
         ]}
+        showsVerticalScrollIndicator={false}
       >
-        <TouchableOpacity
-          onPress={() => {
-            feedback.haptics.mediumTap();
-            router.push('/wardrobe' as any);
-          }}
-          activeOpacity={0.7}
-        >
-          <SettingsRow
-            icon="🤖"
-            label="SPRINTY Wardrobe & Cosmetics"
-            sublabel={`Active Skin: ${mascot.activeCostume.replace('_', ' ')}`}
+        <View style={styles.column}>
+          {/* 1. Accessibility & Display */}
+          <Text
+            accessibilityRole="header"
+            style={[
+              styles.sectionEyebrow,
+              styles.firstEyebrow,
+              typography.label,
+              { color: settingsTheme.muted },
+            ]}
           >
-            <Text style={[styles.chevron, { color: theme.primary }]}>Customize ›</Text>
-          </SettingsRow>
-        </TouchableOpacity>
-      </View>
+            ACCESSIBILITY &amp; DISPLAY
+          </Text>
 
-      {/* ── 3. Haptics & Audio ───────────────────────────────────── */}
-      <SectionHeader title="FEEDBACK & AUDIO" />
+          <View style={styles.sectionStack}>
+            <SettingsThemeSegment
+              value={themeMode}
+              onSelect={(mode) => {
+                feedback.haptics?.selectionChange?.();
+                setThemeMode(mode);
+              }}
+              themeColors={settingsTheme}
+              typography={typography}
+            />
 
-      <View
-        style={[
-          styles.card,
-          {
-            backgroundColor: theme.card,
-            borderColor: theme.cardBorder,
-            borderBottomColor: isHighContrast ? theme.contrastBorder : '#D5D5D5',
-            borderWidth: isHighContrast ? 3 : 2,
-          },
-        ]}
-      >
-        <SettingsRow
-          icon="📳"
-          label="Haptic Feedback"
-          sublabel="Vibration on correct/wrong answers, buttons & milestones"
-        >
-          <Switch
-            value={preferences.hapticsEnabled}
-            onValueChange={handleHapticsToggle}
-            trackColor={{ false: theme.cardBorder, true: `${theme.primary}80` }}
-            thumbColor={preferences.hapticsEnabled ? theme.primary : '#f4f3f4'}
-            accessible={true}
-            accessibilityLabel="Haptic feedback toggle"
-            accessibilityRole="switch"
-            accessibilityState={{ checked: preferences.hapticsEnabled }}
-          />
-        </SettingsRow>
+            <View style={groupedCardStyle}>
+              <SettingsToggleRow
+                icon="contrast"
+                label="High Contrast Mode"
+                sublabel="WCAG AAA pure black/white & high-visibility borders"
+                themeColors={settingsTheme}
+                typography={typography}
+              >
+                <SettingsSwitch
+                  value={isHighContrast}
+                  onValueChange={(val) => {
+                    feedback.haptics?.mediumTap?.();
+                    setIsHighContrast(val);
+                  }}
+                  activeColor={settingsTheme.coral}
+                  inactiveColor={settingsTheme.toggleOff}
+                  accessibilityLabel="High Contrast Mode toggle"
+                  testID="switch-high-contrast"
+                />
+              </SettingsToggleRow>
 
-        <View style={[styles.divider, { backgroundColor: theme.cardBorder }]} />
+              <View style={dividerStyle} />
 
-        <SettingsRow
-          icon="🔊"
-          label="Sound Effects"
-          sublabel="Audio chimes for correct answers, levels & timer warnings"
-        >
-          <Switch
-            value={preferences.soundEnabled}
-            onValueChange={handleSoundToggle}
-            trackColor={{ false: theme.cardBorder, true: `${theme.primary}80` }}
-            thumbColor={preferences.soundEnabled ? theme.primary : '#f4f3f4'}
-            accessible={true}
-            accessibilityLabel="Sound effects toggle"
-            accessibilityRole="switch"
-            accessibilityState={{ checked: preferences.soundEnabled }}
-          />
-        </SettingsRow>
-      </View>
+              <SettingsToggleRow
+                icon="dyslexia"
+                label="Dyslexia-Friendly Font"
+                sublabel="OpenDyslexic typography with weighted bottoms & wider spacing"
+                themeColors={settingsTheme}
+                typography={typography}
+              >
+                <SettingsSwitch
+                  value={isDyslexicFont}
+                  onValueChange={(val) => {
+                    feedback.haptics?.mediumTap?.();
+                    setIsDyslexicFont(val);
+                  }}
+                  activeColor={settingsTheme.coral}
+                  inactiveColor={settingsTheme.toggleOff}
+                  accessibilityLabel="Dyslexia-friendly font toggle"
+                  testID="switch-dyslexia"
+                />
+              </SettingsToggleRow>
 
-      {/* ── 4. Volume Slider ─────────────────────────────────────── */}
-      <SectionHeader title="VOLUME" />
+              <View style={dividerStyle} />
 
-      <View
-        style={[
-          styles.card,
-          {
-            backgroundColor: theme.card,
-            borderColor: theme.cardBorder,
-            borderBottomColor: isHighContrast ? theme.contrastBorder : '#D5D5D5',
-            borderWidth: isHighContrast ? 3 : 2,
-          },
-        ]}
-      >
-        <View style={styles.volumeSection}>
-          <View style={styles.volumeHeader}>
-            <Text style={styles.volumeIcon}>🎚️</Text>
-            <ThemedText style={styles.rowLabel}>Sound Volume</ThemedText>
-            <ThemedText style={[styles.volumeValue, { color: theme.primary }]}>
-              {sliderValue}%
-            </ThemedText>
+              <SettingsToggleRow
+                icon="motion"
+                label="Reduced Motion"
+                sublabel="Disables bouncing springs, mascot wobbles & confetti bursts"
+                themeColors={settingsTheme}
+                typography={typography}
+              >
+                <SettingsSwitch
+                  value={reducedMotion === true}
+                  onValueChange={(val) => {
+                    feedback.haptics?.mediumTap?.();
+                    setReducedMotion(val);
+                  }}
+                  activeColor={settingsTheme.coral}
+                  inactiveColor={settingsTheme.toggleOff}
+                  accessibilityLabel="Reduced motion toggle"
+                  testID="switch-reduced-motion"
+                />
+              </SettingsToggleRow>
+            </View>
+
+            <ColorBlindPresetCard
+              value={colorBlindMode}
+              onSelect={(mode) => {
+                feedback.haptics?.selectionChange?.();
+                setColorBlindMode(mode);
+              }}
+              a11yColors={a11yColors}
+              themeColors={settingsTheme}
+              typography={typography}
+            />
           </View>
-          <Slider
-            style={styles.slider}
-            minimumValue={0}
-            maximumValue={100}
-            step={1}
+
+          {/* 2. SPRINTY Companion */}
+          <Text
+            accessibilityRole="header"
+            style={[styles.sectionEyebrow, typography.label, { color: settingsTheme.muted }]}
+          >
+            SPRINTY COMPANION
+          </Text>
+
+          <SettingsMascotCard
+            activeCostume={mascot.activeCostume}
+            onCustomize={() => {
+              feedback.haptics?.mediumTap?.();
+              router.push('/wardrobe' as any);
+            }}
+            themeColors={settingsTheme}
+            typography={typography}
+            reducedMotion={isReducedMotionActive}
+          />
+
+          {/* 3. Feedback & Audio */}
+          <Text
+            accessibilityRole="header"
+            style={[styles.sectionEyebrow, typography.label, { color: settingsTheme.muted }]}
+          >
+            FEEDBACK &amp; AUDIO
+          </Text>
+
+          <View style={groupedCardStyle}>
+            <SettingsToggleRow
+              icon="haptics"
+              label="Haptic Feedback"
+              themeColors={settingsTheme}
+              typography={typography}
+            >
+              <SettingsSwitch
+                value={preferences.hapticsEnabled}
+                onValueChange={handleHapticsToggle}
+                activeColor={settingsTheme.coral}
+                inactiveColor={settingsTheme.toggleOff}
+                accessibilityLabel="Haptic feedback toggle"
+                testID="switch-haptics"
+              />
+            </SettingsToggleRow>
+
+            <View style={dividerStyle} />
+
+            <SettingsToggleRow
+              icon="sound"
+              label="Sound Effects"
+              themeColors={settingsTheme}
+              typography={typography}
+            >
+              <SettingsSwitch
+                value={preferences.soundEnabled}
+                onValueChange={handleSoundToggle}
+                activeColor={settingsTheme.coral}
+                inactiveColor={settingsTheme.toggleOff}
+                accessibilityLabel="Sound effects toggle"
+                testID="switch-sound"
+              />
+            </SettingsToggleRow>
+          </View>
+
+          {/* 4. Volume */}
+          <Text
+            accessibilityRole="header"
+            style={[styles.sectionEyebrow, typography.label, { color: settingsTheme.muted }]}
+          >
+            VOLUME
+          </Text>
+
+          <GradientVolumeSlider
             value={sliderValue}
+            disabled={!preferences.soundEnabled}
             onValueChange={handleVolumeChange}
             onSlidingComplete={handleVolumeComplete}
-            minimumTrackTintColor={theme.primary}
-            maximumTrackTintColor={theme.cardBorder}
-            thumbTintColor={theme.primary}
-            disabled={!preferences.soundEnabled}
-            accessible={true}
-            accessibilityLabel="Sound volume slider"
-            accessibilityHint="Slide left to decrease, right to increase volume"
+            themeColors={settingsTheme}
+            typography={typography}
           />
-          <View style={styles.volumeLabels}>
-            <ThemedText style={styles.volumeCaption}>Mute</ThemedText>
-            <ThemedText style={styles.volumeCaption}>Max</ThemedText>
+
+          {/* 5. About & Compliance */}
+          <Text
+            accessibilityRole="header"
+            style={[styles.sectionEyebrow, typography.label, { color: settingsTheme.muted }]}
+          >
+            ABOUT &amp; COMPLIANCE
+          </Text>
+
+          <View style={groupedCardStyle}>
+            <SettingsToggleRow
+              icon="info"
+              label="Version"
+              themeColors={settingsTheme}
+              typography={typography}
+            >
+              <Text style={[styles.versionText, typography.label, { color: settingsTheme.ink }]}>
+                {appVersion}
+              </Text>
+            </SettingsToggleRow>
+
+            <View style={dividerStyle} />
+
+            <SettingsToggleRow
+              icon="a11y"
+              label="WCAG 2.2 AAA Compliance"
+              themeColors={settingsTheme}
+              typography={typography}
+            >
+              <View
+                style={[styles.verifiedPill, { backgroundColor: settingsTheme.mintBadgeBg }]}
+                testID="wcag-verified-pill"
+              >
+                <Text
+                  style={[styles.verifiedText, typography.label, { color: settingsTheme.mintText }]}
+                >
+                  Verified ✓
+                </Text>
+              </View>
+            </SettingsToggleRow>
           </View>
+
+          <Text style={[styles.footNote, typography.body, { color: settingsTheme.muted }]}>
+            Screen reader support (VoiceOver / TalkBack) is active. Dual-encoding (shape + color +
+            text) ensures 100% accessible learning.
+          </Text>
         </View>
-      </View>
-
-      {/* ── 5. About ─────────────────────────────────────────────── */}
-      <SectionHeader title="ABOUT & COMPLIANCE" />
-
-      <View
-        style={[
-          styles.card,
-          {
-            backgroundColor: theme.card,
-            borderColor: theme.cardBorder,
-            borderBottomColor: isHighContrast ? theme.contrastBorder : '#D5D5D5',
-            borderWidth: isHighContrast ? 3 : 2,
-          },
-        ]}
-      >
-        <SettingsRow icon="ℹ️" label="Version">
-          <ThemedText style={styles.versionText}>1.0.0</ThemedText>
-        </SettingsRow>
-        <View style={[styles.divider, { backgroundColor: theme.cardBorder }]} />
-        <SettingsRow icon="♿" label="WCAG 2.2 AAA Compliance">
-          <ThemedText style={[styles.versionText, { color: theme.duoGreen }]}>
-            Verified ✓
-          </ThemedText>
-        </SettingsRow>
-      </View>
-
-      {/* Footnote on screen readers */}
-      <ThemedText style={[styles.footNote, { color: theme.textMuted }]}>
-        Screen reader support (VoiceOver / TalkBack) is active. Dual-encoding (shape +
-        color + text) ensures 100% accessible navigation.
-      </ThemedText>
-    </ScrollView>
+      </ScrollView>
+    </SafeAreaView>
   );
 }
-
-// ─── API sync (fire-and-forget) ───────────────────────────────────────────────
 
 async function syncPreferencesToAPI(patch: Record<string, unknown>): Promise<void> {
   try {
@@ -507,201 +406,121 @@ async function syncPreferencesToAPI(patch: Record<string, unknown>): Promise<voi
   }
 }
 
-// ─── Styles ───────────────────────────────────────────────────────────────────
-
 const styles = StyleSheet.create({
-  container: {
+  screen: {
     flex: 1,
   },
-  content: {
+  headerBar: {
+    borderBottomWidth: 1,
     paddingHorizontal: 16,
-    paddingTop: 8,
-    paddingBottom: 116,
+    paddingVertical: 10,
   },
-  sectionHeader: {
-    fontSize: 11,
-    fontWeight: '800',
-    letterSpacing: 1.2,
-    marginTop: 24,
-    marginBottom: 8,
-    marginLeft: 4,
-  },
-  card: {
-    borderRadius: duo.radiusCard,
-    borderBottomWidth: 4,
-    overflow: 'hidden',
-  },
-  row: {
+  headerInner: {
+    width: '100%',
+    maxWidth: 520,
+    alignSelf: 'center',
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'space-between',
-    paddingHorizontal: 16,
-    paddingVertical: 14,
-    minHeight: 60,
   },
-  rowLeft: {
+  headerLeft: {
     flexDirection: 'row',
     alignItems: 'center',
+    gap: 10,
+  },
+  backHit: {
+    minWidth: 44,
+    minHeight: 44,
+    justifyContent: 'center',
+    alignItems: 'flex-start',
+  },
+  backBox: {
+    width: 36,
+    height: 36,
+    borderRadius: 12,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  headerTitle: {
+    fontSize: 24,
+    letterSpacing: -0.4,
+  },
+  avatarHit: {
+    minWidth: 44,
+    minHeight: 44,
+    justifyContent: 'center',
+    alignItems: 'flex-end',
+  },
+  avatarCircle: {
+    width: 40,
+    height: 40,
+    borderRadius: 20,
+    alignItems: 'center',
+    justifyContent: 'center',
+    position: 'relative',
+  },
+  avatarInitial: {
+    fontSize: 16,
+    color: HOME_COLORS.settingsInk,
+  },
+  avatarDot: {
+    position: 'absolute',
+    top: -1,
+    right: -1,
+    width: 11,
+    height: 11,
+    borderRadius: 5.5,
+    backgroundColor: HOME_COLORS.profileNotifDot,
+    borderWidth: 1.5,
+  },
+  scroll: {
     flex: 1,
+  },
+  scrollContent: {
+    paddingHorizontal: 16,
+    paddingTop: 18,
+  },
+  column: {
+    width: '100%',
+    maxWidth: 520,
+    alignSelf: 'center',
+  },
+  sectionEyebrow: {
+    fontSize: 11,
+    letterSpacing: 1.1,
+    marginTop: 20,
+    marginBottom: 10,
+    marginLeft: 4,
+  },
+  firstEyebrow: {
+    marginTop: 0,
+  },
+  sectionStack: {
     gap: 12,
   },
-  rowRight: {
-    marginLeft: 16,
-  },
-  rowIcon: {
-    fontSize: 22,
-    width: 32,
-    textAlign: 'center',
-  },
-  rowLabel: {
-    fontSize: 15,
-    fontWeight: '700',
-  },
-  rowSublabel: {
-    fontSize: 12,
-    marginTop: 2,
-    lineHeight: 16,
+  groupedCard: {
+    borderRadius: 22,
+    overflow: 'hidden',
   },
   divider: {
     height: 1,
     marginHorizontal: 16,
   },
-
-  // ── Segmented Control ──
-  segmentContainer: {
-    paddingHorizontal: 16,
-    paddingVertical: 14,
-  },
-  segmentTitle: {
-    fontSize: 14,
-    fontWeight: '800',
-    marginBottom: 8,
-  },
-  segmentRow: {
-    flexDirection: 'row',
-    borderRadius: 14,
-    borderWidth: 1.5,
-    padding: 3,
-    gap: 4,
-  },
-  segmentButton: {
-    flex: 1,
-    paddingVertical: 8,
-    alignItems: 'center',
-    justifyContent: 'center',
-    borderRadius: 10,
-  },
-  segmentButtonActive: {
-    borderBottomWidth: 3,
-  },
-  segmentButtonText: {
-    fontSize: 13,
-    fontWeight: '800',
-  },
-
-  // ── Color-Blind Section ──
-  colorBlindSection: {
-    paddingHorizontal: 16,
-    paddingVertical: 14,
-  },
-  colorBlindSubtitle: {
-    fontSize: 12,
-    marginBottom: 10,
-    lineHeight: 16,
-  },
-  colorBlindPillRow: {
-    flexDirection: 'row',
-    flexWrap: 'wrap',
-    gap: 8,
-    marginBottom: 12,
-  },
-  colorBlindPill: {
-    paddingHorizontal: 12,
-    paddingVertical: 6,
-    borderRadius: 12,
-    borderWidth: 1.5,
-  },
-  colorBlindPillText: {
-    fontSize: 12,
-    fontWeight: '800',
-  },
-  swatchCard: {
-    borderRadius: 12,
-    borderWidth: 1.5,
-    padding: 10,
-  },
-  swatchTitle: {
-    fontSize: 11,
-    fontWeight: '800',
-    marginBottom: 6,
-  },
-  swatchRow: {
-    flexDirection: 'row',
-    gap: 8,
-  },
-  swatchItem: {
-    flex: 1,
-    paddingVertical: 6,
-    borderRadius: 8,
-    alignItems: 'center',
-  },
-  swatchItemText: {
-    color: '#FFFFFF',
-    fontSize: 11,
-    fontWeight: '900',
-  },
-
-  // ── Volume ──
-  volumeSection: {
-    paddingHorizontal: 16,
-    paddingVertical: 14,
-  },
-  volumeHeader: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 12,
-    marginBottom: 8,
-  },
-  volumeIcon: {
-    fontSize: 22,
-    width: 32,
-    textAlign: 'center',
-  },
-  volumeValue: {
-    marginLeft: 'auto',
-    fontSize: 15,
-    fontWeight: '800',
-    minWidth: 40,
-    textAlign: 'right',
-  },
-  slider: {
-    width: '100%',
-    height: 40,
-  },
-  volumeLabels: {
-    flexDirection: 'row',
-    justifyContent: 'space-between',
-    marginTop: -4,
-  },
-  volumeCaption: {
-    fontSize: 11,
-    fontWeight: '600',
-  },
-
-  // ── Misc ──
   versionText: {
     fontSize: 14,
-    fontWeight: '700',
   },
-  chevron: {
-    fontSize: 15,
-    fontWeight: '800',
+  verifiedPill: {
+    borderRadius: 10,
+    paddingHorizontal: 10,
+    paddingVertical: 5,
+  },
+  verifiedText: {
+    fontSize: 12,
   },
   footNote: {
     fontSize: 12,
-    marginTop: 24,
-    marginHorizontal: 4,
     lineHeight: 18,
-    textAlign: 'center',
+    marginTop: 14,
+    marginHorizontal: 4,
   },
 });
