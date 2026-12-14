@@ -17,6 +17,7 @@ import { PathStats } from '../stores/usePathStore';
 import haptics from '../services/haptics';
 import { HomeButton } from './home/HomeButton';
 import { HomeProgressArtwork } from './home/HomeProgressArtwork';
+import { ScallopedDivider } from './home/ScallopedDivider';
 import { HOME_COLORS, HOME_SYSTEM_TYPE, type CardStatus, type CardActionMode, type HomeTypography } from './home/homeTheme';
 
 // Backwards-compatible token export used by existing callers/tests.
@@ -369,12 +370,7 @@ export function LearningProgressCard({
         </View>
       </View>
 
-      <View style={styles.summaryEdge} pointerEvents="none" accessibilityElementsHidden importantForAccessibility="no-hide-descendants">
-        <Svg width="100%" height="100%" viewBox="0 0 360 44" preserveAspectRatio="none">
-          <Path d="M0 44C0 20 20 0 48 0H144C160 0 163 15 180 15C197 15 200 0 216 0H312C340 0 360 20 360 44Z" fill={HOME_COLORS.cream} />
-        </Svg>
-        <View style={styles.notchDash} />
-      </View>
+      <ScallopedDivider topColor={HOME_COLORS.coral} bottomColor={HOME_COLORS.cream} notchColor={HOME_COLORS.white} />
 
       <View style={[styles.summary, compact && styles.compactInsets]}>
         <Text style={[styles.skillLabel, typography.label]}>{summary.skillLabel}</Text>
@@ -502,19 +498,6 @@ const styles = StyleSheet.create({
   primaryLabel: { color: HOME_COLORS.cream, fontSize: 16, flexShrink: 1 },
   link: { flexDirection: 'row', borderRadius: 18, gap: 5, flexShrink: 1 },
   linkLabel: { color: HOME_COLORS.ink, fontSize: 14, flexShrink: 1 },
-  summaryEdge: {
-    height: 38,
-    backgroundColor: HOME_COLORS.coral,
-    alignItems: 'center',
-  },
-  notchDash: {
-    position: 'absolute',
-    top: 2,
-    width: 26,
-    height: 5,
-    borderRadius: 999,
-    backgroundColor: HOME_COLORS.white,
-  },
   summary: { paddingHorizontal: 26, paddingBottom: 15 },
   skillLabel: { color: HOME_COLORS.inkMuted, fontSize: 15, marginBottom: 2 },
   heading: { color: HOME_COLORS.ink, fontSize: 32, letterSpacing: -0.8, marginBottom: 16 },

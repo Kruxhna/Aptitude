@@ -90,6 +90,54 @@ export interface HistoryResponse {
   [key: string]: any;
 }
 
+export type LeagueTier = 'Bronze' | 'Silver' | 'Gold' | 'Platinum' | 'Diamond' | 'Titan';
+
+export interface LeagueThreshold {
+  min: number;
+  max: number | null;
+}
+
+export interface LeagueHistoryItem {
+  league: LeagueTier | string;
+  weekStart: string;
+  weekEnd: string;
+  change: 'promoted' | 'demoted' | 'same';
+}
+
+export interface CurrentLeagueResponse {
+  currentLeague: LeagueTier;
+  weeklyXP: number;
+  nextTier: LeagueTier | null;
+  progressPercent: number;
+  threshold: LeagueThreshold;
+  rank: number | null;
+  recentHistory: LeagueHistoryItem[];
+  isOfflineFallback?: boolean;
+}
+
+export interface LeagueLeaderboardEntry {
+  rank: number;
+  userId: string;
+  displayName: string;
+  weeklyXP: number;
+  currentLeague: LeagueTier | string;
+  isYou?: boolean;
+  activeCostume?: string;
+}
+
+export interface LeagueLeaderboardResponse {
+  league: LeagueTier | string;
+  leaderboard: LeagueLeaderboardEntry[];
+  isOfflineFallback?: boolean;
+}
+
+export interface FriendLeaderboardResponse {
+  leaderboard: LeagueLeaderboardEntry[];
+  optedOut?: boolean;
+  message?: string;
+  isOfflineFallback?: boolean;
+}
+
 export interface LeaderboardResponse {
   leaderboard?: any[];
   userRank?: number | null;
@@ -392,6 +440,61 @@ export const api = {
   getLeaderboard: async (): Promise<LeaderboardResponse> => {
     const response = await apiClient.get('/leaderboard');
     return response.data;
+  },
+
+  getCurrentLeague: async (): Promise<CurrentLeagueResponse> => {
+    try {
+      const response = await apiClient.get('/leagues/current');
+      return response.data;
+    } catch {
+      return {
+        currentLeague: 'Bronze',
+        weeklyXP: 18,
+        nextTier: 'Silver',
+        progressPercent: 12,
+        threshold: { min: 0, max: 50 },
+        rank: 3,
+        recentHistory: [],
+        isOfflineFallback: true,
+      };
+    }
+  },
+
+  getLeagueLeaderboard: async (
+    league: LeagueTier = 'Bronze'
+  ): Promise<LeagueLeaderboardResponse> => {
+    try {
+      const response = await apiClient.get('/leagues/leaderboard', { params: { league } });
+      return response.data;
+    } catch {
+      return {
+        league,
+        isOfflineFallback: true,
+        leaderboard: [
+          { rank: 1, userId: 'offline_lb_1', displayName: 'Vineet', weeklyXP: 48, currentLeague: league },
+          { rank: 2, userId: 'offline_lb_2', displayName: 'Priya', weeklyXP: 39, currentLeague: league },
+          { rank: 3, userId: 'offline_lb_3', displayName: 'You', weeklyXP: 28, currentLeague: league, isYou: true },
+          { rank: 4, userId: 'offline_lb_4', displayName: 'Alex', weeklyXP: 21, currentLeague: league },
+          { rank: 5, userId: 'offline_lb_5', displayName: 'Riya', weeklyXP: 14, currentLeague: league },
+        ],
+      };
+    }
+  },
+
+  getFriendLeaderboard: async (): Promise<FriendLeaderboardResponse> => {
+    try {
+      const response = await apiClient.get('/friends/leaderboard');
+      return response.data;
+    } catch {
+      return {
+        isOfflineFallback: true,
+        leaderboard: [
+          { rank: 1, userId: 'offline_fr_1', displayName: 'Priya', weeklyXP: 44, currentLeague: 'Silver' },
+          { rank: 2, userId: 'offline_fr_2', displayName: 'You', weeklyXP: 28, currentLeague: 'Bronze', isYou: true },
+          { rank: 3, userId: 'offline_fr_3', displayName: 'Karan', weeklyXP: 19, currentLeague: 'Bronze' },
+        ],
+      };
+    }
   },
 
   // ─── User Preferences ──────────────────────────────────────

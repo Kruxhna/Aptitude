@@ -21,6 +21,24 @@ export const HOME_COLORS = {
   dialTrack: '#A6D5CC',
   tabBarSurface: '#FBF6E8',
 
+  // Leaderboard surfaces & rank palette
+  lbCanvasTeal: '#317D6F',
+  lbBlobTeal: '#3C8B7C',
+  lbGlassTeal: '#479486',
+  lbStripeBase: '#368274',
+  lbStripeLine: '#2E7265',
+  rank1Pink: '#F06482',
+  rank1Tile: '#F6849C',
+  rank2Cream: '#FCF7EB',
+  rank2Tile: '#EFE8D1',
+  rank3Amber: '#F5A92D',
+  rank3Tile: '#F9BE56',
+  rankOtherBg: '#E3F0EC',
+  sheetCream: '#FCF7EB',
+  promoPink: '#F26684',
+  promoTagLight: '#F792A7',
+  promoTagDark: '#B24F6A',
+
   // Shared semantic aliases used across home & path components
   coral: '#F06482',
   coralSoft: '#F7A2B4',
