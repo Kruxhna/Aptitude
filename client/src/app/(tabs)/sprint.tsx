@@ -240,7 +240,7 @@ export default function SprintLauncherScreen() {
         showsVerticalScrollIndicator={false}
         contentContainerStyle={[
           styles.scrollContent,
-          { paddingBottom: Math.max(32, bottom + 24) },
+          { paddingBottom: Math.max(116, bottom + 96) },
         ]}
         refreshControl={
           <RefreshControl

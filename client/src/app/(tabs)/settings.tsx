@@ -516,7 +516,7 @@ const styles = StyleSheet.create({
   content: {
     paddingHorizontal: 16,
     paddingTop: 8,
-    paddingBottom: 48,
+    paddingBottom: 116,
   },
   sectionHeader: {
     fontSize: 11,

@@ -580,7 +580,7 @@ const styles = StyleSheet.create({
   syncBannerText: { color: HOME_COLORS.ink, fontSize: 13, textAlign: 'center' },
   scrollContent: {
     paddingTop: 12,
-    paddingBottom: 38,
+    paddingBottom: 116,
     alignItems: 'center',
     flexGrow: 1,
   },

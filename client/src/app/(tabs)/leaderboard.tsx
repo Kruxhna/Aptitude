@@ -241,7 +241,7 @@ export default function LeaderboardScreen() {
             bottomColor={HOME_COLORS.sheetCream}
             notchColor={HOME_COLORS.white}
           />
-          <View style={[styles.creamSheet, { paddingBottom: Math.max(24, bottom + 20) }]}>
+          <View style={[styles.creamSheet, { paddingBottom: Math.max(116, bottom + 96) }]}>
             <View style={{ width: contentWidth, alignSelf: 'center' }}>
               <LeaguePromoCard
                 leagueInfo={currentLeagueInfo}
