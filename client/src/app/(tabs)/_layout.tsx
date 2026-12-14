@@ -100,7 +100,7 @@ export default function TabLayout() {
         name="leaderboard"
         options={{
           title: 'League',
-          headerTitle: 'Weekly Standings',
+          headerShown: false,
           tabBarIcon: ({ focused }) => <TabIcon name="league" focused={focused} />,
           tabBarAccessibilityLabel: 'League tab',
         }}
