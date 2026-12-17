@@ -271,9 +271,29 @@ router.post(
       user.xpTotal = (user.xpTotal || 0) + xpEarned;
       user.weeklyXP = (user.weeklyXP || 0) + xpEarned;
 
-      // Leaderboard Updates
-      const leagueId = await gamification.getOrAssignLeague(req.userId);
-      await gamification.updateRedisLeaderboard(req.userId, leagueId, xpEarned);
+      // Leaderboard Updates (Unified source of truth via leagueService)
+      const tier = user.currentLeague || 'Bronze';
+      const leagueId = tier;
+      await leagueService.updateLeagueZSET(req.userId, tier, xpEarned);
+
+      const friendships = await Friend.find({
+        status: 'accepted',
+        $or: [{ userId: req.userId }, { friendId: req.userId }],
+      }).lean();
+
+      const friendIds = [
+        ...new Set(
+          friendships
+            .map((f) =>
+              String(f.userId) === String(req.userId)
+                ? String(f.friendId)
+                : String(f.userId)
+            )
+            .filter((id) => id !== String(req.userId))
+        ),
+      ];
+
+      await leagueService.updateFriendLeaderboards(req.userId, friendIds, xpEarned);
 
       // 6. Summary metrics
       const totalQuestions = results.length;

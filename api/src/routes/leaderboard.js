@@ -1,49 +1,70 @@
 const express = require('express');
 const router = express.Router();
 const User = require('../models/User');
-const gamification = require('../services/gamification');
+const leagueService = require('../services/leagueService');
 
 /**
  * GET /api/leaderboard
- * Fetch the current weekly leaderboard for the user's league.
- * leagueId is no longer stored on the User — it's managed via Redis only.
+ * Backward-compatible endpoint delegating directly to leagueService (`league:{tier}`).
  */
 router.get('/api/leaderboard', async (req, res, next) => {
   try {
-    // League assignment is Redis-only — derive from userId
-    const leagueId = await gamification.getOrAssignLeague(req.userId);
+    const requestedTier = req.query.tier || req.query.league;
+    let tier = 'Bronze';
 
-    // Fetch top entries from Redis
-    const redisEntries = await gamification.getLeaderboard(leagueId);
+    if (requestedTier) {
+      if (!leagueService.TIER_ORDER.includes(requestedTier)) {
+        return res.status(400).json({ error: `Invalid league tier: ${requestedTier}` });
+      }
+      tier = requestedTier;
+    } else {
+      const currentUser = await User.findById(req.userId, 'currentLeague').lean();
+      tier = currentUser?.currentLeague || 'Bronze';
+    }
 
-    // Calculate reset date (Next Monday 00:00:00 UTC)
+    const entries = await leagueService.getLeagueTierLeaderboard(tier);
+
+    // Next Sunday 00:00:00 UTC (matches weeklyLeagueReset schedule)
     const now = new Date();
-    const nextMonday = new Date(now);
-    nextMonday.setUTCDate(now.getUTCDate() + ((1 + 7 - now.getUTCDay()) % 7 || 7));
-    nextMonday.setUTCHours(0, 0, 0, 0);
+    const daysUntilSunday = (7 - now.getUTCDay()) % 7 || 7;
+    const nextReset = new Date(now);
+    nextReset.setUTCDate(now.getUTCDate() + daysUntilSunday);
+    nextReset.setUTCHours(0, 0, 0, 0);
 
-    // Populate display names
-    const userIds = redisEntries.map(e => e.userId);
-    const users = await User.find({ _id: { $in: userIds } }, 'displayName xpTotal').lean();
+    const userIds = entries.map((e) => e.userId);
+    const users = await User.find(
+      { _id: { $in: userIds } },
+      'displayName currentLeague'
+    ).lean();
     const userMap = {};
-    users.forEach(u => {
+    users.forEach((u) => {
       userMap[u._id.toString()] = u;
     });
 
-    const entries = redisEntries.map((e, index) => {
+    const formatted = entries.map((e, index) => {
       const u = userMap[e.userId] || {};
+      const displayName = u.displayName || 'Anonymous';
       return {
         rank: index + 1,
         userId: e.userId,
-        name: u.displayName || 'Anonymous',
-        xp: e.totalXp,
+        name: displayName,
+        displayName,
+        xp: e.weeklyXP,
+        weeklyXP: e.weeklyXP,
+        currentLeague: u.currentLeague || tier,
+        isYou: e.userId === req.userId.toString(),
       };
     });
 
+    const userRank = formatted.find((e) => e.isYou)?.rank ?? null;
+
     res.json({
-      leagueId,
-      resetDate: nextMonday.toISOString(),
-      leaderboard: entries,
+      leagueId: tier,
+      league: tier,
+      currentLeague: tier,
+      userRank,
+      resetDate: nextReset.toISOString(),
+      leaderboard: formatted,
     });
   } catch (error) {
     next(error);

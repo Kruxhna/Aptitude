@@ -63,24 +63,29 @@ async function updateLeagueZSET(userId, currentLeague, xpEarned) {
  */
 async function updateFriendLeaderboards(userId, friendIds, xpEarned) {
   try {
-    if (!redisClient.zincrby || !friendIds?.length) return;
+    if (!redisClient.zincrby) return;
+
+    const selfId = userId.toString();
+    const targetIds = [
+      ...new Set(
+        (friendIds || [])
+          .map((id) => id.toString())
+          .filter((id) => id !== selfId)
+      ),
+      selfId,
+    ];
 
     const pipeline = redisClient.pipeline ? redisClient.pipeline() : null;
-    for (const friendId of friendIds) {
-      const key = `friend_leaderboard:${friendId.toString()}`;
+    for (const targetId of targetIds) {
+      const key = `friend_leaderboard:${targetId}`;
       if (pipeline) {
-        pipeline.zincrby(key, xpEarned, userId.toString());
+        pipeline.zincrby(key, xpEarned, selfId);
       } else {
-        await redisClient.zincrby(key, xpEarned, userId.toString());
+        await redisClient.zincrby(key, xpEarned, selfId);
       }
     }
-    // Also update user's own friend leaderboard (so they see themselves)
-    const ownKey = `friend_leaderboard:${userId.toString()}`;
     if (pipeline) {
-      pipeline.zincrby(ownKey, xpEarned, userId.toString());
       await pipeline.exec();
-    } else {
-      await redisClient.zincrby(ownKey, xpEarned, userId.toString());
     }
   } catch (err) {
     console.warn('[LeagueService] updateFriendLeaderboards failed:', err.message);
