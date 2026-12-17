@@ -46,6 +46,34 @@ function computeContentHash(q) {
   return crypto.createHash('md5').update(hashInput).digest('hex');
 }
 
+/**
+ * Preserve and normalize Learn Mode scaffolding fields + core question payload for upserts.
+ */
+function normalizeQuestionForSeed(q, hash) {
+  const doc = { ...q, contentHash: hash };
+  if (q.conceptId !== undefined) doc.conceptId = q.conceptId;
+  if (q.strategyTip !== undefined) {
+    doc.strategyTip = typeof q.strategyTip === 'string' ? q.strategyTip.trim() : q.strategyTip;
+  }
+  if (q.hintLevels && typeof q.hintLevels === 'object') {
+    doc.hintLevels = {
+      level1: q.hintLevels.level1,
+      level2: q.hintLevels.level2,
+      level3: q.hintLevels.level3,
+    };
+  }
+  if (q.wrongAnswerExplanations && typeof q.wrongAnswerExplanations === 'object') {
+    doc.wrongAnswerExplanations =
+      q.wrongAnswerExplanations instanceof Map
+        ? Object.fromEntries(q.wrongAnswerExplanations)
+        : { ...q.wrongAnswerExplanations };
+  }
+  if (q.parTimeSeconds !== undefined) {
+    doc.parTimeSeconds = q.parTimeSeconds;
+  }
+  return doc;
+}
+
 async function seed(cliArgs) {
   const args =
     cliArgs ||
@@ -59,16 +87,17 @@ async function seed(cliArgs) {
 
   const inputDir = resolveInputPath(args.input);
   const uri = process.env.LOCAL_MONGO_URI || process.env.MONGO_URI || 'mongodb://localhost:27017/aptitude';
+  const shouldManageConnection = !args['dry-run'] && mongoose.connection.readyState === 0;
 
   try {
     if (!fs.existsSync(inputDir)) {
       throw new Error(`Input directory does not exist: ${inputDir}`);
     }
 
-    if (!args['dry-run']) {
+    if (shouldManageConnection) {
       await mongoose.connect(uri);
       console.log(`Connected to MongoDB at ${uri}`);
-    } else {
+    } else if (args['dry-run']) {
       console.log('DRY RUN: Database will not be modified.');
     }
 
@@ -77,9 +106,18 @@ async function seed(cliArgs) {
       console.log('Cleared existing questions from DB.');
     }
 
-    const files = fs
-      .readdirSync(inputDir)
-      .filter((f) => (f.startsWith('validated_') || f.startsWith('spatial_')) && f.endsWith('.json'));
+    const allJsonFiles = fs.readdirSync(inputDir).filter((f) => f.endsWith('.json'));
+    // Prefer verified_* outputs over their source validated_* files, and validated_* over raw spatial_* files.
+    const isSuperseded = (prefix, fileName) => {
+      const base = path.basename(fileName, '.json');
+      return allJsonFiles.some((other) => other.startsWith(`${prefix}${base}_`) && other.endsWith('.json'));
+    };
+    const files = allJsonFiles.filter((f) => {
+      if (f.startsWith('verified_')) return true;
+      if (f.startsWith('validated_')) return !isSuperseded('verified_', f);
+      if (f.startsWith('spatial_')) return !isSuperseded('validated_', f);
+      return false;
+    });
 
     let totalRead = 0;
     let totalInserted = 0;
@@ -93,45 +131,47 @@ async function seed(cliArgs) {
       const questions = JSON.parse(content);
 
       totalRead += questions.length;
-      const toInsert = [];
+      const toUpsert = [];
 
       for (const q of questions) {
         const hash = computeContentHash(q);
-        q.contentHash = hash;
-
         if (seenInBatch.has(hash)) {
           totalSkipped++;
           continue;
         }
         seenInBatch.add(hash);
 
+        const doc = normalizeQuestionForSeed(q, hash);
         if (!args['dry-run']) {
-          const exists = await Question.findOne({ contentHash: hash });
+          const exists = await Question.exists({ contentHash: hash });
           if (exists) {
             totalSkipped++;
+            // Update scaffolding metadata non-destructively in case batch was enriched
+            toUpsert.push({ doc, isExisting: true });
             continue;
           }
         }
-        toInsert.push(q);
+        toUpsert.push({ doc, isExisting: false });
       }
 
-      if (!args['dry-run'] && toInsert.length > 0) {
-        try {
-          const result = await Question.insertMany(toInsert, { ordered: false });
-          totalInserted += result.length;
-        } catch (bulkErr) {
-          if (bulkErr.insertedDocs) {
-            totalInserted += bulkErr.insertedDocs.length;
-            totalSkipped += toInsert.length - bulkErr.insertedDocs.length;
-          }
-        }
+      if (!args['dry-run'] && toUpsert.length > 0) {
+        const bulkOps = toUpsert.map(({ doc }) => ({
+          updateOne: {
+            filter: { contentHash: doc.contentHash },
+            update: { $set: doc },
+            upsert: true,
+          },
+        }));
+        const result = await Question.bulkWrite(bulkOps, { ordered: false });
+        const insertedCount = result.upsertedCount ?? toUpsert.filter((item) => !item.isExisting).length;
+        totalInserted += insertedCount;
       } else if (args['dry-run']) {
-        totalInserted += toInsert.length;
+        totalInserted += toUpsert.length;
       }
 
-      toInsert.forEach((q) => {
-        if (stats[q.skill] !== undefined) {
-          stats[q.skill]++;
+      toUpsert.forEach(({ doc, isExisting }) => {
+        if (!isExisting && stats[doc.skill] !== undefined) {
+          stats[doc.skill]++;
         }
       });
     }
@@ -146,13 +186,23 @@ async function seed(cliArgs) {
     console.log(`  Logical:      ${stats.logical}`);
     console.log(`  Spatial:      ${stats.spatial}`);
 
-    if (!args['dry-run']) {
+    if (shouldManageConnection) {
       await mongoose.disconnect();
+    }
+    if (!args['dry-run'] && require.main === module) {
       process.exit(0);
     }
+
+    return { totalRead, totalInserted, totalSkipped, stats };
   } catch (error) {
     console.error('Error in batch seeding:', error);
-    process.exit(1);
+    if (shouldManageConnection && mongoose.connection.readyState !== 0) {
+      await mongoose.disconnect().catch(() => {});
+    }
+    if (require.main === module) {
+      process.exit(1);
+    }
+    throw error;
   }
 }
 
@@ -164,4 +214,5 @@ module.exports = {
   seed,
   computeContentHash,
   resolveInputPath,
+  normalizeQuestionForSeed,
 };

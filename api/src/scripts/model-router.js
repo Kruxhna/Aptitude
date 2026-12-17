@@ -38,8 +38,13 @@ function getModel(skill, useFallback = false) {
   return useFallback ? entry.fallback : entry.primary;
 }
 
+function getVerifierModel(skill = 'quantitative') {
+  const entry = MODELS[skill] || MODELS.quantitative;
+  return entry.fallback || entry.primary;
+}
+
 function getLabel(skill) {
   return (MODELS[skill] || MODELS.verbal).label;
 }
 
-module.exports = { MODELS, getModel, getLabel };
+module.exports = { MODELS, getModel, getVerifierModel, getLabel };

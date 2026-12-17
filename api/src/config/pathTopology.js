@@ -4,6 +4,7 @@ const PATH_TOPOLOGY = [
   {
     id: 'node-1',
     skill: 'QUANTITATIVE',
+    conceptId: 'algebra-ratios',
     topic: 'Algebra & Ratios',
     description: 'Master linear equations, proportions, and algebraic expressions.',
     questionCount: 5,
@@ -16,6 +17,7 @@ const PATH_TOPOLOGY = [
   {
     id: 'node-2',
     skill: 'VERBAL',
+    conceptId: 'vocabulary-synonyms',
     topic: 'Vocabulary & Synonyms',
     description: 'Build core word power, contextual antonyms, and verbal clarity.',
     questionCount: 5,
@@ -28,6 +30,7 @@ const PATH_TOPOLOGY = [
   {
     id: 'node-2-branch-spatial',
     skill: 'SPATIAL',
+    conceptId: '2d-rotations-mirrors',
     topic: '2D Rotations & Mirrors',
     description: 'Visualize planar rotations, reflections, and mirror symmetry.',
     questionCount: 5,
@@ -42,6 +45,7 @@ const PATH_TOPOLOGY = [
   {
     id: 'node-3',
     skill: 'LOGICAL',
+    conceptId: 'deductive-syllogisms',
     topic: 'Deductive Syllogisms',
     description: 'Analyze premises, Venn deductions, and valid conclusions.',
     questionCount: 5,
@@ -54,6 +58,7 @@ const PATH_TOPOLOGY = [
   {
     id: 'node-4',
     skill: 'QUANTITATIVE',
+    conceptId: 'percentages-profit',
     topic: 'Percentages & Profit',
     description: 'Solve discounts, markup ratios, and compounded changes.',
     questionCount: 5,
@@ -66,6 +71,7 @@ const PATH_TOPOLOGY = [
   {
     id: 'node-4-branch-verbal',
     skill: 'VERBAL',
+    conceptId: 'grammar-error-spotting',
     topic: 'Grammar & Error Spotting',
     description: 'Sentence correction, subject-verb agreement, and prepositions.',
     questionCount: 5,
@@ -80,6 +86,7 @@ const PATH_TOPOLOGY = [
   {
     id: 'node-5',
     skill: 'SPATIAL',
+    conceptId: 'paper-folding-cuts',
     topic: 'Paper Folding & Cuts',
     description: 'Trace punch patterns, symmetrical unfolds, and crease layouts.',
     questionCount: 5,
@@ -92,6 +99,7 @@ const PATH_TOPOLOGY = [
   {
     id: 'node-6',
     skill: 'LOGICAL',
+    conceptId: 'blood-relations-order',
     topic: 'Blood Relations & Order',
     description: 'Map family trees, hierarchy ranks, and linear sequencing.',
     questionCount: 5,
@@ -104,6 +112,7 @@ const PATH_TOPOLOGY = [
   {
     id: 'node-6-branch-quant',
     skill: 'QUANTITATIVE',
+    conceptId: 'speed-time-distance',
     topic: 'Speed, Time & Distance',
     description: 'Relative speed, trains, circular tracks, and boat streams.',
     questionCount: 5,
@@ -118,6 +127,7 @@ const PATH_TOPOLOGY = [
   {
     id: 'node-7',
     skill: 'VERBAL',
+    conceptId: 'reading-comprehension',
     topic: 'Reading Comprehension',
     description: 'Passage inference, central themes, and tone evaluation.',
     questionCount: 5,
@@ -130,6 +140,7 @@ const PATH_TOPOLOGY = [
   {
     id: 'node-8',
     skill: 'QUANTITATIVE',
+    conceptId: 'data-interpretation',
     topic: 'Data Interpretation',
     description: 'Bar graphs, pie charts, tabular analysis, and trend forecasting.',
     questionCount: 5,
@@ -142,6 +153,7 @@ const PATH_TOPOLOGY = [
   {
     id: 'node-9',
     skill: 'LOGICAL',
+    conceptId: 'seating-arrangements',
     topic: 'Seating Arrangements',
     description: 'Circular tables, multi-variable constraints, and matrix grids.',
     questionCount: 5,
@@ -154,6 +166,7 @@ const PATH_TOPOLOGY = [
   {
     id: 'node-10',
     skill: 'SPATIAL',
+    conceptId: '3d-cube-block-projections',
     topic: '3D Cube & Block Projections',
     description: 'Orthographic projections, painted cubes, and isometric views.',
     questionCount: 5,
@@ -166,6 +179,7 @@ const PATH_TOPOLOGY = [
   {
     id: 'node-11',
     skill: 'QUANTITATIVE',
+    conceptId: 'probability-combinatorics',
     topic: 'Probability & Combinatorics',
     description: 'Permutations, combinations, conditional probability, and Bayes.',
     questionCount: 5,
@@ -178,6 +192,7 @@ const PATH_TOPOLOGY = [
   {
     id: 'node-12',
     skill: 'QUANTITATIVE',
+    conceptId: 'gate-mastery-sprint',
     topic: 'GATE Mastery Sprint',
     description: 'Grand comprehensive challenge across all 4 aptitude sections.',
     questionCount: 10,
@@ -206,6 +221,17 @@ function normalizeQuestionSkill(rawSkill) {
   return SKILL_MAP[key] || key;
 }
 
+const CONCEPT_IDS_BY_SKILL = PATH_TOPOLOGY.reduce((acc, node) => {
+  const skill = normalizeQuestionSkill(node.skill);
+  if (!acc[skill]) acc[skill] = [];
+  if (node.conceptId && !acc[skill].includes(node.conceptId)) {
+    acc[skill].push(node.conceptId);
+  }
+  return acc;
+}, {});
+
+const ALL_CONCEPT_IDS = [...new Set(Object.values(CONCEPT_IDS_BY_SKILL).flat())];
+
 function getPathNodeById(nodeId) {
   if (!nodeId) return null;
   return PATH_TOPOLOGY.find((n) => n.id === nodeId || n.nodeId === nodeId) || null;
@@ -224,6 +250,8 @@ function getNodeQuestionFilter(nodeId) {
 
 module.exports = {
   PATH_TOPOLOGY,
+  CONCEPT_IDS_BY_SKILL,
+  ALL_CONCEPT_IDS,
   normalizeQuestionSkill,
   getPathNodeById,
   getNodeQuestionFilter,

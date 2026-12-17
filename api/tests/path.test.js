@@ -233,7 +233,7 @@ describe('Path Topology, Topic-Matched Sprints & Idempotent Seeding', () => {
         5,
         {
           skillFilter: 'verbal',
-          conceptId: 'Vocabulary & Synonyms',
+          conceptId: 'vocabulary-synonyms',
           topic: 'Vocabulary & Synonyms',
         }
       );

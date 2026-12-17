@@ -25,6 +25,11 @@ function normalizeRatings(raw = {}) {
   return out;
 }
 
+function toPlainExplanations(raw) {
+  if (!raw) return null;
+  return raw instanceof Map ? Object.fromEntries(raw) : raw;
+}
+
 function orderByIds(docs, orderedIds) {
   const indexMap = new Map(orderedIds.map((id, idx) => [String(id), idx]));
   return [...docs].sort(
@@ -172,9 +177,7 @@ router.get('/api/sprint', async (req, res, next) => {
         base.tipDuration = q.tipDuration || 3;
         base.tipAnimation = q.tipAnimation || 'springIn';
         base.hintLevels = q.hintLevels || null;
-        base.wrongAnswerExplanations = q.wrongAnswerExplanations
-          ? Object.fromEntries(q.wrongAnswerExplanations)
-          : null;
+        base.wrongAnswerExplanations = toPlainExplanations(q.wrongAnswerExplanations);
         base.conceptId = q.conceptId || null;
       }
 
@@ -288,7 +291,7 @@ router.post(
           strategyTip: modeConfig.includeScaffolding ? q.strategyTip || null : undefined,
           wrongAnswerExplanations:
             modeConfig.includeScaffolding && !correct && q.wrongAnswerExplanations
-              ? Object.fromEntries(q.wrongAnswerExplanations)
+              ? toPlainExplanations(q.wrongAnswerExplanations)
               : undefined,
         });
 
