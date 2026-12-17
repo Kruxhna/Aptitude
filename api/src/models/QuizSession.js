@@ -5,7 +5,9 @@ const quizSessionSchema = new Schema(
   {
     userId: { type: Schema.Types.ObjectId, ref: 'User', required: true },
     sprintType: { type: String, enum: ['quick', 'standard', 'deep'], required: true },
-    
+    mode: { type: String, enum: ['learn', 'test', 'battle'], default: 'test' },
+    nodeId: { type: String, default: null },
+
     responses: [
       {
         questionId: { type: Schema.Types.ObjectId, ref: 'Question', required: true },

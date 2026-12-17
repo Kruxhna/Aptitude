@@ -13,6 +13,16 @@ const { requireIdempotency } = require('../middleware/idempotency');
 
 const VALID_SPRINT_TYPES = new Set(['quick', 'standard', 'deep']);
 const VALID_MODES = new Set(['learn', 'test', 'battle']);
+const SKILL_KEYS = ['verbal', 'quantitative', 'logical', 'spatial'];
+
+function normalizeRatings(raw = {}) {
+  const out = {};
+  for (const skill of SKILL_KEYS) {
+    const val = Number(raw?.[skill]);
+    out[skill] = Number.isFinite(val) ? val : 1000;
+  }
+  return out;
+}
 
 /**
  * GET /api/sprint
@@ -137,7 +147,11 @@ router.post(
         return res.status(403).json({ error: 'Unauthorized sprint session' });
       }
 
-      const mode = sessionData.mode || 'test';
+      const rawMode = sessionData.mode || req.body.mode;
+      const mode = VALID_MODES.has(rawMode) ? rawMode : 'test';
+      const sprintType = VALID_SPRINT_TYPES.has(sessionData.sprintType)
+        ? sessionData.sprintType
+        : 'standard';
       const modeConfig = getSprintModeConfig(mode);
 
       // Verify responses only contain questions from this sprint
@@ -166,15 +180,19 @@ router.post(
         const q = questionMap[r.questionId];
         if (!q) continue;
 
-        const { correct, correctAnswer } = scoreAnswer(q, r.answer);
+        const answer = r.answer !== undefined ? r.answer : r.selectedAnswer;
+        const rawTimeMs = Number(r.timeMs ?? r.responseTimeMs);
+        const timeMs = Number.isFinite(rawTimeMs) && rawTimeMs >= 0 ? rawTimeMs : 0;
+
+        const { correct, correctAnswer } = scoreAnswer(q, answer);
 
         results.push({
           questionId: r.questionId,
           correct,
-          userAnswer: r.answer,
+          userAnswer: answer,
           correctAnswer,
           explanation: q.explanation,
-          timeMs: r.timeMs,
+          timeMs,
           skill: q.skill,
           strategyTip: modeConfig.includeScaffolding ? q.strategyTip || null : undefined,
           wrongAnswerExplanations:
@@ -187,9 +205,9 @@ router.post(
           questionId: r.questionId,
           skill: q.skill,
           questionDifficulty: q.difficulty,
-          answer: r.answer,
+          answer,
           correct,
-          timeMs: r.timeMs,
+          timeMs,
         });
 
         bulkOps.push({
@@ -203,25 +221,28 @@ router.post(
       if (bulkOps.length > 0) await Question.bulkWrite(bulkOps);
 
       // 4. ELO Rating Calculation
-      let eloBefore = { ...user.elo };
-      let eloAfter = { ...user.elo };
-      let eloDeltas = { verbal: 0, quantitative: 0, logical: 0, spatial: 0 };
+      const eloSnapshot = user.elo?.toObject ? user.elo.toObject() : user.elo;
+      const eloBefore = normalizeRatings(eloSnapshot);
+      let eloAfter = { ...eloBefore };
+      const eloDeltas = { verbal: 0, quantitative: 0, logical: 0, spatial: 0 };
       let baseXp = results.filter((r) => r.correct).length * 15;
 
       if (modeConfig.updateElo) {
-        const eloSnapshot = user.elo.toObject ? user.elo.toObject() : { ...user.elo };
         const engineResponse = await engineClient.updateRating(
           req.userId.toString(),
           formattedResponses,
-          eloSnapshot,
+          eloBefore,
           0
         );
 
-        eloAfter = engineResponse.newRatings || eloBefore;
-        baseXp = engineResponse.xpEarned || baseXp;
+        const rawRatings = engineResponse.newRatings?.ratings || engineResponse.newRatings;
+        eloAfter = rawRatings ? normalizeRatings(rawRatings) : { ...eloBefore };
+        baseXp = Number.isFinite(Number(engineResponse.xpEarned))
+          ? Number(engineResponse.xpEarned)
+          : baseXp;
 
-        for (const skill of ['verbal', 'quantitative', 'logical', 'spatial']) {
-          eloDeltas[skill] = Math.round((eloAfter[skill] || 1000) - (eloBefore[skill] || 1000));
+        for (const skill of SKILL_KEYS) {
+          eloDeltas[skill] = Math.round(eloAfter[skill] - eloBefore[skill]);
         }
 
         user.elo = eloAfter;
@@ -258,10 +279,23 @@ router.post(
       const totalQuestions = results.length;
       const totalCorrect = results.filter((r) => r.correct).length;
       const accuracy = totalQuestions > 0 ? totalCorrect / totalQuestions : 0;
-      const timeTotalMs = responses.reduce((acc, r) => acc + (r.timeMs || 0), 0);
+      const computedTimeTotalMs = formattedResponses.reduce((acc, r) => acc + r.timeMs, 0);
+      const bodyTimeTotalMs = Number(req.body.timeTotalMs);
+      const timeTotalMs =
+        Number.isFinite(bodyTimeTotalMs) && bodyTimeTotalMs > 0
+          ? bodyTimeTotalMs
+          : computedTimeTotalMs > 0
+            ? computedTimeTotalMs
+            : Number.isFinite(bodyTimeTotalMs) && bodyTimeTotalMs >= 0
+              ? bodyTimeTotalMs
+              : 0;
 
       // Path Node Progress Update
-      const activeNodeId = sessionData.nodeId || req.body.nodeId;
+      const rawNodeId = sessionData.nodeId ?? req.body.nodeId ?? null;
+      const activeNodeId =
+        rawNodeId !== null && rawNodeId !== undefined && rawNodeId !== ''
+          ? String(rawNodeId)
+          : null;
       if (activeNodeId) {
         if (!user.pathProgress) user.pathProgress = [];
         const nodeState = accuracy >= 0.9 ? 'PERFECT' : 'COMPLETED';
@@ -302,15 +336,20 @@ router.post(
       // Save Quiz Session Document
       await QuizSession.create({
         userId: req.userId,
-        sprintType: sessionData.sprintType || 'standard',
+        sprintType,
         mode,
-        questionsAnswered: totalQuestions,
+        nodeId: activeNodeId,
+        responses: formattedResponses.map((r) => ({
+          questionId: r.questionId,
+          answer: r.answer,
+          correct: r.correct,
+          timeMs: r.timeMs,
+        })),
+        totalTimeMs: timeTotalMs,
+        ratingsAfter: eloAfter,
         accuracy,
         xpEarned,
-        eloDelta: eloDeltas,
-        streakCount: user.streak.current,
-        timeTotalMs,
-        createdAt: new Date(),
+        completedAt: new Date(),
       });
 
       res.json({
