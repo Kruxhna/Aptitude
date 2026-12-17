@@ -49,6 +49,7 @@ const staticConfig = {
 };
 app.use(express.static(publicDir, staticConfig));
 app.use('/spatial', express.static(path.join(publicDir, 'spatial'), staticConfig));
+app.use('/assets/spatial', express.static(path.join(publicDir, 'spatial'), staticConfig));
 
 // --- Routes ---
 app.use(healthRoutes);

@@ -10,6 +10,7 @@ beforeAll(async () => {
   mongoServer = await MongoMemoryServer.create();
   const uri = mongoServer.getUri();
   await mongoose.connect(uri);
+  await require('../src/models/User').init();
 }, 120_000);
 
 afterAll(async () => {
