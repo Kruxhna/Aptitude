@@ -13,6 +13,7 @@ const PAR_TIME_BOUNDS = {
 };
 
 const MALFORMED_TOKEN_RE = /\b(?:NaN|Infinity|undefined)\b|\[object Object\]/;
+const SCRATCHPAD_RE = /\b(?:revised:|final question:|my option index|this is ambiguous|let['’]?s re-?(?:read|evaluate|check)|let me re-?(?:read|check)|wait,)\b/i;
 // Matches division by zero (e.g. "10/0" or "10 / 0") while ignoring URLs ("//") and decimals ("/0.5") or zero-padded codes ("/02").
 const DIV_BY_ZERO_RE = /(?<!\/)\/\s*0+(?![.\d])/;
 
@@ -57,6 +58,9 @@ function checkTextIntegrity(value, label, reasons) {
   if (MALFORMED_TOKEN_RE.test(value)) {
     reasons.push(`Malformed math/template token in ${label}`);
   }
+  if (SCRATCHPAD_RE.test(value)) {
+    reasons.push(`LLM draft/scratchpad leakage in ${label}`);
+  }
   if (!hasBalancedDelimiters(value)) {
     reasons.push(`Unbalanced delimiters in ${label}`);
   }
@@ -81,7 +85,7 @@ function validateQuestion(q) {
   if (!['verbal', 'quantitative', 'logical', 'spatial'].includes(q.skill)) {
     reasons.push(`Invalid skill: ${q.skill}`);
   }
-  if (typeof q.difficulty !== 'number' || !Number.isFinite(q.difficulty) || q.difficulty < 800 || q.difficulty > 1200) {
+  if (typeof q.difficulty !== 'number' || !Number.isFinite(q.difficulty) || q.difficulty < 800 || q.difficulty > 1400) {
     reasons.push(`Difficulty out of range: ${q.difficulty}`);
   }
   if (!q.explanation || typeof q.explanation !== 'string' || q.explanation.trim().length <= 20) {
@@ -142,6 +146,18 @@ function validateQuestion(q) {
     }
     if (!Number.isInteger(q.correctOptionIndex) || q.correctOptionIndex < 0 || q.correctOptionIndex > 3) {
       reasons.push('Invalid correctOptionIndex');
+    } else if (q.skill === 'logical' && Array.isArray(q.options) && typeof q.text === 'string') {
+      for (const opt of q.options) {
+        const trimmedOpt = String(opt || '').trim();
+        if (/^[A-Z]$/.test(trimmedOpt) && !new RegExp(`\\b${trimmedOpt}\\b`).test(q.text)) {
+          reasons.push(`Logical option references missing entity "${trimmedOpt}" absent from question text`);
+        }
+      }
+      const oppositeMatch = q.text.match(/\bopposite\s+(?:to\s+)?([A-Z])\b/i);
+      const correctText = String(q.options[q.correctOptionIndex] || '').trim();
+      if (oppositeMatch && correctText.toUpperCase() === oppositeMatch[1].toUpperCase()) {
+        reasons.push(`Logical self-contradiction: correct option "${correctText}" matches target entity`);
+      }
     }
   } else if (q.type === 'numerical') {
     if (typeof q.correctAnswer !== 'number' || !Number.isFinite(q.correctAnswer)) {
@@ -243,7 +259,14 @@ function runCli(cliArgs) {
     if (stat.isDirectory()) {
       const allFiles = fs
         .readdirSync(inputPath)
-        .filter((f) => f.endsWith('.json') && !f.startsWith('validated_') && !f.startsWith('rejected_') && !f.startsWith('verified_'));
+        .filter(
+          (f) =>
+            f.endsWith('.json') &&
+            !f.startsWith('validated_') &&
+            !f.startsWith('rejected_') &&
+            !f.startsWith('verified_') &&
+            !f.startsWith('bank_')
+        );
       filesToProcess = allFiles.map((f) => path.join(inputPath, f));
     } else {
       filesToProcess = [inputPath];

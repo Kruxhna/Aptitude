@@ -111,6 +111,7 @@ class MockRedis {
 
     let s = Number(start);
     let e = Number(stop);
+    if (!Number.isFinite(s) || !Number.isFinite(e)) return 0;
     if (s < 0) s = Math.max(0, len + s);
     if (e < 0) e = len + e;
     e = Math.min(len - 1, e);
@@ -166,6 +167,28 @@ class MockRedis {
     return removed;
   }
 
+  async zremrangebyrank(key, start, stop) {
+    const zset = this.zsets.get(key);
+    if (!zset || zset.size === 0) return 0;
+    const ascending = this._getSortedEntries(key).reverse();
+    const len = ascending.length;
+
+    let s = Number(start);
+    let e = Number(stop);
+    if (!Number.isFinite(s) || !Number.isFinite(e)) return 0;
+    if (s < 0) s = Math.max(0, len + s);
+    if (e < 0) e = len + e;
+    e = Math.min(len - 1, e);
+    if (s > e || s >= len || e < 0) return 0;
+
+    let removed = 0;
+    for (const [member] of ascending.slice(s, e + 1)) {
+      if (zset.delete(member)) removed += 1;
+    }
+    if (zset.size === 0) this.zsets.delete(key);
+    return removed;
+  }
+
   pipeline() {
     const commands = [];
     const self = this;
@@ -180,6 +203,10 @@ class MockRedis {
       },
       zrem(key, ...members) {
         commands.push(() => self.zrem(key, ...members));
+        return this;
+      },
+      zremrangebyrank(key, start, stop) {
+        commands.push(() => self.zremrangebyrank(key, start, stop));
         return this;
       },
       zscore(key, member) {

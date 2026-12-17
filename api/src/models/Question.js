@@ -23,6 +23,7 @@ const questionSchema = new Schema(
     imagePath: { type: String },
     imageOptions: [{ type: String }],
     correctImageIndex: { type: Number },
+    visualHash: { type: String, index: true },
 
     // Stats
     timesAnswered: { type: Number, default: 0 },
@@ -68,6 +69,9 @@ questionSchema.index({ type: 1, skill: 1 });
 
 // Compound index for path-node skill + conceptId lookup
 questionSchema.index({ skill: 1, conceptId: 1 });
+
+// Compound index for adaptive ELO window queries scoped by skill + conceptId
+questionSchema.index({ skill: 1, conceptId: 1, difficulty: 1 });
 
 const Question = mongoose.model('Question', questionSchema);
 

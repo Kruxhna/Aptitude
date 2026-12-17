@@ -19,6 +19,8 @@
     "validate": "node src/scripts/validate-questions.js --input generated/",
     "verify:quant": "node src/scripts/verify-quantitative.js --input generated",
     "seed:batch": "node src/scripts/batch-seed.js --input generated",
+    "bank:build": "node src/scripts/build-question-bank.js",
+    "bank:audit": "node src/scripts/audit-question-bank.js",
     "pipeline": "npm run generate:all && npm run validate && npm run verify:quant && npm run seed:batch",
     "lint": "echo 'No linter configured yet'",
     "test": "jest"

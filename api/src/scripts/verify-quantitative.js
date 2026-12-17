@@ -14,7 +14,7 @@ function buildBlindVerifierPrompt(question) {
       .join('\n');
 
     return [
-      'Solve this GATE quantitative aptitude multiple-choice question independently from scratch.',
+      `Solve this GATE ${question.skill || 'quantitative'} aptitude multiple-choice question independently from scratch.`,
       'Return ONLY a strict JSON object with no markdown or extra prose: {"answerIndex": <integer 0-3>}',
       'Mapping: A=0, B=1, C=2, D=3.',
       '',
@@ -81,7 +81,6 @@ function extractCandidateAnswer(question, solverResult) {
 
 function createOpenRouterSolver() {
   let client = null;
-  const model = getVerifierModel('quantitative');
 
   return async function openRouterSolve(question, prompt) {
     if (!process.env.OPENROUTER_API_KEY) {
@@ -95,18 +94,25 @@ function createOpenRouterSolver() {
       });
     }
 
-    const completion = await client.chat.completions.create({
+    const model = getVerifierModel(question.skill || 'quantitative');
+    const reqPayload = {
       model,
       temperature: 0,
+      max_tokens: 1600,
+      response_format: { type: 'json_object' },
       messages: [
         {
           role: 'system',
           content:
-            'You are an independent GATE quantitative aptitude solver. Return strict JSON only.',
+            'You are an independent GATE aptitude solver. Verify constraints and return strict JSON only.',
         },
         { role: 'user', content: prompt },
       ],
-    });
+    };
+    if (model.includes('qwen3.7')) {
+      reqPayload.reasoning = { effort: 'low' };
+    }
+    const completion = await client.chat.completions.create(reqPayload);
 
     const content = completion?.choices?.[0]?.message?.content;
     return parseSolverPayload(content);
@@ -138,11 +144,15 @@ async function solveWithRetry(question, solveFn, retryDelayMs) {
 }
 
 async function verifyQuantitativeQuestion(question, options = {}) {
-  if (!question || question.skill !== 'quantitative') {
+  const verifySkills = Array.isArray(options.verifySkills)
+    ? options.verifySkills
+    : ['quantitative'];
+
+  if (!question || !verifySkills.includes(question.skill)) {
     return {
       verified: true,
       skipped: true,
-      reason: 'Non-quantitative pass-through',
+      reason: 'Pass-through skill',
       question,
     };
   }

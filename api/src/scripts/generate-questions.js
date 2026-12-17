@@ -4,23 +4,37 @@ const path = require('path');
 const OpenAI = require('openai');
 const { getModel, getLabel } = require('./model-router');
 const { CONCEPT_IDS_BY_SKILL } = require('../config/pathTopology');
+const { getEloBand, randomEloForLevel } = require('./bankConfig');
 
 function mapToElo(level) {
-  const map = { 1: 800, 2: 900, 3: 1000, 4: 1100, 5: 1200 };
-  return map[level] || 1000;
+  return randomEloForLevel(level);
 }
 
-function normalizeGeneratedQuestion(q, { skill, model, fallbackConceptId }) {
+function normalizeGeneratedQuestion(q, { skill, model, fallbackConceptId, targetLevel }) {
   const conceptPool = CONCEPT_IDS_BY_SKILL[skill] || [];
   const normalizedConcept =
     typeof q.conceptId === 'string' && conceptPool.includes(q.conceptId.trim())
       ? q.conceptId.trim()
       : fallbackConceptId || conceptPool[0] || null;
 
+  let normalizedDifficulty;
+  if (targetLevel) {
+    const band = getEloBand(targetLevel);
+    normalizedDifficulty =
+      typeof q.difficulty === 'number' && q.difficulty >= band.min && q.difficulty <= band.max
+        ? Math.round(q.difficulty)
+        : randomEloForLevel(targetLevel);
+  } else {
+    normalizedDifficulty =
+      typeof q.difficulty === 'number' && q.difficulty >= 800 && q.difficulty <= 1400
+        ? Math.round(q.difficulty)
+        : mapToElo(q.difficulty);
+  }
+
   const out = {
     ...q,
     skill,
-    difficulty: typeof q.difficulty === 'number' && q.difficulty >= 800 ? q.difficulty : mapToElo(q.difficulty),
+    difficulty: normalizedDifficulty,
     active: true,
     _model: model,
     conceptId: normalizedConcept,
@@ -38,6 +52,12 @@ function normalizeGeneratedQuestion(q, { skill, model, fallbackConceptId }) {
   }
   if (q.wrongAnswerExplanations && typeof q.wrongAnswerExplanations === 'object') {
     out.wrongAnswerExplanations = { ...q.wrongAnswerExplanations };
+  } else if (q.type === 'numerical') {
+    out.wrongAnswerExplanations = {};
+  }
+  if (q.type === 'numerical') {
+    delete out.options;
+    delete out.correctOptionIndex;
   }
   if (q.parTimeSeconds !== undefined) {
     const parsedPar = Number(q.parTimeSeconds);
@@ -46,16 +66,21 @@ function normalizeGeneratedQuestion(q, { skill, model, fallbackConceptId }) {
   return out;
 }
 
-async function callApi(openai, messages, model) {
+async function callApi(openai, messages, model, options = {}) {
+  const payload = {
+    model,
+    messages,
+    response_format: { type: 'json_object' },
+    max_tokens: model.endsWith(':free') ? 10000 : 3000,
+  };
+  // Only disable reasoning on verbal calls where creative/language tasks don't trigger CoT scratchpad leaks
+  if (options.skill === 'verbal' && model.includes('qwen3.7')) {
+    payload.reasoning = { effort: 'none' };
+  }
   return new Promise((resolve, reject) => {
-    const timer = setTimeout(() => reject(new Error('Request timed out after 90s')), 90000);
+    const timer = setTimeout(() => reject(new Error('Request timed out after 120s')), 120000);
     openai.chat.completions
-      .create({
-        model,
-        messages,
-        response_format: { type: 'json_object' },
-        max_tokens: 2048,
-      })
+      .create(payload)
       .then((result) => {
         clearTimeout(timer);
         resolve(result);
@@ -135,7 +160,7 @@ async function generateBatch(cliArgs) {
 
     try {
       console.log(`  → ${primaryModel}`);
-      const completion = await callApi(openai, messages, primaryModel);
+      const completion = await callApi(openai, messages, primaryModel, { skill: args.skill });
       const data = JSON.parse(completion.choices[0].message.content);
       if (!data.questions || !Array.isArray(data.questions)) {
         throw new Error('Missing "questions" array');
@@ -158,7 +183,7 @@ async function generateBatch(cliArgs) {
     if (!success && fallbackModel) {
       try {
         console.log(`  → Fallback: ${fallbackModel}`);
-        const completion = await callApi(openai, messages, fallbackModel);
+        const completion = await callApi(openai, messages, fallbackModel, { skill: args.skill });
         const data = JSON.parse(completion.choices[0].message.content);
         if (!data.questions || !Array.isArray(data.questions)) {
           throw new Error('Missing "questions" array');
@@ -204,4 +229,6 @@ if (require.main === module) {
 module.exports = {
   generateBatch,
   normalizeGeneratedQuestion,
+  callApi,
+  mapToElo,
 };

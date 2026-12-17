@@ -35,6 +35,8 @@ class NextQuestionRequest(BaseModel):
     conceptId: Optional[str] = None
     concept_id: Optional[str] = None
     topic: Optional[str] = None
+    exclude_question_ids: Optional[list[str]] = Field(default_factory=list)
+    seenQuestionIds: Optional[list[str]] = None
 
 
 class ResponseItem(BaseModel):
@@ -93,6 +95,7 @@ async def calculate_next(request: NextQuestionRequest):
     skill_filter = (request.skillFilter or request.skill_filter or "").strip().lower() or None
     concept_id = (request.conceptId or request.concept_id or "").strip() or None
     topic = (request.topic or "").strip() or None
+    exclude_ids = request.exclude_question_ids or request.seenQuestionIds or []
 
     question_ids = await select_questions(
         ratings_dict,
@@ -100,6 +103,7 @@ async def calculate_next(request: NextQuestionRequest):
         skill_filter=skill_filter,
         concept_id=concept_id,
         topic=topic,
+        exclude_ids=exclude_ids,
     )
     
     return {

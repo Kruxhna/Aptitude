@@ -71,7 +71,25 @@ function normalizeQuestionForSeed(q, hash) {
   if (q.parTimeSeconds !== undefined) {
     doc.parTimeSeconds = q.parTimeSeconds;
   }
+  if (q.visualHash !== undefined) {
+    doc.visualHash = q.visualHash;
+  }
   return doc;
+}
+
+function selectSeedFiles(inputDir) {
+  const allJsonFiles = fs.readdirSync(inputDir).filter((f) => f.endsWith('.json'));
+  // Prefer verified_* over source validated_*, validated_* over raw spatial_*, and include bank_* checkpoints.
+  const isSuperseded = (prefix, fileName) => {
+    const base = path.basename(fileName, '.json');
+    return allJsonFiles.some((other) => other.startsWith(`${prefix}${base}_`) && other.endsWith('.json'));
+  };
+  return allJsonFiles.filter((f) => {
+    if (f.startsWith('bank_') || f.startsWith('verified_')) return true;
+    if (f.startsWith('validated_')) return !isSuperseded('verified_', f);
+    if (f.startsWith('spatial_')) return !isSuperseded('validated_', f);
+    return false;
+  });
 }
 
 async function seed(cliArgs) {
@@ -106,18 +124,7 @@ async function seed(cliArgs) {
       console.log('Cleared existing questions from DB.');
     }
 
-    const allJsonFiles = fs.readdirSync(inputDir).filter((f) => f.endsWith('.json'));
-    // Prefer verified_* outputs over their source validated_* files, and validated_* over raw spatial_* files.
-    const isSuperseded = (prefix, fileName) => {
-      const base = path.basename(fileName, '.json');
-      return allJsonFiles.some((other) => other.startsWith(`${prefix}${base}_`) && other.endsWith('.json'));
-    };
-    const files = allJsonFiles.filter((f) => {
-      if (f.startsWith('verified_')) return true;
-      if (f.startsWith('validated_')) return !isSuperseded('verified_', f);
-      if (f.startsWith('spatial_')) return !isSuperseded('validated_', f);
-      return false;
-    });
+    const files = selectSeedFiles(inputDir);
 
     let totalRead = 0;
     let totalInserted = 0;
@@ -212,6 +219,7 @@ if (require.main === module) {
 
 module.exports = {
   seed,
+  selectSeedFiles,
   computeContentHash,
   resolveInputPath,
   normalizeQuestionForSeed,

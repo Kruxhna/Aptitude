@@ -55,6 +55,20 @@ async function calculateNext(userId, skillRatings, questionCount = 10, options =
     if (options && options.conceptId) payload.conceptId = options.conceptId;
     if (options && options.topic) payload.topic = options.topic;
 
+    const rawSeen = [
+      options?.seenQuestionIds,
+      options?.excludeQuestionIds,
+      options?.exclude_question_ids,
+    ].find((arr) => Array.isArray(arr) && arr.length > 0);
+    if (rawSeen) {
+      const normalizedSeen = [
+        ...new Set(rawSeen.map((id) => String(id || '').trim()).filter(Boolean)),
+      ].slice(0, 100);
+      if (normalizedSeen.length > 0) {
+        payload.exclude_question_ids = normalizedSeen;
+      }
+    }
+
     const response = await client.post('/calculate-next', payload);
     circuit.recordSuccess();
     return response.data;

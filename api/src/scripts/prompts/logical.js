@@ -65,7 +65,7 @@ function userPrompt(count, difficulty, targetConceptId) {
     targetConceptId && LOGICAL_CONCEPTS.includes(targetConceptId)
       ? ` Focus all questions on conceptId "${targetConceptId}".`
       : ` Distribute questions across these conceptIds: ${LOGICAL_CONCEPTS.join(', ')}.`;
-  return `Generate exactly ${count} Logical Aptitude questions ${diffString}.${conceptClause} Ensure the logic is unambiguous and include conceptId, strategyTip (<=200 chars), hintLevels (level1-level3), wrongAnswerExplanations (all 3 wrong option letters), and parTimeSeconds. Return only the JSON object.`;
+  return `Generate exactly ${count} Logical Aptitude questions ${diffString}.${conceptClause} Rules: ensure every seating/ordering puzzle has a SINGLE connected chain of clues yielding ONE unique solution, every option letter/name appears explicitly in the question text, and NEVER include draft reasoning, backtracking, or words like "Wait," or "Revised:" inside JSON fields. Return only the JSON object.`;
 }
 
 module.exports = { systemPrompt, userPrompt };

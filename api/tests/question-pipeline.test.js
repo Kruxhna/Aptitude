@@ -25,6 +25,10 @@ const {
   runCli: runVerifyCli,
 } = require('../src/scripts/verify-quantitative');
 const { seed } = require('../src/scripts/batch-seed');
+const { auditBank } = require('../src/scripts/audit-question-bank');
+const { buildQuestionBank, computeDeficits, checkpointFilename } = require('../src/scripts/build-question-bank');
+const { buildTargetQuotaMatrix, ELO_BANDS } = require('../src/scripts/bankConfig');
+const { generateLogicalBatch } = require('../src/scripts/logical-templates/puzzles');
 
 jest.setTimeout(60_000);
 
@@ -249,6 +253,30 @@ describe('Question Generation Pipeline, Validation, Verification & Non-Destructi
       // Escaped \$ currency and fractional denominator /0.5 must be accepted
       expect(validateQuestion(makeValidMcq({ text: 'An item costs \\$50 and scales by 1/0.5 = 2x. Find the final price.' })).valid).toBe(true);
     });
+
+    test('rejects LLM scratchpad leakage and logical MCQ options naming missing entities', () => {
+      const leaked = makeValidMcq({
+        skill: 'logical',
+        conceptId: 'deductive-syllogisms',
+        parTimeSeconds: 40,
+        explanation: 'Wait, let me re-read the premises. Revised: option B follows cleanly.',
+      });
+      const resLeak = validateQuestion(leaked);
+      expect(resLeak.valid).toBe(false);
+      expect(resLeak.reasons.some((r) => /scratchpad|draft/i.test(r))).toBe(true);
+
+      const missingEntity = makeValidMcq({
+        skill: 'logical',
+        conceptId: 'seating-arrangements',
+        parTimeSeconds: 45,
+        text: 'Six friends P, Q, R, S, T, and U sit around a circular table facing center. Who sits opposite P?',
+        options: ['A', 'B', 'C', 'Q'],
+        correctOptionIndex: 3,
+      });
+      const resEntity = validateQuestion(missingEntity);
+      expect(resEntity.valid).toBe(false);
+      expect(resEntity.reasons.some((r) => /entity/i.test(r))).toBe(true);
+    });
   });
 
   describe('Second-Pass Quantitative Verifier', () => {
@@ -438,12 +466,216 @@ describe('Question Generation Pipeline, Validation, Verification & Non-Destructi
       expect(q.wrongAnswerExplanations.get('D')).toBe(approvedMcq.wrongAnswerExplanations.D);
       expect(q.parTimeSeconds).toBe(45);
 
+      // Verify spatial visualHash also persists in MongoDB instead of being stripped by schema
+      const assetDir = fs.mkdtempSync(path.join(os.tmpdir(), 'seed-vh-'));
+      try {
+        const okPng = path.join(assetDir, 'ok.png');
+        fs.writeFileSync(okPng, Buffer.from([0x89, 0x50, 0x4e, 0x47]));
+        const sp1 = makeValidSpatial(0, 3, 1);
+        sp1.visualHash = 'shared_dup_visual_hash';
+        sp1.imagePath = '/assets/spatial/ok.png';
+        sp1.imageOptions = ['/assets/spatial/ok.png', '/assets/spatial/ok.png', '/assets/spatial/ok.png', '/assets/spatial/ok.png'];
+        const sp2 = makeValidSpatial(1, 3, 2);
+        sp2.text = 'Different spatial prompt sharing identical visualHash on purpose.';
+        sp2.visualHash = 'shared_dup_visual_hash';
+        sp2.imagePath = '/assets/spatial/ok.png';
+        sp2.imageOptions = ['/assets/spatial/ok.png', '/assets/spatial/ok.png', '/assets/spatial/ok.png', '/assets/spatial/ok.png'];
+
+        fs.writeFileSync(path.join(tmpDir, 'bank_spatial_dup.json'), JSON.stringify([sp1, sp2]));
+        await seed({ input: tmpDir });
+        const persistedSpatial = await Question.find({ skill: 'spatial' }).lean();
+        expect(persistedSpatial).toHaveLength(2);
+        expect(persistedSpatial[0].visualHash).toBe('shared_dup_visual_hash');
+        expect(persistedSpatial[1].visualHash).toBe('shared_dup_visual_hash');
+        const dbAudit = auditBank(persistedSpatial, { minTotal: 1, maxTotal: 100, minPerSkill: 0, maxPerSkill: 100, minPerConcept: 0, publicDir: assetDir });
+        expect(dbAudit.stats.duplicateVisualCount).toBe(1);
+      } finally {
+        fs.rmSync(assetDir, { recursive: true, force: true });
+      }
+
       const userAfter = await User.findOne({ authId: 'learner-001' }).lean();
       expect(userAfter.xpTotal).toBe(640);
       expect(userAfter.elo.quantitative).toBe(1185);
       expect(userAfter.streak.current).toBe(9);
       expect(userAfter.pathProgress).toHaveLength(1);
       expect(userAfter.pathProgress[0].state).toBe('PERFECT');
+    });
+  });
+
+  describe('ELO 800-1400 Validation, Bank Quota Builder & Bank Audit', () => {
+    test('validator accepts full ELO range 800..1400 and rejects out-of-range difficulties', () => {
+      expect(validateQuestion(makeValidMcq({ difficulty: 1280 })).valid).toBe(true);
+      expect(validateQuestion(makeValidMcq({ difficulty: 1400 })).valid).toBe(true);
+      expect(validateQuestion(makeValidMcq({ difficulty: 799 })).valid).toBe(false);
+      expect(validateQuestion(makeValidMcq({ difficulty: 1401 })).valid).toBe(false);
+    });
+
+    test('quota matrix spans all 4 skills (120 each = 480 total) and 5 bell-curve ELO bands', () => {
+      expect(ELO_BANDS).toHaveLength(5);
+      const matrix = buildTargetQuotaMatrix({ perSkill: 120 });
+      const total = matrix.reduce((sum, slot) => sum + slot.targetCount, 0);
+      expect(total).toBe(480);
+
+      for (const skill of ['verbal', 'quantitative', 'logical', 'spatial']) {
+        const skillSlots = matrix.filter((s) => s.skill === skill);
+        expect(skillSlots.reduce((sum, s) => sum + s.targetCount, 0)).toBe(120);
+        expect(skillSlots.filter((s) => s.level === 3).reduce((sum, s) => sum + s.targetCount, 0)).toBe(48);
+      }
+    });
+
+    test('auditBank enforces counts, skill range, concept coverage, uniqueness, and asset files', () => {
+      const bank = [];
+      const matrix = buildTargetQuotaMatrix({ perSkill: 120 });
+      const assetDir = fs.mkdtempSync(path.join(os.tmpdir(), 'audit-assets-'));
+      try {
+        const pngFile = path.join(assetDir, 'ok.png');
+        fs.writeFileSync(pngFile, Buffer.from([0x89, 0x50, 0x4e, 0x47]));
+
+        let seq = 0;
+        for (const slot of matrix) {
+          for (let i = 0; i < slot.targetCount; i++) {
+            seq++;
+            const elo = Math.round((slot.eloMin + slot.eloMax) / 2);
+            if (slot.skill === 'spatial') {
+              const s = makeValidSpatial(0, slot.level, 1);
+              s.conceptId = slot.conceptId;
+              s.difficulty = elo;
+              s.visualHash = `vh_${seq}`;
+              s.imagePath = '/assets/spatial/ok.png';
+              s.imageOptions = [
+                '/assets/spatial/ok.png',
+                '/assets/spatial/ok.png',
+                '/assets/spatial/ok.png',
+                '/assets/spatial/ok.png',
+              ];
+              s.text = `Spatial unique question ${seq} for ${slot.conceptId} rotation check.`;
+              bank.push(s);
+            } else {
+              bank.push(
+                makeValidMcq({
+                  skill: slot.skill,
+                  conceptId: slot.conceptId,
+                  difficulty: elo,
+                  parTimeSeconds: slot.skill === 'verbal' ? 25 : 40,
+                  text: `Unique ${slot.skill} question #${seq} covering ${slot.conceptId} at ELO ${elo}?`,
+                })
+              );
+            }
+          }
+        }
+
+        const okAudit = auditBank(bank, { publicDir: assetDir });
+        expect(okAudit.passed).toBe(true);
+        expect(okAudit.failures).toEqual([]);
+        expect(okAudit.stats.total).toBe(480);
+
+        // Missing spatial PNG triggers failure
+        const badSpatial = [...bank];
+        badSpatial[badSpatial.findIndex((q) => q.skill === 'spatial')] = {
+          ...makeValidSpatial(0, 3, 1),
+          conceptId: '2d-rotations-mirrors',
+          difficulty: 1100,
+          visualHash: 'missing_img_hash',
+          imagePath: '/assets/spatial/does-not-exist.png',
+          imageOptions: [
+            '/assets/spatial/ok.png',
+            '/assets/spatial/ok.png',
+            '/assets/spatial/ok.png',
+            '/assets/spatial/ok.png',
+          ],
+        };
+        const badImgAudit = auditBank(badSpatial, { publicDir: assetDir });
+        expect(badImgAudit.passed).toBe(false);
+        expect(badImgAudit.failures.some((f) => f.includes('spatial asset'))).toBe(true);
+      } finally {
+        fs.rmSync(assetDir, { recursive: true, force: true });
+      }
+    });
+
+    test('buildQuestionBank checkpoints incrementally, resumes missing deficits only, and caps bank size', async () => {
+      const workDir = fs.mkdtempSync(path.join(os.tmpdir(), 'bank-resume-'));
+      const imgDir = path.join(workDir, 'imgs');
+      try {
+        // Pre-seed checkpoint for verbal / vocabulary-synonyms so builder skips that concept
+        const preSeededConcept = 'vocabulary-synonyms';
+        const preSeededSlots = buildTargetQuotaMatrix({ perSkill: 120 }).filter(
+          (s) => s.skill === 'verbal' && s.conceptId === preSeededConcept
+        );
+        const existingDocs = [];
+        let idNum = 0;
+        for (const s of preSeededSlots) {
+          for (let i = 0; i < s.targetCount; i++) {
+            idNum++;
+            existingDocs.push(
+              makeValidMcq({
+                skill: 'verbal',
+                conceptId: preSeededConcept,
+                parTimeSeconds: 25,
+                difficulty: Math.round((s.eloMin + s.eloMax) / 2),
+                text: `Pre-seeded verbal synonym item #${idNum} for resume test.`,
+              })
+            );
+          }
+        }
+        fs.writeFileSync(
+          path.join(workDir, checkpointFilename('verbal', preSeededConcept)),
+          JSON.stringify(existingDocs, null, 2)
+        );
+
+        const deficits = computeDeficits(existingDocs, buildTargetQuotaMatrix({ perSkill: 120 }));
+        expect(deficits.some((d) => d.conceptId === preSeededConcept)).toBe(false);
+        expect(deficits.length).toBeGreaterThan(0);
+
+        let llmCalls = 0;
+        let genSeq = 0;
+        const summary = await buildQuestionBank({
+          outputDir: workDir,
+          imagesDir: imgDir,
+          perSkill: 20, // Small quota for fast unit test (80 total)
+          maxAttempts: 2,
+          retryDelayMs: 0,
+          generateTextBatch: async ({ skill, conceptId, level, eloMin, eloMax, count }) => {
+            llmCalls++;
+            const out = [];
+            for (let i = 0; i < count; i++) {
+              genSeq++;
+              out.push(
+                makeValidMcq({
+                  skill,
+                  conceptId,
+                  parTimeSeconds: skill === 'verbal' ? 25 : 40,
+                  difficulty: Math.min(eloMax, eloMin + i * 5),
+                  text: `Mock generated ${skill} ${conceptId} L${level} question #${genSeq}?`,
+                })
+              );
+            }
+            return out;
+          },
+          verifyQuantBatch: async (qs) => qs, // Pass through cleanly
+        });
+
+        expect(llmCalls).toBeGreaterThan(0);
+        expect(summary.totalValid).toBeGreaterThanOrEqual(80);
+        expect(fs.existsSync(path.join(workDir, checkpointFilename('quantitative', 'algebra-ratios')))).toBe(true);
+      } finally {
+        fs.rmSync(workDir, { recursive: true, force: true });
+      }
+    });
+
+    test('logical puzzle generator yields uniquely-solvable valid questions across Levels 1..5', () => {
+      for (const conceptId of ['seating-arrangements', 'blood-relations-order']) {
+        for (let level = 1; level <= 5; level++) {
+          const qs = generateLogicalBatch(conceptId, level, 2);
+          expect(qs).toHaveLength(2);
+          for (const q of qs) {
+            const res = validateQuestion(q);
+            expect(res.reasons).toEqual([]);
+            expect(res.valid).toBe(true);
+            expect(q.conceptId).toBe(conceptId);
+            expect(q.uniqueSolutions).toBeUndefined();
+          }
+        }
+      }
     });
   });
 });

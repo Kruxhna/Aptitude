@@ -1,4 +1,5 @@
 const express = require('express');
+const mongoose = require('mongoose');
 const router = express.Router();
 const { User, Question, QuizSession, Friend, GemTransaction } = require('../models');
 const engineClient = require('../services/engineClient');
@@ -11,10 +12,24 @@ const { getNodeQuestionFilter } = require('../config/pathTopology');
 const { enqueueJob, JOB_TYPES } = require('../config/queue');
 const { sprintSubmitLimiter } = require('../middleware/rateLimiter');
 const { requireIdempotency } = require('../middleware/idempotency');
+const { getSeenQuestionIds, recordSeenQuestions } = require('../services/seenQuestions');
 
 const VALID_SPRINT_TYPES = new Set(['quick', 'standard', 'deep']);
 const VALID_MODES = new Set(['learn', 'test', 'battle']);
 const SKILL_KEYS = ['verbal', 'quantitative', 'logical', 'spatial'];
+const SEEN_LIMIT = 100;
+const RECENT_SEEN_PROTECT = 15;
+
+function activeSprintKey(userId) {
+  return `active_sprint:${userId}`;
+}
+
+function toValidObjectIds(ids = []) {
+  return ids
+    .map((id) => String(id || '').trim())
+    .filter((id) => mongoose.Types.ObjectId.isValid(id))
+    .map((id) => new mongoose.Types.ObjectId(id));
+}
 
 function normalizeRatings(raw = {}) {
   const out = {};
@@ -37,56 +52,118 @@ function orderByIds(docs, orderedIds) {
   );
 }
 
-async function fetchTopicMatchedFallback(nodeFilter, targetCount, existingQuestions = []) {
+/**
+ * Shared 5-tier graceful exhaustion selector for MongoDB fallback queries:
+ *   Tier 1: Exact scope + ELO band, excluding all seen IDs
+ *   Tier 2: Exact scope (all ELOs), excluding all seen IDs
+ *   Tier 3: Broader scope (same skill or active), excluding all seen IDs
+ *   Tier 4: Recycle oldest-seen first (protects recent seen window while avoiding empty pools)
+ *   Tier 5: Last resort (exclude only current-sprint selections so requests never return [])
+ */
+async function fillQuestionsWithGracefulExhaustion({
+  targetCount,
+  existingQuestions = [],
+  seenIds = [],
+  activeIds = [],
+  nodeFilter = null,
+  userElo = {},
+}) {
   const selected = [...existingQuestions];
-  const seenIds = () => selected.map((q) => q._id);
-  const topicValues = [...new Set([nodeFilter.conceptId, nodeFilter.topic].filter(Boolean))];
+  const currentSelectedIds = () => new Set(selected.map((q) => String(q._id)));
 
-  // Tier 1: Exact skill + conceptId/topic match
-  if (topicValues.length > 0 && selected.length < targetCount) {
-    const tier1 = await Question.aggregate([
-      {
-        $match: {
-          active: true,
-          skill: nodeFilter.skill,
-          _id: { $nin: seenIds() },
-          $or: [
-            { conceptId: { $in: topicValues } },
-            { topic: { $in: topicValues } },
-          ],
-        },
-      },
-      { $sample: { size: targetCount - selected.length } },
-    ]);
-    selected.push(...tier1);
+  let scopes;
+  if (nodeFilter) {
+    const topicValues = [...new Set([nodeFilter.conceptId, nodeFilter.topic].filter(Boolean))];
+    const rating = Number(userElo?.[nodeFilter.skill]) || 1000;
+    scopes = [];
+    if (topicValues.length > 0) {
+      const topicOr = {
+        $or: [{ conceptId: { $in: topicValues } }, { topic: { $in: topicValues } }],
+      };
+      scopes.push({
+        active: true,
+        skill: nodeFilter.skill,
+        ...topicOr,
+        difficulty: { $gte: rating - 300, $lte: rating + 300 },
+      });
+      scopes.push({
+        active: true,
+        skill: nodeFilter.skill,
+        ...topicOr,
+      });
+    }
+    scopes.push({ active: true, skill: nodeFilter.skill });
+  } else {
+    const ratings = SKILL_KEYS.map((s) => Number(userElo?.[s]) || 1000);
+    const avgRating = ratings.reduce((a, b) => a + b, 0) / ratings.length;
+    scopes = [
+      { active: true, difficulty: { $gte: avgRating - 300, $lte: avgRating + 300 } },
+      { active: true },
+    ];
   }
 
-  // Tier 2: Same-skill graceful fallback (only if exact-topic pool < targetCount)
-  if (selected.length < targetCount && nodeFilter.skill) {
-    const tier2 = await Question.aggregate([
-      {
-        $match: {
-          active: true,
-          skill: nodeFilter.skill,
-          _id: { $nin: seenIds() },
-        },
-      },
+  const orderedExcludes = [...new Set([...activeIds, ...seenIds].map(String).filter(Boolean))];
+
+  const appendFromScope = async (scope, excludeStringIds) => {
+    if (selected.length >= targetCount) return;
+    const mergedExclude = [...new Set([...currentSelectedIds(), ...excludeStringIds])];
+    const ninOids = toValidObjectIds(mergedExclude);
+    const match = ninOids.length > 0 ? { ...scope, _id: { $nin: ninOids } } : { ...scope };
+    const picked = await Question.aggregate([
+      { $match: match },
       { $sample: { size: targetCount - selected.length } },
     ]);
-    selected.push(...tier2);
+    selected.push(...picked);
+  };
+
+  // Tiers 1-3: Exclude all seen/active IDs across ordered scopes
+  for (const scope of scopes) {
+    await appendFromScope(scope, orderedExcludes);
   }
 
-  // Tier 3: Last-resort general fallback ONLY when zero same-skill questions exist
-  if (selected.length === 0) {
+  // Tier 4: Recycle oldest-seen first strictly within each scope priority (exact topic before same skill)
+  if (selected.length < targetCount && orderedExcludes.length > 0) {
+    const recentProtected = orderedExcludes.slice(0, RECENT_SEEN_PROTECT);
+    const oldestFirstOids = toValidObjectIds([...orderedExcludes].reverse());
+
+    for (const scope of scopes) {
+      if (selected.length >= targetCount) break;
+      if (orderedExcludes.length > RECENT_SEEN_PROTECT) {
+        await appendFromScope(scope, recentProtected);
+      }
+      if (selected.length < targetCount && oldestFirstOids.length > 0) {
+        const docs = await Question.find({
+          ...scope,
+          _id: { $in: oldestFirstOids },
+        }).lean();
+        const byId = new Map(docs.map((d) => [String(d._id), d]));
+        const already = currentSelectedIds();
+        for (const oid of oldestFirstOids) {
+          if (selected.length >= targetCount) break;
+          const idStr = oid.toString();
+          const doc = byId.get(idStr);
+          if (doc && !already.has(idStr)) {
+            selected.push(doc);
+            already.add(idStr);
+          }
+        }
+      }
+    }
+  }
+
+  // Tier 5: Last resort fallback
+  if (selected.length < targetCount) {
+    await appendFromScope(scopes[scopes.length - 1], activeIds);
+  }
+  if (selected.length === 0 || (!nodeFilter && selected.length < targetCount)) {
+    await appendFromScope({ active: true }, activeIds);
+  }
+  if (selected.length === 0 && nodeFilter) {
     console.warn(
       `[Sprint] Zero active questions found for skill="${nodeFilter.skill}" (nodeId="${nodeFilter.nodeId}"); falling back to general pool.`
     );
-    const tier3 = await Question.aggregate([
-      { $match: { active: true } },
-      { $sample: { size: targetCount } },
-    ]);
-    selected.push(...tier3);
-  } else if (selected.length < targetCount) {
+    await appendFromScope({ active: true }, []);
+  } else if (nodeFilter && selected.length < targetCount) {
     console.warn(
       `[Sprint] Sparse pool for skill="${nodeFilter.skill}" (nodeId="${nodeFilter.nodeId}"): returned ${selected.length}/${targetCount} same-skill questions.`
     );
@@ -117,11 +194,26 @@ router.get('/api/sprint', async (req, res, next) => {
     if (type === 'quick') questionCount = 5;
     else if (type === 'deep') questionCount = 15;
 
-    // 1. Fetch user (read-only elo snapshot)
+    // 1. Fetch user (read-only elo snapshot) + per-user seen question history
     const user = await User.findById(req.userId, 'elo').lean();
     if (!user) return res.status(404).json({ error: 'User not found' });
 
-    // 2. Call adaptive engine if in test mode, then run topic/skill-aware fallback as needed
+    const recentSeenIds = await getSeenQuestionIds(req.userId, { limit: SEEN_LIMIT });
+    let activeSprintIds = [];
+    try {
+      const rawActive = await redisClient.get(activeSprintKey(req.userId));
+      if (rawActive) {
+        const parsed = JSON.parse(rawActive);
+        if (Array.isArray(parsed)) activeSprintIds = parsed.map(String);
+      }
+    } catch (_) {
+      activeSprintIds = [];
+    }
+    const seenQuestionIds = [
+      ...new Set([...activeSprintIds, ...recentSeenIds].map(String).filter(Boolean)),
+    ].slice(0, SEEN_LIMIT);
+
+    // 2. Call adaptive engine if in ELO-tracked mode, then run graceful fallback as needed
     let questions = [];
 
     if (modeConfig.updateElo) {
@@ -131,13 +223,16 @@ router.get('/api/sprint', async (req, res, next) => {
             conceptId: nodeFilter.conceptId,
             topic: nodeFilter.topic,
           }
-        : undefined;
+        : {};
+      if (seenQuestionIds.length > 0) {
+        engineOptions.seenQuestionIds = seenQuestionIds;
+      }
 
       const engineResponse = await engineClient.calculateNext(
         req.userId.toString(),
         user.elo,
         questionCount,
-        engineOptions
+        Object.keys(engineOptions).length > 0 ? engineOptions : undefined
       );
 
       if (engineResponse.questionIds && engineResponse.questionIds.length > 0) {
@@ -146,15 +241,15 @@ router.get('/api/sprint', async (req, res, next) => {
       }
     }
 
-    if (nodeFilter) {
-      if (questions.length < questionCount) {
-        questions = await fetchTopicMatchedFallback(nodeFilter, questionCount, questions);
-      }
-    } else if (questions.length === 0) {
-      questions = await Question.aggregate([
-        { $match: { active: true } },
-        { $sample: { size: questionCount } },
-      ]);
+    if (questions.length < questionCount) {
+      questions = await fillQuestionsWithGracefulExhaustion({
+        targetCount: questionCount,
+        existingQuestions: questions,
+        seenIds: recentSeenIds,
+        activeIds: activeSprintIds,
+        nodeFilter,
+        userElo: user.elo,
+      });
     }
 
     // 3. Shape question payload based on mode configuration
@@ -199,6 +294,7 @@ router.get('/api/sprint', async (req, res, next) => {
 
     // Store in Redis (30-minute expiry)
     await redisClient.set(`sprint:${sprintId}`, JSON.stringify(sessionData), 'EX', 1800);
+    await redisClient.set(activeSprintKey(req.userId), JSON.stringify(sessionData.questionIds), 'EX', 1800);
 
     res.json({
       sprintId,
@@ -465,6 +561,12 @@ router.post(
         xpEarned,
         completedAt: new Date(),
       });
+
+      await redisClient.del(activeSprintKey(req.userId)).catch(() => {});
+      await recordSeenQuestions(
+        req.userId,
+        formattedResponses.map((r) => r.questionId)
+      );
 
       res.json({
         message: 'Sprint evaluated successfully',
