@@ -4,6 +4,7 @@ const redisClient = require('../config/redis');
 const { User, Question, GemTransaction } = require('../models');
 const engineClient = require('./engineClient');
 const { enqueueJob, JOB_TYPES } = require('../config/queue');
+const { scoreAnswer } = require('../utils/scorer');
 
 // Active live battle sessions in memory
 const activeBattles = new Map();
@@ -272,7 +273,10 @@ async function handleAnswerSubmit(socket, data) {
   const serverReceivedTime = Date.now();
   const timeSpentMs = Math.max(100, serverReceivedTime - session.questionStartTime);
 
-  const isCorrect = String(answer).trim() === String(currentQ.correctAnswer).trim();
+  // Evaluate DB questions via shared scorer (honoring numerical tolerance) while keeping fallback bq1..bq3 compatibility
+  const isCorrect = currentQ.type
+    ? scoreAnswer(currentQ, answer).correct
+    : String(answer).trim() === String(currentQ.correctAnswer).trim();
 
   // Speed-weighted points: 100 base + remaining time bonus
   const points = isCorrect ? Math.round(100 + Math.max(0, 30000 - timeSpentMs) / 300) : 0;

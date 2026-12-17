@@ -1,10 +1,10 @@
 /**
  * Helper to score user answers strictly based on question type.
- * 
+ *
  * MCQ: Match option index (0-3).
- * Numerical: Match exact numeric value.
+ * Numerical: Match numeric value within question.tolerance (default 0).
  * Spatial: Match image option index (0-3).
- * 
+ *
  * @param {Object} question - The question document from DB
  * @param {string|number} userAnswer - The user's submitted answer
  * @returns {Object} { correct: boolean, correctAnswer: any }
@@ -26,13 +26,33 @@ function scoreAnswer(question, userAnswer) {
       }
       break;
 
-    case 'numerical':
+    case 'numerical': {
       correctAnswer = question.correctAnswer;
-      if (userAnswer !== null && userAnswer !== undefined && userAnswer !== '') {
-        const userNum = Number(userAnswer);
-        correct = !isNaN(userNum) && userNum === question.correctAnswer;
+      const isValidType =
+        typeof userAnswer === 'number' ||
+        (typeof userAnswer === 'string' && userAnswer.trim() !== '');
+      if (isValidType) {
+        const userNum = typeof userAnswer === 'number' ? userAnswer : Number(userAnswer);
+        const expectedNum =
+          typeof question.correctAnswer === 'number'
+            ? question.correctAnswer
+            : typeof question.correctAnswer === 'string' && question.correctAnswer.trim() !== ''
+              ? Number(question.correctAnswer)
+              : NaN;
+        const tol =
+          typeof question.tolerance === 'number' &&
+          Number.isFinite(question.tolerance) &&
+          question.tolerance >= 0
+            ? question.tolerance
+            : 0;
+        const epsilon = tol > 0 ? 1e-9 : 0;
+        correct =
+          Number.isFinite(userNum) &&
+          Number.isFinite(expectedNum) &&
+          Math.abs(userNum - expectedNum) <= tol + epsilon;
       }
       break;
+    }
 
     case 'spatial':
       correctAnswer = question.correctImageIndex;
