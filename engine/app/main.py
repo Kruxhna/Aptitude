@@ -30,6 +30,11 @@ class NextQuestionRequest(BaseModel):
     userId: str
     skillRatings: SkillRatings
     questionCount: int = Field(default=10, ge=1, le=30)
+    skillFilter: Optional[str] = None
+    skill_filter: Optional[str] = None
+    conceptId: Optional[str] = None
+    concept_id: Optional[str] = None
+    topic: Optional[str] = None
 
 
 class ResponseItem(BaseModel):
@@ -85,7 +90,17 @@ async def calculate_next(request: NextQuestionRequest):
     Uses ELO-based selection from MongoDB.
     """
     ratings_dict = request.skillRatings.model_dump()
-    question_ids = await select_questions(ratings_dict, request.questionCount)
+    skill_filter = (request.skillFilter or request.skill_filter or "").strip().lower() or None
+    concept_id = (request.conceptId or request.concept_id or "").strip() or None
+    topic = (request.topic or "").strip() or None
+
+    question_ids = await select_questions(
+        ratings_dict,
+        request.questionCount,
+        skill_filter=skill_filter,
+        concept_id=concept_id,
+        topic=topic,
+    )
     
     return {
         "questionIds": question_ids,

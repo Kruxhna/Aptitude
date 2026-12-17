@@ -8,6 +8,7 @@
     "dev": "nodemon src/index.js",
     "start": "node src/index.js",
     "seed": "node src/scripts/seed.js",
+    "seed:reset": "node src/scripts/seed.js --reset",
     "seed:placement": "node src/scripts/seedPlacement.js",
     "seed:all": "node src/scripts/seed.js && node src/scripts/seedPlacement.js",
     "generate:verbal": "node src/scripts/generate-questions.js --skill verbal --count 100",

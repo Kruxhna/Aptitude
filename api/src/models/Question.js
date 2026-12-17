@@ -48,8 +48,9 @@ const questionSchema = new Schema(
       level3: { type: String },
     },
 
-    // Reference to the MicroLesson concept this question belongs to
+    // Reference to the MicroLesson concept / path topic this question belongs to
     conceptId: { type: String, index: true },
+    topic: { type: String, index: true },
 
     // Par time for speed bonus calculation (overrides hardcoded 30s in engine)
     parTimeSeconds: { type: Number, default: 30 },

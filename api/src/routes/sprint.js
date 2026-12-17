@@ -7,6 +7,7 @@ const { scoreAnswer } = require('../utils/scorer');
 const gamification = require('../services/gamification');
 const leagueService = require('../services/leagueService');
 const { getSprintModeConfig } = require('../config/sprintModes');
+const { getNodeQuestionFilter } = require('../config/pathTopology');
 const { enqueueJob, JOB_TYPES } = require('../config/queue');
 const { sprintSubmitLimiter } = require('../middleware/rateLimiter');
 const { requireIdempotency } = require('../middleware/idempotency');
@@ -24,6 +25,71 @@ function normalizeRatings(raw = {}) {
   return out;
 }
 
+function orderByIds(docs, orderedIds) {
+  const indexMap = new Map(orderedIds.map((id, idx) => [String(id), idx]));
+  return [...docs].sort(
+    (a, b) => (indexMap.get(String(a._id)) ?? 0) - (indexMap.get(String(b._id)) ?? 0)
+  );
+}
+
+async function fetchTopicMatchedFallback(nodeFilter, targetCount, existingQuestions = []) {
+  const selected = [...existingQuestions];
+  const seenIds = () => selected.map((q) => q._id);
+  const topicValues = [...new Set([nodeFilter.conceptId, nodeFilter.topic].filter(Boolean))];
+
+  // Tier 1: Exact skill + conceptId/topic match
+  if (topicValues.length > 0 && selected.length < targetCount) {
+    const tier1 = await Question.aggregate([
+      {
+        $match: {
+          active: true,
+          skill: nodeFilter.skill,
+          _id: { $nin: seenIds() },
+          $or: [
+            { conceptId: { $in: topicValues } },
+            { topic: { $in: topicValues } },
+          ],
+        },
+      },
+      { $sample: { size: targetCount - selected.length } },
+    ]);
+    selected.push(...tier1);
+  }
+
+  // Tier 2: Same-skill graceful fallback (only if exact-topic pool < targetCount)
+  if (selected.length < targetCount && nodeFilter.skill) {
+    const tier2 = await Question.aggregate([
+      {
+        $match: {
+          active: true,
+          skill: nodeFilter.skill,
+          _id: { $nin: seenIds() },
+        },
+      },
+      { $sample: { size: targetCount - selected.length } },
+    ]);
+    selected.push(...tier2);
+  }
+
+  // Tier 3: Last-resort general fallback ONLY when zero same-skill questions exist
+  if (selected.length === 0) {
+    console.warn(
+      `[Sprint] Zero active questions found for skill="${nodeFilter.skill}" (nodeId="${nodeFilter.nodeId}"); falling back to general pool.`
+    );
+    const tier3 = await Question.aggregate([
+      { $match: { active: true } },
+      { $sample: { size: targetCount } },
+    ]);
+    selected.push(...tier3);
+  } else if (selected.length < targetCount) {
+    console.warn(
+      `[Sprint] Sparse pool for skill="${nodeFilter.skill}" (nodeId="${nodeFilter.nodeId}"): returned ${selected.length}/${targetCount} same-skill questions.`
+    );
+  }
+
+  return selected;
+}
+
 /**
  * GET /api/sprint
  * Generate a new sprint of questions for the current user.
@@ -33,6 +99,14 @@ router.get('/api/sprint', async (req, res, next) => {
     const type = VALID_SPRINT_TYPES.has(req.query.type) ? req.query.type : 'standard';
     const mode = VALID_MODES.has(req.query.mode) ? req.query.mode : 'test';
     const modeConfig = getSprintModeConfig(mode);
+    const rawNodeId =
+      typeof req.query.nodeId === 'string' && req.query.nodeId.trim()
+        ? req.query.nodeId.trim()
+        : null;
+    const nodeFilter = rawNodeId ? getNodeQuestionFilter(rawNodeId) : null;
+    if (rawNodeId && !nodeFilter) {
+      console.warn(`[Sprint] Unknown nodeId "${rawNodeId}", falling back to general sprint`);
+    }
 
     let questionCount = 10;
     if (type === 'quick') questionCount = 5;
@@ -42,22 +116,36 @@ router.get('/api/sprint', async (req, res, next) => {
     const user = await User.findById(req.userId, 'elo').lean();
     if (!user) return res.status(404).json({ error: 'User not found' });
 
-    // 2. Call adaptive engine if in test mode, or fetch standard distribution for learn mode
+    // 2. Call adaptive engine if in test mode, then run topic/skill-aware fallback as needed
     let questions = [];
 
     if (modeConfig.updateElo) {
+      const engineOptions = nodeFilter
+        ? {
+            skillFilter: nodeFilter.skill,
+            conceptId: nodeFilter.conceptId,
+            topic: nodeFilter.topic,
+          }
+        : undefined;
+
       const engineResponse = await engineClient.calculateNext(
         req.userId.toString(),
         user.elo,
-        questionCount
+        questionCount,
+        engineOptions
       );
 
       if (engineResponse.questionIds && engineResponse.questionIds.length > 0) {
-        questions = await Question.find({ _id: { $in: engineResponse.questionIds } }).lean();
+        const fetched = await Question.find({ _id: { $in: engineResponse.questionIds } }).lean();
+        questions = orderByIds(fetched, engineResponse.questionIds);
       }
     }
 
-    if (questions.length === 0) {
+    if (nodeFilter) {
+      if (questions.length < questionCount) {
+        questions = await fetchTopicMatchedFallback(nodeFilter, questionCount, questions);
+      }
+    } else if (questions.length === 0) {
       questions = await Question.aggregate([
         { $match: { active: true } },
         { $sample: { size: questionCount } },
@@ -99,7 +187,10 @@ router.get('/api/sprint', async (req, res, next) => {
       questionIds: questions.map((q) => q._id.toString()),
       sprintType: type,
       mode,
-      nodeId: req.query.nodeId || null,
+      nodeId: rawNodeId,
+      skillFilter: nodeFilter?.skill || null,
+      conceptId: nodeFilter?.conceptId || null,
+      topic: nodeFilter?.topic || null,
       createdAt: Date.now(),
     };
 
