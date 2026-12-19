@@ -2,8 +2,16 @@ import { create } from 'zustand';
 import { persist, createJSONStorage } from 'zustand/middleware';
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import { api, UserMeResponse } from '../api';
+import { normalizeCostumeId } from '../mascot/types';
 
-export type CostumeId = 'DEFAULT' | 'SPACE_HELMET' | 'WIZARD_HAT' | 'GOLDEN_CROWN' | string;
+export type CostumeId =
+  | 'DEFAULT'
+  | 'SPACE_HELMET'
+  | 'WIZARD_HAT'
+  | 'GOLDEN_CROWN'
+  | 'NERD_GLASSES'
+  | 'SUPERHERO_CAPE'
+  | string;
 
 export interface UserElo {
   [key: string]: number;
@@ -41,6 +49,7 @@ export interface UserState {
   optimisticResetStreak: () => void;
   setActiveCostume: (costumeId: CostumeId) => void;
   setUnlockedCostumes: (costumes: CostumeId[]) => void;
+  setGems: (gems: number) => void;
   setPendingSync: (isPending: boolean) => void;
   fetchUserProfile: () => Promise<void>;
   resetUser: () => void;
@@ -95,9 +104,17 @@ export const useUserStore = create<UserState>()(
           activeBoosts: user.activeBoosts ?? get().activeBoosts,
           achievements: user.achievements ?? get().achievements,
           currentLeague: user.currentLeague || get().currentLeague,
-          activeCostume: (user.mascot?.activeCostume as CostumeId) || get().activeCostume,
-          unlockedCostumes:
-            (user.mascot?.unlockedCostumes as CostumeId[]) || get().unlockedCostumes,
+          activeCostume: user.mascot?.activeCostume
+            ? normalizeCostumeId(user.mascot.activeCostume)
+            : get().activeCostume,
+          unlockedCostumes: user.mascot?.unlockedCostumes
+            ? ([
+                ...new Set([
+                  'DEFAULT' as CostumeId,
+                  ...user.mascot.unlockedCostumes.map((id) => normalizeCostumeId(id)),
+                ]),
+              ] as CostumeId[])
+            : get().unlockedCostumes,
           lastActiveAt: user.lastActiveAt || get().lastActiveAt,
           isLoading: false,
         });
@@ -156,6 +173,10 @@ export const useUserStore = create<UserState>()(
 
       setUnlockedCostumes: (costumes: CostumeId[]) => {
         set({ unlockedCostumes: costumes });
+      },
+
+      setGems: (gems: number) => {
+        set({ gems: Math.max(0, gems) });
       },
 
       setPendingSync: (isPending: boolean) => {

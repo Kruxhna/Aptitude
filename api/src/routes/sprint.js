@@ -1,12 +1,13 @@
 const express = require('express');
 const mongoose = require('mongoose');
 const router = express.Router();
-const { User, Question, QuizSession, Friend, GemTransaction } = require('../models');
+const { User, Question, QuizSession, Friend } = require('../models');
 const engineClient = require('../services/engineClient');
 const redisClient = require('../config/redis');
 const { scoreAnswer } = require('../utils/scorer');
 const gamification = require('../services/gamification');
 const leagueService = require('../services/leagueService');
+const { creditGems } = require('../services/economyService');
 const { getSprintModeConfig } = require('../config/sprintModes');
 const { getNodeQuestionFilter } = require('../config/pathTopology');
 const { enqueueJob, JOB_TYPES } = require('../config/queue');
@@ -43,6 +44,31 @@ function normalizeRatings(raw = {}) {
 function toPlainExplanations(raw) {
   if (!raw) return null;
   return raw instanceof Map ? Object.fromEntries(raw) : raw;
+}
+
+/**
+ * Compute Gem reward for a completed sprint from the declarative mode config.
+ * - Learn mode: awardsGems=false -> 0
+ * - Ranked test mode: gemRewardPerStreak * current daily streak
+ * - Battle mode win rewards are handled by battleEngine (BATTLE_WIN); no
+ *   per-streak completion reward is configured here.
+ */
+function computeGemsEarned(modeConfig, streakCount) {
+  if (!modeConfig || !modeConfig.awardsGems) return 0;
+
+  const perStreak = Number(modeConfig.gemRewardPerStreak);
+  if (Number.isFinite(perStreak) && perStreak > 0) {
+    const safeStreak = Math.max(0, Math.floor(Number(streakCount) || 0));
+    const reward = perStreak * safeStreak;
+    return Number.isFinite(reward) && reward > 0 ? Math.floor(reward) : 0;
+  }
+
+  const baseReward = Number(modeConfig.gemCompletionReward ?? modeConfig.baseGemReward ?? 0);
+  if (Number.isFinite(baseReward) && baseReward > 0) {
+    return Math.floor(baseReward);
+  }
+
+  return 0;
 }
 
 function orderByIds(docs, orderedIds) {
@@ -461,6 +487,10 @@ router.post(
       user.xpTotal = (user.xpTotal || 0) + xpEarned;
       user.weeklyXP = (user.weeklyXP || 0) + xpEarned;
 
+      // Ranked Sprint Gem reward (never affects xpTotal)
+      const streakCount = Math.max(0, Math.floor(Number(user.streak.current) || 0));
+      const gemsEarned = computeGemsEarned(modeConfig, streakCount);
+
       // Leaderboard Updates (Unified source of truth via leagueService)
       const tier = user.currentLeague || 'Bronze';
       const leagueId = tier;
@@ -544,7 +574,7 @@ router.post(
       });
 
       // Save Quiz Session Document
-      await QuizSession.create({
+      const quizSession = await QuizSession.create({
         userId: req.userId,
         sprintType,
         mode,
@@ -562,6 +592,23 @@ router.post(
         completedAt: new Date(),
       });
 
+      // Credit ranked sprint Gem rewards with audit logging
+      let totalGems = user.gems || 0;
+      if (gemsEarned > 0) {
+        const { user: creditedUser } = await creditGems({
+          userId: req.userId,
+          amount: gemsEarned,
+          reason: 'SPRINT_REWARD',
+          metadata: {
+            sessionId: quizSession._id,
+            mode,
+            sprintType,
+            streakCount,
+          },
+        });
+        totalGems = creditedUser.gems;
+      }
+
       await redisClient.del(activeSprintKey(req.userId)).catch(() => {});
       await recordSeenQuestions(
         req.userId,
@@ -577,6 +624,9 @@ router.post(
         xpEarned,
         xpMultiplier,
         xpTotal: user.xpTotal,
+        gemsEarned,
+        gems: totalGems,
+        totalGems,
         streak: {
           current: user.streak.current,
           currentStreak: user.streak.current,

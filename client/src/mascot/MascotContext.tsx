@@ -8,11 +8,21 @@ import React, {
   ReactNode,
 } from 'react';
 import AsyncStorage from '@react-native-async-storage/async-storage';
-import { MascotEmotion, CostumeId, MascotState } from './types';
+import { MascotEmotion, CostumeId, MascotState, normalizeCostumeId } from './types';
 import { api } from '../api';
+import { useUserStore } from '../stores/useUserStore';
 
 const MASCOT_STORAGE_KEY = '@gate_aptitude_mascot_prefs_v1';
 const INACTIVITY_THRESHOLD_MS = 48 * 60 * 60 * 1000; // 48 Hours in milliseconds
+
+function normalizeUnlockedList(raw: unknown): CostumeId[] {
+  const list = Array.isArray(raw) ? raw : ['DEFAULT'];
+  const normalized = list
+    .filter((id): id is string => typeof id === 'string' && id.length > 0)
+    .map((id) => normalizeCostumeId(id));
+  if (!normalized.includes('DEFAULT')) normalized.unshift('DEFAULT');
+  return [...new Set(normalized)];
+}
 
 export interface MascotContextValue {
   emotion: MascotEmotion;
@@ -21,7 +31,9 @@ export interface MascotContextValue {
   isSleeping: boolean;
   setEmotion: (emotion: MascotEmotion, durationMs?: number) => void;
   equipCostume: (costumeId: CostumeId) => Promise<boolean>;
-  purchaseCostume: (costumeId: CostumeId) => Promise<{ success: boolean; message?: string }>;
+  purchaseCostume: (
+    costumeId: CostumeId
+  ) => Promise<{ success: boolean; message?: string; gems?: number }>;
   wakeUpMascot: () => void;
   refreshMascotState: () => Promise<void>;
 }
@@ -43,8 +55,12 @@ export function MascotProvider({ children }: { children: ReactNode }) {
         const cached = await AsyncStorage.getItem(MASCOT_STORAGE_KEY);
         if (cached) {
           const parsed = JSON.parse(cached);
-          if (parsed.activeCostume) setActiveCostume(parsed.activeCostume);
-          if (Array.isArray(parsed.unlockedCostumes)) setUnlockedCostumes(parsed.unlockedCostumes);
+          if (parsed.activeCostume) {
+            setActiveCostume(normalizeCostumeId(parsed.activeCostume));
+          }
+          if (Array.isArray(parsed.unlockedCostumes)) {
+            setUnlockedCostumes(normalizeUnlockedList(parsed.unlockedCostumes));
+          }
         }
       } catch (e) {
         console.warn('Failed to load cached mascot state:', e);
@@ -61,8 +77,8 @@ export function MascotProvider({ children }: { children: ReactNode }) {
       if (user) {
         // Sync costume data
         if (user.mascot) {
-          const active = (user.mascot.activeCostume as CostumeId) || 'DEFAULT';
-          const unlocked = (user.mascot.unlockedCostumes as CostumeId[]) || ['DEFAULT'];
+          const active = normalizeCostumeId(user.mascot.activeCostume || 'DEFAULT');
+          const unlocked = normalizeUnlockedList(user.mascot.unlockedCostumes);
           setActiveCostume(active);
           setUnlockedCostumes(unlocked);
 
@@ -70,6 +86,11 @@ export function MascotProvider({ children }: { children: ReactNode }) {
             MASCOT_STORAGE_KEY,
             JSON.stringify({ activeCostume: active, unlockedCostumes: unlocked })
           );
+        }
+
+        // Sync Gem balance (XP is never spent on cosmetics)
+        if (typeof user.gems === 'number') {
+          useUserStore.getState().setGems(user.gems);
         }
 
         // Check 48h+ Inactivity Trigger for SLEEPING_ZZZ
@@ -121,15 +142,16 @@ export function MascotProvider({ children }: { children: ReactNode }) {
   // ── Equip Costume ───────────────────────────────────────────
   const equipCostume = useCallback(
     async (costumeId: CostumeId): Promise<boolean> => {
+      const normalized = normalizeCostumeId(costumeId);
       try {
-        setActiveCostume(costumeId);
+        setActiveCostume(normalized);
         await AsyncStorage.setItem(
           MASCOT_STORAGE_KEY,
-          JSON.stringify({ activeCostume: costumeId, unlockedCostumes })
+          JSON.stringify({ activeCostume: normalized, unlockedCostumes })
         );
 
         // Sync with API in background
-        await api.equipCostume(costumeId);
+        await api.equipCostume(normalized);
         return true;
       } catch (err) {
         console.warn('Failed to equip costume on server:', err);
@@ -141,22 +163,29 @@ export function MascotProvider({ children }: { children: ReactNode }) {
 
   // ── Purchase Costume ────────────────────────────────────────
   const purchaseCostume = useCallback(
-    async (costumeId: CostumeId): Promise<{ success: boolean; message?: string }> => {
+    async (
+      costumeId: CostumeId
+    ): Promise<{ success: boolean; message?: string; gems?: number }> => {
+      const normalized = normalizeCostumeId(costumeId);
       try {
-        const res = await api.purchaseCostume(costumeId);
+        const res = await api.purchaseCostume(normalized);
         if (res.success) {
-          const nextUnlocked = (res.unlockedCostumes as CostumeId[]) || [
-            ...unlockedCostumes,
-            costumeId,
-          ];
+          const nextUnlocked = normalizeUnlockedList(
+            res.unlockedCostumes || [...unlockedCostumes, normalized]
+          );
           setUnlockedCostumes(nextUnlocked);
-          setActiveCostume(costumeId);
+          setActiveCostume(normalized);
+
+          if (typeof res.gems === 'number') {
+            // Purchases spend Gems only; XP is strictly non-spendable.
+            useUserStore.getState().setGems(res.gems);
+          }
 
           await AsyncStorage.setItem(
             MASCOT_STORAGE_KEY,
-            JSON.stringify({ activeCostume: costumeId, unlockedCostumes: nextUnlocked })
+            JSON.stringify({ activeCostume: normalized, unlockedCostumes: nextUnlocked })
           );
-          return { success: true, message: res.message };
+          return { success: true, message: res.message, gems: res.gems };
         }
         return { success: false, message: 'Could not complete purchase' };
       } catch (err: any) {

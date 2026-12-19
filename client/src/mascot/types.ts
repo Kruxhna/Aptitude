@@ -7,19 +7,33 @@ export type MascotEmotion =
 
 export type CostumeId =
   | 'DEFAULT'
-  | 'GRAD_CAP'
+  | 'GOLDEN_CROWN'
   | 'NERD_GLASSES'
   | 'SUPERHERO_CAPE'
   | 'WIZARD_HAT'
-  | 'ASTRONAUT_HELMET';
+  | 'SPACE_HELMET';
+
+/**
+ * Legacy costume IDs persisted in older client caches mapped to canonical IDs.
+ */
+export const COSTUME_ID_ALIASES: Record<string, CostumeId> = {
+  ASTRONAUT_HELMET: 'SPACE_HELMET',
+  GRAD_CAP: 'GOLDEN_CROWN',
+};
+
+export function normalizeCostumeId(costumeId?: string | null): CostumeId {
+  if (!costumeId) return 'DEFAULT';
+  return (COSTUME_ID_ALIASES[costumeId] || costumeId) as CostumeId;
+}
 
 export interface CostumeCatalogItem {
   id: CostumeId;
   name: string;
   description: string;
-  priceXP: number;
+  priceGems: number;
   icon: string;
   category: 'HEAD' | 'FACE' | 'BACK';
+  slot?: 'HEAD' | 'FACE' | 'BACK';
   isUnlocked: boolean;
   isEquipped: boolean;
 }

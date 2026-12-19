@@ -64,6 +64,7 @@ export interface UserMeResponse {
   currentStreak?: number;
   totalXp?: number;
   xpTotal?: number;
+  gems?: number;
   elo?: Record<string, number>;
   streak?: {
     current: number;
@@ -197,6 +198,9 @@ export interface SprintSubmissionResponse {
   xpEarned: number;
   xpMultiplier: number;
   xpTotal: number;
+  gemsEarned?: number;
+  gems?: number;
+  totalGems?: number;
   streak: { current: number; freezesAvailable: number; freezeUsed?: boolean; [key: string]: any };
   eloBefore: Record<string, number>;
   eloAfter: Record<string, number>;
@@ -281,9 +285,10 @@ export interface CostumeItem {
   id: string;
   name: string;
   description: string;
-  priceXP: number;
+  priceGems: number;
   icon: string;
   category: 'HEAD' | 'FACE' | 'BACK';
+  slot?: 'HEAD' | 'FACE' | 'BACK';
   isUnlocked: boolean;
   isEquipped: boolean;
 }
@@ -292,21 +297,23 @@ export interface CostumeCatalogResponse {
   costumes: CostumeItem[];
   activeCostume: string;
   unlockedCostumes: string[];
-  xpBalance: number;
+  gems: number;
 }
 
 export interface PurchaseCostumeResponse {
   success: boolean;
   message: string;
+  item?: CostumeItem;
   unlockedCostumes: string[];
   activeCostume: string;
-  xpBalance: number;
+  gems: number;
 }
 
 export interface EquipCostumeResponse {
   success: boolean;
   activeCostume: string;
   unlockedCostumes: string[];
+  gems?: number;
 }
 
 // ─── Offline Fallback Sprint Generator ─────────────────────────

@@ -100,13 +100,20 @@ export default function SprintResultsScreen() {
         </Text>
       </View>
 
-      {/* ── XP & Streak Row ── */}
+      {/* ── XP, Gems & Streak Row ── */}
       <View style={styles.metricsRow}>
         <View style={styles.metricCard}>
           <Text style={styles.metricEmoji}>⚡</Text>
           <Text style={styles.metricValue}>+{resultsData.xpEarned}</Text>
           <Text style={styles.metricLabel}>XP Earned</Text>
         </View>
+        {(resultsData.gemsEarned || 0) > 0 && (
+          <View style={styles.metricCard}>
+            <Text style={styles.metricEmoji}>💎</Text>
+            <Text style={styles.metricValue}>+{resultsData.gemsEarned}</Text>
+            <Text style={styles.metricLabel}>Gems Earned</Text>
+          </View>
+        )}
         <View style={styles.metricCard}>
           <Text style={styles.metricEmoji}>🔥</Text>
           <Text style={styles.metricValue}>

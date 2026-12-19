@@ -15,6 +15,7 @@ import { SprintyMascot } from '../components/SprintyMascot';
 import { CostumeId } from '../mascot/types';
 import { useMascot } from '../mascot/MascotContext';
 import { useFeedback } from '../services/FeedbackProvider';
+import { useUserStore } from '../stores/useUserStore';
 import { colors, duo } from '../theme';
 
 export default function WardrobeScreen() {
@@ -24,7 +25,7 @@ export default function WardrobeScreen() {
 
   const [loading, setLoading] = useState(true);
   const [costumes, setCostumes] = useState<CostumeItem[]>([]);
-  const [xpBalance, setXpBalance] = useState<number>(0);
+  const [gemBalance, setGemBalance] = useState<number>(0);
   const [selectedPreviewCostume, setSelectedPreviewCostume] = useState<CostumeId>(
     mascot.activeCostume || 'DEFAULT'
   );
@@ -36,7 +37,9 @@ export default function WardrobeScreen() {
       const data = await api.getCostumeCatalog();
       if (data && Array.isArray(data.costumes)) {
         setCostumes(data.costumes);
-        setXpBalance(data.xpBalance);
+        const gems = typeof data.gems === 'number' ? data.gems : 0;
+        setGemBalance(gems);
+        useUserStore.getState().setGems(gems);
       }
     } catch (err) {
       console.warn('Failed to load costume catalog:', err);
@@ -71,12 +74,12 @@ export default function WardrobeScreen() {
   };
 
   const handlePurchase = async (costume: CostumeItem) => {
-    if (xpBalance < costume.priceXP) {
+    if (gemBalance < costume.priceGems) {
       feedback.haptics.errorNotification();
       feedback.audio.wrong();
       Alert.alert(
-        'Insufficient XP',
-        `You need ${costume.priceXP} XP to unlock ${costume.name}. Complete more daily sprints to earn XP!`,
+        'Insufficient Gems',
+        `You need ${costume.priceGems} Gems to unlock ${costume.name}. Complete ranked sprints to earn Gems!`,
         [{ text: 'OK' }]
       );
       return;
@@ -90,7 +93,12 @@ export default function WardrobeScreen() {
       if (res.success) {
         feedback.haptics.correctAnswerCombo();
         feedback.audio.levelUp();
-        setXpBalance((prev) => prev - costume.priceXP);
+        const nextGems =
+          typeof res.gems === 'number'
+            ? res.gems
+            : Math.max(0, gemBalance - costume.priceGems);
+        setGemBalance(nextGems);
+        useUserStore.getState().setGems(nextGems);
         setCostumes((prev) =>
           prev.map((c) =>
             c.id === costume.id
@@ -131,8 +139,8 @@ export default function WardrobeScreen() {
         </TouchableOpacity>
         <Text style={styles.headerTitle}>SPRINTY Wardrobe</Text>
         <View style={styles.xpPill}>
-          <Text style={styles.xpIcon}>⚡</Text>
-          <Text style={styles.xpText}>{xpBalance.toLocaleString()} XP</Text>
+          <Text style={styles.xpIcon}>💎</Text>
+          <Text style={styles.xpText}>{gemBalance.toLocaleString()} Gems</Text>
         </View>
       </View>
 
@@ -187,7 +195,7 @@ export default function WardrobeScreen() {
                   <ActivityIndicator color="#FFFFFF" />
                 ) : (
                   <Text style={styles.unlockBtnText}>
-                    🔓 UNLOCK ({activeCostumeItem?.priceXP || 500} XP)
+                    🔓 UNLOCK (💎 {activeCostumeItem?.priceGems ?? 0} Gems)
                   </Text>
                 )}
               </TouchableOpacity>
@@ -248,7 +256,7 @@ export default function WardrobeScreen() {
                     </View>
                   ) : (
                     <View style={styles.statusBadgeLocked}>
-                      <Text style={styles.statusTextLocked}>⚡ {item.priceXP}</Text>
+                      <Text style={styles.statusTextLocked}>💎 {item.priceGems}</Text>
                     </View>
                   )}
                 </TouchableOpacity>

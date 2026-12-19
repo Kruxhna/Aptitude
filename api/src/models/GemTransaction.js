@@ -7,6 +7,7 @@ const TRANSACTION_REASONS = [
   'BATTLE_WIN',
   'DAILY_REWARD',
   'STREAK_BONUS',
+  'SPRINT_REWARD',
   'ADMIN_ADJUSTMENT',
 ];
 
@@ -33,6 +34,10 @@ const gemTransactionSchema = new Schema({
   balanceAfter: {
     type: Number,
     required: true,
+  },
+  metadata: {
+    type: Schema.Types.Mixed,
+    default: null,
   },
   createdAt: {
     type: Date,

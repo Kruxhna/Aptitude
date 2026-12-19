@@ -20,7 +20,7 @@ import Animated, {
   cancelAnimation,
 } from 'react-native-reanimated';
 import { SpriteAnimator } from './SpriteAnimator';
-import { MascotEmotion, CostumeId } from '../mascot/types';
+import { MascotEmotion, CostumeId, normalizeCostumeId } from '../mascot/types';
 import { useMascot } from '../mascot/MascotContext';
 import { colors, duo } from '../theme';
 
@@ -56,7 +56,9 @@ export function SprintyMascot({
 }: SprintyMascotProps) {
   const mascotContext = useMascot();
   const currentEmotion = overrideEmotion || mascotContext.emotion || 'IDLE_HOVER';
-  const activeCostume = overrideCostume || mascotContext.activeCostume || 'DEFAULT';
+  const activeCostume = normalizeCostumeId(
+    overrideCostume || mascotContext.activeCostume || 'DEFAULT'
+  );
 
   const config = SIZE_CONFIG[size];
 
@@ -270,9 +272,9 @@ export function SprintyMascot({
           />
 
           {/* ── Layer 3: Head/Face Costume Accessories ── */}
-          {activeCostume === 'GRAD_CAP' && (
+          {activeCostume === 'GOLDEN_CROWN' && (
             <View style={[styles.headAccessory, { top: -config.height * 0.22 }]}>
-              <Text style={{ fontSize: 26 * config.accessoryScale }}>🎓</Text>
+              <Text style={{ fontSize: 26 * config.accessoryScale }}>👑</Text>
             </View>
           )}
 
@@ -288,7 +290,7 @@ export function SprintyMascot({
             </View>
           )}
 
-          {activeCostume === 'ASTRONAUT_HELMET' && (
+          {activeCostume === 'SPACE_HELMET' && (
             <View style={[styles.headAccessory, { top: -config.height * 0.1 }]}>
               <Text style={{ fontSize: 26 * config.accessoryScale }}>🧑‍🚀</Text>
             </View>

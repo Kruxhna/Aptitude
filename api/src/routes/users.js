@@ -22,6 +22,7 @@ router.get('/api/users/me', async (req, res, next) => {
       displayName: user.displayName,
       elo: user.elo,
       xpTotal: user.xpTotal,
+      gems: user.gems || 0,
       currentLeague: user.currentLeague,
       streak: {
         current: user.streak?.current ?? 0,
