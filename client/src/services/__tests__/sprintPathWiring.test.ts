@@ -1,10 +1,12 @@
 const mockGet = jest.fn();
 const mockPost = jest.fn();
+const mockPatch = jest.fn();
 
 jest.mock('axios', () => ({
   create: () => ({
     get: (...args: any[]) => mockGet(...args),
     post: (...args: any[]) => mockPost(...args),
+    patch: (...args: any[]) => mockPatch(...args),
   }),
 }));
 
@@ -57,5 +59,22 @@ describe('api.getSprint nodeId query wiring', () => {
 
     expect(session.sprintId.startsWith('offline_sprint_')).toBe(true);
     expect(session.isOfflineFallback).toBe(true);
+  });
+
+  test('api.updateUserProfile sends only the profile patch to the protected endpoint', async () => {
+    mockPatch.mockResolvedValueOnce({
+      data: {
+        displayName: 'Arjun',
+        timezone: 'Asia/Kolkata',
+        dailyGoal: 30,
+        dailyXPTarget: 75,
+        socialOptOut: { friendLeaderboard: true },
+      },
+    });
+
+    const result = await api.updateUserProfile({ displayName: 'Arjun', dailyGoal: 30 });
+
+    expect(mockPatch).toHaveBeenCalledWith('/users/profile', { displayName: 'Arjun', dailyGoal: 30 });
+    expect(result.displayName).toBe('Arjun');
   });
 });

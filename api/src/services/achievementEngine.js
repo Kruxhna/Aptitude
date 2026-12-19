@@ -84,7 +84,7 @@ function evaluateAchievements(user, sessionResult = {}, context = {}) {
   }
 
   // 2. Speed Demon Check (100% accuracy, average speed < 50% par time)
-  if (!existingIds.has('SPEED_DEMON')) {
+  if (!existingIds.has('SPEED_DEMON') && !context.timingFlagged) {
     if (sessionResult.accuracy === 1.0 && sessionResult.totalQuestions >= 5) {
       const avgTimeMs = sessionResult.results?.reduce((sum, r) => sum + (r.timeMs || 0), 0) / (sessionResult.totalQuestions || 1);
       if (avgTimeMs > 0 && avgTimeMs < 12000) {

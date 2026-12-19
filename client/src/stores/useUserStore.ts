@@ -32,7 +32,12 @@ export interface UserState {
   gems: number;
   inventory: Array<{ itemId: string; quantity: number }>;
   activeBoosts: Array<{ boostType: string; expiresAt: string; multiplier: number }>;
-  achievements: Array<{ id: string; title: string; icon: string; gemReward: number; unlockedAt: string }>;
+  achievements: Array<{ id: string; title?: string; icon?: string; gemReward?: number; unlockedAt?: string }>;
+  timezone: string;
+  dailyGoal: number;
+  dailyXPTarget: number;
+  battleStats: { wins: number; losses: number; draws: number; totalBattles: number };
+  socialOptOut: { friendLeaderboard: boolean; battles: boolean; clubVisibility: boolean };
   activeCostume: CostumeId;
   unlockedCostumes: CostumeId[];
   currentLeague: string;
@@ -72,6 +77,11 @@ const DEFAULT_USER_STATE = {
   inventory: [],
   activeBoosts: [],
   achievements: [],
+  timezone: 'UTC',
+  dailyGoal: 20,
+  dailyXPTarget: 50,
+  battleStats: { wins: 0, losses: 0, draws: 0, totalBattles: 0 },
+  socialOptOut: { friendLeaderboard: false, battles: false, clubVisibility: false },
   activeCostume: 'DEFAULT' as CostumeId,
   unlockedCostumes: ['DEFAULT'] as CostumeId[],
   currentLeague: 'Bronze',
@@ -103,6 +113,15 @@ export const useUserStore = create<UserState>()(
           inventory: user.inventory ?? get().inventory,
           activeBoosts: user.activeBoosts ?? get().activeBoosts,
           achievements: user.achievements ?? get().achievements,
+          timezone: user.timezone ?? get().timezone,
+          dailyGoal: user.dailyGoal ?? get().dailyGoal,
+          dailyXPTarget: user.dailyXPTarget ?? get().dailyXPTarget,
+          battleStats: user.battleStats
+            ? { ...get().battleStats, ...user.battleStats, draws: user.battleStats.draws ?? get().battleStats.draws }
+            : get().battleStats,
+          socialOptOut: user.socialOptOut
+            ? { ...get().socialOptOut, ...user.socialOptOut }
+            : get().socialOptOut,
           currentLeague: user.currentLeague || get().currentLeague,
           activeCostume: user.mascot?.activeCostume
             ? normalizeCostumeId(user.mascot.activeCostume)
@@ -213,6 +232,11 @@ export const useUserStore = create<UserState>()(
         inventory: state.inventory,
         activeBoosts: state.activeBoosts,
         achievements: state.achievements,
+        timezone: state.timezone,
+        dailyGoal: state.dailyGoal,
+        dailyXPTarget: state.dailyXPTarget,
+        battleStats: state.battleStats,
+        socialOptOut: state.socialOptOut,
         activeCostume: state.activeCostume,
         unlockedCostumes: state.unlockedCostumes,
         currentLeague: state.currentLeague,

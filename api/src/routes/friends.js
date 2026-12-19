@@ -2,13 +2,15 @@ const express = require('express');
 const router = express.Router();
 const { User, Friend } = require('../models');
 const leagueService = require('../services/leagueService');
+const { validateBody, validateParams } = require('../middleware/validate');
+const { z, friendIdentifierSchema, friendRequestSchema, objectIdSchema } = require('../validation/schemas');
 
 /**
  * POST /api/friends/add
  * Send a friend request by email or username (displayName).
  * Body: { identifier: string } — email or displayName
  */
-router.post('/api/friends/add', async (req, res, next) => {
+router.post('/api/friends/add', validateBody(friendIdentifierSchema), async (req, res, next) => {
   try {
     const { identifier } = req.body;
     if (!identifier) {
@@ -68,7 +70,7 @@ router.post('/api/friends/add', async (req, res, next) => {
  * Accept a pending friend request.
  * Body: { friendRequestId: string }
  */
-router.post('/api/friends/accept', async (req, res, next) => {
+router.post('/api/friends/accept', validateBody(friendRequestSchema), async (req, res, next) => {
   try {
     const { friendRequestId } = req.body;
     if (!friendRequestId) {
@@ -102,7 +104,7 @@ router.post('/api/friends/accept', async (req, res, next) => {
  * DELETE /api/friends/:friendId
  * Remove a friend or cancel/decline a request.
  */
-router.delete('/api/friends/:friendId', async (req, res, next) => {
+router.delete('/api/friends/:friendId', validateParams(z.object({ friendId: objectIdSchema })), async (req, res, next) => {
   try {
     const { friendId } = req.params;
 

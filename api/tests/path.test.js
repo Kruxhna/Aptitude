@@ -102,6 +102,110 @@ describe('Path Topology, Topic-Matched Sprints & Idempotent Seeding', () => {
       expect(dbUser.pathProgress).toEqual([]);
     });
 
+    test('rejects direct client asserted path completion without mutating progress', async () => {
+      await User.create({
+        _id: MOCK_USER_ID,
+        authId: 'auth_direct_path_forbidden',
+        displayName: 'Direct Path User',
+        pathProgress: [],
+      });
+
+      const response = await axios.post(`${baseUrl}/api/path/complete`, {
+        nodeId: 'node-1',
+        accuracy: 1,
+      }).catch((error) => error.response);
+
+      expect(response.status).toBe(403);
+      expect(response.data.code).toBe('DIRECT_PATH_COMPLETE_FORBIDDEN');
+      expect((await User.findById(MOCK_USER_ID).lean()).pathProgress).toEqual([]);
+    });
+
+    test('rejects a sprint session for a locked node before awarding XP or progress', async () => {
+      const user = await User.create({
+        _id: MOCK_USER_ID,
+        authId: 'auth_locked_path_session',
+        displayName: 'Locked Path User',
+        pathProgress: [],
+      });
+      const question = await Question.create({
+        text: 'Locked node question',
+        type: 'numerical',
+        skill: 'verbal',
+        topic: 'Vocabulary & Synonyms',
+        difficulty: 1000,
+        explanation: 'Explanation',
+        correctAnswer: 1,
+        active: true,
+      });
+      const sprintId = 'locked-node-sprint';
+      await redisClient.set(
+        `sprint:${sprintId}`,
+        JSON.stringify({
+          userId: user._id.toString(),
+          questionIds: [question._id.toString()],
+          sprintType: 'quick',
+          mode: 'learn',
+          nodeId: 'node-2',
+          createdAt: Date.now() - 1000,
+        }),
+        'EX',
+        1800
+      );
+
+      const response = await axios.post(`${baseUrl}/api/sprint/submit`, {
+        sprintId,
+        responses: [{ questionId: question._id.toString(), answer: 1, timeMs: 1000 }],
+      }).catch((error) => error.response);
+
+      expect(response.status).toBe(403);
+      expect(response.data.code).toBe('PATH_NODE_LOCKED');
+      const unchanged = await User.findById(MOCK_USER_ID).lean();
+      expect(unchanged.xpTotal).toBe(0);
+      expect(unchanged.weeklyXP).toBe(0);
+      expect(unchanged.pathProgress).toEqual([]);
+    });
+
+    test('requires every node sprint question before recording path progress', async () => {
+      const user = await User.create({
+        _id: MOCK_USER_ID,
+        authId: 'auth_partial_path_session',
+        displayName: 'Partial Path User',
+        pathProgress: [],
+      });
+      const questions = await Question.insertMany([
+        {
+          text: 'Path question one', type: 'numerical', skill: 'quantitative',
+          topic: 'Algebra & Ratios', difficulty: 1000, explanation: 'One', correctAnswer: 1, active: true,
+        },
+        {
+          text: 'Path question two', type: 'numerical', skill: 'quantitative',
+          topic: 'Algebra & Ratios', difficulty: 1000, explanation: 'Two', correctAnswer: 2, active: true,
+        },
+      ]);
+      const sprintId = 'partial-path-sprint';
+      await redisClient.set(
+        `sprint:${sprintId}`,
+        JSON.stringify({
+          userId: user._id.toString(),
+          questionIds: questions.map((q) => q._id.toString()),
+          sprintType: 'quick',
+          mode: 'learn',
+          nodeId: 'node-1',
+          createdAt: Date.now() - 1000,
+        }),
+        'EX',
+        1800
+      );
+
+      const response = await axios.post(`${baseUrl}/api/sprint/submit`, {
+        sprintId,
+        responses: [{ questionId: questions[0]._id.toString(), answer: 1, timeMs: 1000 }],
+      }).catch((error) => error.response);
+
+      expect(response.status).toBe(400);
+      expect((await User.findById(MOCK_USER_ID).lean()).pathProgress).toEqual([]);
+    });
+
     test('transitions node-1 to PERFECT/COMPLETED and unlocks node-2 on genuine completion', async () => {
       await User.create({
         _id: MOCK_USER_ID,

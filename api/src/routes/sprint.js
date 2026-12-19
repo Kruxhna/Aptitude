@@ -9,17 +9,85 @@ const gamification = require('../services/gamification');
 const leagueService = require('../services/leagueService');
 const { creditGems } = require('../services/economyService');
 const { getSprintModeConfig } = require('../config/sprintModes');
-const { getNodeQuestionFilter } = require('../config/pathTopology');
+const { getNodeQuestionFilter, getPathNodeById } = require('../config/pathTopology');
 const { enqueueJob, JOB_TYPES } = require('../config/queue');
 const { sprintSubmitLimiter } = require('../middleware/rateLimiter');
 const { requireIdempotency } = require('../middleware/idempotency');
+const { validateBody } = require('../middleware/validate');
+const { sprintSubmitSchema } = require('../validation/schemas');
 const { getSeenQuestionIds, recordSeenQuestions } = require('../services/seenQuestions');
+const { isNodeUnlocked } = require('../services/pathProgressService');
 
 const VALID_SPRINT_TYPES = new Set(['quick', 'standard', 'deep']);
 const VALID_MODES = new Set(['learn', 'test', 'battle']);
 const SKILL_KEYS = ['verbal', 'quantitative', 'logical', 'spatial'];
 const SEEN_LIMIT = 100;
 const RECENT_SEEN_PROTECT = 15;
+const MIN_QUESTION_TIME_MS = 500;
+const MAX_QUESTION_TIME_MS = 300000;
+const CLOCK_SKEW_GRACE_MS = 2000;
+
+function sanitizeSprintTiming(responses, serverElapsedMs, clientTotalTimeMs, ranked = false) {
+  const safeElapsedMs = Math.max(0, Number(serverElapsedMs) || 0);
+  const rawTotalMs = Number.isFinite(Number(clientTotalTimeMs)) && Number(clientTotalTimeMs) > 0
+    ? Number(clientTotalTimeMs)
+    : responses.reduce((sum, response) => sum + Number(response.timeMs), 0);
+  const minPlausibleTotalMs = responses.length * MIN_QUESTION_TIME_MS;
+  const hasSubMinimumResponse = responses.some(
+    (response) => Number(response.timeMs) < MIN_QUESTION_TIME_MS
+  );
+  const instantRankedSubmission =
+    ranked &&
+    responses.length >= 2 &&
+    safeElapsedMs >= CLOCK_SKEW_GRACE_MS &&
+    safeElapsedMs < minPlausibleTotalMs;
+  const wildlyInconsistentTotal =
+    safeElapsedMs >= 5000 && rawTotalMs > 0 && rawTotalMs < safeElapsedMs * 0.25;
+
+  if ((ranked && hasSubMinimumResponse) || instantRankedSubmission || wildlyInconsistentTotal) {
+    const error = new Error('Invalid sprint timing detected');
+    error.status = 400;
+    error.code = 'ANTICHEAT_TIMING';
+    throw error;
+  }
+
+  const clamped = responses.map((response) => ({
+    ...response,
+    timeMs: Math.max(
+      MIN_QUESTION_TIME_MS,
+      Math.min(Number(response.timeMs), MAX_QUESTION_TIME_MS)
+    ),
+  }));
+  const sumEffectiveMs = clamped.reduce((sum, response) => sum + response.timeMs, 0);
+  const effectiveTotalTimeMs = Math.max(
+    sumEffectiveMs,
+    Math.min(safeElapsedMs, responses.length * MAX_QUESTION_TIME_MS)
+  );
+  const scaledResponses = effectiveTotalTimeMs > sumEffectiveMs && sumEffectiveMs > 0
+    ? clamped.map((response) => ({
+        ...response,
+        timeMs: Math.min(
+          MAX_QUESTION_TIME_MS,
+          Math.max(MIN_QUESTION_TIME_MS, response.timeMs * (effectiveTotalTimeMs / sumEffectiveMs))
+        ),
+      }))
+    : clamped;
+  const timingFlagged =
+    hasSubMinimumResponse ||
+    (safeElapsedMs > 0 && rawTotalMs < safeElapsedMs * 0.5);
+  const severeTimingFlagged =
+    hasSubMinimumResponse ||
+    (safeElapsedMs > 0 && rawTotalMs < safeElapsedMs * 0.5);
+
+  return {
+    responses: scaledResponses,
+    effectiveTotalTimeMs,
+    rawTotalMs,
+    timingFlagged,
+    severeTimingFlagged,
+    serverElapsedMs: safeElapsedMs,
+  };
+}
 
 function activeSprintKey(userId) {
   return `active_sprint:${userId}`;
@@ -340,6 +408,7 @@ router.get('/api/sprint', async (req, res, next) => {
  */
 router.post(
   '/api/sprint/submit',
+  validateBody(sprintSubmitSchema),
   sprintSubmitLimiter,
   requireIdempotency(86400),
   async (req, res, next) => {
@@ -356,8 +425,6 @@ router.post(
       if (!sessionDataStr) {
         return res.status(409).json({ error: 'Sprint session expired or already submitted' });
       }
-      await redisClient.del(`sprint:${sprintId}`);
-
       const sessionData = JSON.parse(sessionDataStr);
       if (sessionData.userId !== req.userId.toString()) {
         return res.status(403).json({ error: 'Unauthorized sprint session' });
@@ -371,18 +438,55 @@ router.post(
       const modeConfig = getSprintModeConfig(mode);
 
       // Verify responses only contain questions from this sprint
-      const sessionQuestionIds = new Set(sessionData.questionIds);
+      const sessionQuestionIds = new Set(sessionData.questionIds || []);
       if (responses.some((r) => !sessionQuestionIds.has(r.questionId))) {
         return res.status(400).json({ error: 'Responses contain questions not in this sprint session' });
       }
+      if (new Set(responses.map((response) => response.questionId)).size !== responses.length) {
+        return res.status(400).json({ error: 'Duplicate question IDs are not allowed' });
+      }
+      if (
+        sessionData.nodeId &&
+        (responses.length !== sessionQuestionIds.size ||
+          responses.some((response) => !sessionQuestionIds.has(response.questionId)))
+      ) {
+        return res.status(400).json({
+          error: 'All questions in a path sprint session must be submitted',
+          code: 'INCOMPLETE_PATH_SUBMISSION',
+        });
+      }
+
+      const serverElapsedMs = Math.max(0, Date.now() - Number(sessionData.createdAt || Date.now()));
+      const timing = sanitizeSprintTiming(
+        responses,
+        serverElapsedMs,
+        req.body.timeTotalMs,
+        mode === 'test' || mode === 'battle'
+      );
 
       // 2. Fetch user
       const user = await User.findById(req.userId);
       if (!user) return res.status(404).json({ error: 'User not found' });
 
+      if (sessionData.nodeId && !getPathNodeById(sessionData.nodeId)) {
+        const error = new Error('Unknown path node');
+        error.status = 400;
+        error.code = 'UNKNOWN_PATH_NODE';
+        return next(error);
+      }
+      if (sessionData.nodeId && !isNodeUnlocked(sessionData.nodeId, user.pathProgress)) {
+        const error = new Error('Path node is locked');
+        error.status = 403;
+        error.code = 'PATH_NODE_LOCKED';
+        return next(error);
+      }
+
       // 3. Fetch questions, score answers
       const questionIds = responses.map((r) => r.questionId);
       const questions = await Question.find({ _id: { $in: questionIds } }).lean();
+      if (questions.length !== sessionQuestionIds.size) {
+        return res.status(400).json({ error: 'One or more sprint questions are no longer available' });
+      }
       const questionMap = {};
       questions.forEach((q) => {
         questionMap[q._id.toString()] = q;
@@ -392,13 +496,13 @@ router.post(
       const formattedResponses = [];
       const bulkOps = [];
 
-      for (const r of responses) {
+      for (let responseIndex = 0; responseIndex < responses.length; responseIndex += 1) {
+        const r = responses[responseIndex];
         const q = questionMap[r.questionId];
         if (!q) continue;
 
         const answer = r.answer !== undefined ? r.answer : r.selectedAnswer;
-        const rawTimeMs = Number(r.timeMs ?? r.responseTimeMs);
-        const timeMs = Number.isFinite(rawTimeMs) && rawTimeMs >= 0 ? rawTimeMs : 0;
+        const timeMs = timing.responses[responseIndex].timeMs;
 
         const { correct, correctAnswer } = scoreAnswer(q, answer);
 
@@ -453,9 +557,11 @@ router.post(
 
         const rawRatings = engineResponse.newRatings?.ratings || engineResponse.newRatings;
         eloAfter = rawRatings ? normalizeRatings(rawRatings) : { ...eloBefore };
-        baseXp = Number.isFinite(Number(engineResponse.xpEarned))
-          ? Number(engineResponse.xpEarned)
-          : baseXp;
+         if (!timing.severeTimingFlagged) {
+           baseXp = Number.isFinite(Number(engineResponse.xpEarned))
+             ? Number(engineResponse.xpEarned)
+             : baseXp;
+         }
 
         for (const skill of SKILL_KEYS) {
           eloDeltas[skill] = Math.round(eloAfter[skill] - eloBefore[skill]);
@@ -476,7 +582,17 @@ router.post(
         xpMultiplier *= 2.0;
       }
 
-      const xpEarned = Math.round(baseXp * xpMultiplier);
+      const totalQuestionsBeforeSpeed = results.length;
+      const averageTimeMs = totalQuestionsBeforeSpeed > 0
+        ? timing.responses.reduce((sum, response) => sum + response.timeMs, 0) / totalQuestionsBeforeSpeed
+        : 0;
+      const speedBonusXp = !timing.timingFlagged &&
+        accuracyForSpeed(results) &&
+        totalQuestionsBeforeSpeed >= 5 &&
+        averageTimeMs < 12000
+        ? Math.max(1, Math.round(baseXp * 0.1))
+        : 0;
+      const xpEarned = Math.round(baseXp * xpMultiplier) + speedBonusXp;
 
       // Streak Updates
       const streakUpdates = gamification.calculateStreakUpdates(user);
@@ -519,45 +635,27 @@ router.post(
       const totalQuestions = results.length;
       const totalCorrect = results.filter((r) => r.correct).length;
       const accuracy = totalQuestions > 0 ? totalCorrect / totalQuestions : 0;
-      const computedTimeTotalMs = formattedResponses.reduce((acc, r) => acc + r.timeMs, 0);
-      const bodyTimeTotalMs = Number(req.body.timeTotalMs);
-      const timeTotalMs =
-        Number.isFinite(bodyTimeTotalMs) && bodyTimeTotalMs > 0
-          ? bodyTimeTotalMs
-          : computedTimeTotalMs > 0
-            ? computedTimeTotalMs
-            : Number.isFinite(bodyTimeTotalMs) && bodyTimeTotalMs >= 0
-              ? bodyTimeTotalMs
-              : 0;
+      const timeTotalMs = timing.effectiveTotalTimeMs;
 
       // Path Node Progress Update
-      const rawNodeId = sessionData.nodeId ?? req.body.nodeId ?? null;
+      const rawNodeId = sessionData.nodeId ?? null;
       const activeNodeId =
         rawNodeId !== null && rawNodeId !== undefined && rawNodeId !== ''
           ? String(rawNodeId)
           : null;
-      if (activeNodeId) {
-        if (!user.pathProgress) user.pathProgress = [];
-        const nodeState = accuracy >= 0.9 ? 'PERFECT' : 'COMPLETED';
-        const existingIdx = user.pathProgress.findIndex((p) => p.nodeId === activeNodeId);
-
-        if (existingIdx >= 0) {
-          user.pathProgress[existingIdx].accuracy = Math.max(user.pathProgress[existingIdx].accuracy || 0, accuracy);
-          if (nodeState === 'PERFECT') user.pathProgress[existingIdx].state = 'PERFECT';
-          user.pathProgress[existingIdx].completedAt = new Date();
-          user.pathProgress[existingIdx].timesCompleted = (user.pathProgress[existingIdx].timesCompleted || 1) + 1;
-        } else {
-          user.pathProgress.push({
-            nodeId: activeNodeId,
-            state: nodeState,
-            accuracy,
-            completedAt: new Date(),
-            timesCompleted: 1,
-          });
-        }
-      }
-
       await user.save();
+
+      let pathProgressUpdate = null;
+      if (activeNodeId && accuracy >= 0.5) {
+        const { recordVerifiedNodeCompletion } = require('../services/pathProgressService');
+        pathProgressUpdate = await recordVerifiedNodeCompletion({
+          userId: req.userId,
+          nodeId: activeNodeId,
+          accuracy,
+          xpEarned,
+          sessionId: sprintId,
+        });
+      }
 
       // 7. Async Evaluation Pipeline via BullMQ Queue (Phase 0/2 Architecture)
       enqueueJob(JOB_TYPES.ACHIEVEMENT_EVAL, {
@@ -568,9 +666,10 @@ router.post(
           totalCorrect,
           results,
         },
-        context: {
-          timestamp: new Date(),
-        },
+          context: {
+            timestamp: new Date(),
+            timingFlagged: timing.timingFlagged,
+          },
       });
 
       // Save Quiz Session Document
@@ -614,6 +713,7 @@ router.post(
         req.userId,
         formattedResponses.map((r) => r.questionId)
       );
+      await redisClient.del(`sprint:${sprintId}`);
 
       res.json({
         message: 'Sprint evaluated successfully',
@@ -627,6 +727,10 @@ router.post(
         gemsEarned,
         gems: totalGems,
         totalGems,
+        timingFlagged: timing.timingFlagged,
+        speedBonusXp,
+        effectiveTotalTimeMs: timing.effectiveTotalTimeMs,
+        pathProgressUpdate,
         streak: {
           current: user.streak.current,
           currentStreak: user.streak.current,
@@ -647,3 +751,11 @@ router.post(
 );
 
 module.exports = router;
+module.exports.MIN_QUESTION_TIME_MS = MIN_QUESTION_TIME_MS;
+module.exports.MAX_QUESTION_TIME_MS = MAX_QUESTION_TIME_MS;
+module.exports.CLOCK_SKEW_GRACE_MS = CLOCK_SKEW_GRACE_MS;
+module.exports.sanitizeSprintTiming = sanitizeSprintTiming;
+
+function accuracyForSpeed(results) {
+  return results.length > 0 && results.every((result) => result.correct);
+}

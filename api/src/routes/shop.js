@@ -5,6 +5,8 @@ const { getItemById, getAllItems } = require('../config/items');
 const { spendGemsForCosmetic, EconomyError } = require('../services/economyService');
 const { shopPurchaseLimiter } = require('../middleware/rateLimiter');
 const { requireIdempotency } = require('../middleware/idempotency');
+const { validateBody } = require('../middleware/validate');
+const { shopItemSchema } = require('../validation/schemas');
 
 /**
  * GET /api/shop/catalog
@@ -151,6 +153,7 @@ async function buyItemHandler(req, res, next) {
 
 router.post(
   '/api/shop/buy-item',
+  validateBody(shopItemSchema),
   shopPurchaseLimiter,
   requireIdempotency(86400),
   buyItemHandler
@@ -159,6 +162,7 @@ router.post(
 // Alias matching the plan / legacy naming
 router.post(
   '/api/shop/purchase',
+  validateBody(shopItemSchema),
   shopPurchaseLimiter,
   requireIdempotency(86400),
   buyItemHandler
@@ -174,7 +178,7 @@ router.post(
  *  - extends an active identical boost or appends a new boost entry
  * Concurrent requests with quantity 1 can therefore only activate once.
  */
-router.post('/api/shop/activate-boost', requireIdempotency(86400), async (req, res, next) => {
+router.post('/api/shop/activate-boost', validateBody(shopItemSchema), requireIdempotency(86400), async (req, res, next) => {
   try {
     const { itemId } = req.body || {};
     if (!itemId) {

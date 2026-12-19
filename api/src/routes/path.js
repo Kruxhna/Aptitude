@@ -2,6 +2,7 @@ const express = require('express');
 const router = express.Router();
 const { User, QuizSession } = require('../models');
 const { PATH_TOPOLOGY } = require('../config/pathTopology');
+const { recordVerifiedNodeCompletion } = require('../services/pathProgressService');
 
 // ─── Decay Threshold: 5 days in ms ──────────────────────────────
 const DECAY_THRESHOLD_MS = 5 * 24 * 60 * 60 * 1000;
@@ -115,52 +116,11 @@ router.get('/api/path/tree', async (req, res, next) => {
  * Records completion of a path node.
  * Body: { nodeId, accuracy: number, score: number }
  */
-router.post('/api/path/complete', async (req, res, next) => {
-  try {
-    const { nodeId, accuracy = 1.0 } = req.body;
-    if (!nodeId) {
-      return res.status(400).json({ error: 'nodeId is required' });
-    }
-
-    const user = await User.findById(req.userId);
-    if (!user) {
-      return res.status(404).json({ error: 'User not found' });
-    }
-
-    const state = accuracy >= 0.90 ? 'PERFECT' : 'COMPLETED';
-
-    if (!user.pathProgress) {
-      user.pathProgress = [];
-    }
-
-    const existingIndex = user.pathProgress.findIndex((p) => p.nodeId === nodeId);
-    if (existingIndex >= 0) {
-      user.pathProgress[existingIndex].state = state;
-      user.pathProgress[existingIndex].accuracy = accuracy;
-      user.pathProgress[existingIndex].completedAt = new Date();
-      user.pathProgress[existingIndex].timesCompleted = (user.pathProgress[existingIndex].timesCompleted || 1) + 1;
-    } else {
-      user.pathProgress.push({
-        nodeId,
-        state,
-        accuracy,
-        completedAt: new Date(),
-        timesCompleted: 1,
-      });
-    }
-
-    await user.save();
-
-    const computedNodes = computeNodeStates(PATH_TOPOLOGY, user.pathProgress, user.elo);
-    res.json({
-      message: 'Node completed successfully',
-      nodeId,
-      state,
-      nodes: computedNodes,
-    });
-  } catch (error) {
-    next(error);
-  }
+router.post('/api/path/complete', (req, res) => {
+  return res.status(403).json({
+    error: 'Direct path completion is disabled. Complete nodes via verified POST /api/sprint/submit.',
+    code: 'DIRECT_PATH_COMPLETE_FORBIDDEN',
+  });
 });
 
 module.exports = router;

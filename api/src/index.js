@@ -70,6 +70,7 @@ app.use((err, req, res, next) => {
   console.error('Unhandled error:', err.message);
   res.status(err.status || 500).json({
     error: err.message || 'Internal Server Error',
+    ...(err.code ? { code: err.code } : {}),
   });
 });
 

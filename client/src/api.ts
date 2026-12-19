@@ -65,6 +65,22 @@ export interface UserMeResponse {
   totalXp?: number;
   xpTotal?: number;
   gems?: number;
+  inventory?: Array<{ itemId: string; quantity: number }>;
+  activeBoosts?: Array<{ boostType: string; expiresAt: string; multiplier: number }>;
+  achievements?: Array<{
+    id: string;
+    title?: string;
+    description?: string;
+    icon?: string;
+    gemReward?: number;
+    unlockedAt?: string;
+  }>;
+  timezone?: string;
+  dailyGoal?: number;
+  dailyXPTarget?: number;
+  battleStats?: { wins: number; losses: number; draws?: number; totalBattles: number };
+  socialOptOut?: { friendLeaderboard: boolean; battles: boolean; clubVisibility: boolean };
+  preferences?: UserPreferences;
   elo?: Record<string, number>;
   streak?: {
     current: number;
@@ -207,6 +223,38 @@ export interface SprintSubmissionResponse {
   eloDeltas?: Record<string, number>;
   ratingDeltas?: Record<string, number>;
   results: SprintResult[];
+  timingFlagged?: boolean;
+  speedBonusXp?: number;
+  effectiveTotalTimeMs?: number;
+  pathProgressUpdate?: {
+    nodeId: string;
+    state: 'COMPLETED' | 'PERFECT';
+    accuracy: number;
+    xpEarned: number;
+  } | null;
+}
+
+export interface UserProfilePatch {
+  displayName?: string;
+  timezone?: string;
+  dailyGoal?: 10 | 20 | 30;
+  socialOptOut?: {
+    friendLeaderboard?: boolean;
+    battles?: boolean;
+    clubVisibility?: boolean;
+  };
+}
+
+export interface UserProfileResponse {
+  displayName: string;
+  timezone: string;
+  dailyGoal: number;
+  dailyXPTarget: number;
+  socialOptOut: {
+    friendLeaderboard: boolean;
+    battles: boolean;
+    clubVisibility: boolean;
+  };
 }
 
 export interface SprintResult {
@@ -404,6 +452,11 @@ export const api = {
         mascot: { activeCostume: 'DEFAULT', unlockedCostumes: ['DEFAULT'] },
       };
     }
+  },
+
+  updateUserProfile: async (patch: UserProfilePatch): Promise<UserProfileResponse> => {
+    const response = await apiClient.patch('/users/profile', patch);
+    return response.data;
   },
 
   getSprint: async (
@@ -621,11 +674,4 @@ export const api = {
     return response.data;
   },
 
-  completePathNode: async (
-    nodeId: string,
-    accuracy: number = 1.0
-  ): Promise<{ ok: boolean; nodes: PathNode[] }> => {
-    const response = await apiClient.post('/path/complete', { nodeId, accuracy });
-    return response.data;
-  },
 };

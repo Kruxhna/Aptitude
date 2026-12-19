@@ -7,6 +7,8 @@ const {
   normalizeCostumeId,
 } = require('../config/items');
 const { spendGemsForCosmetic, EconomyError } = require('../services/economyService');
+const { validateBody } = require('../middleware/validate');
+const { mascotCostumeSchema, mascotEquipSchema } = require('../validation/schemas');
 
 /**
  * Normalize persisted costume ownership:
@@ -72,7 +74,7 @@ router.get('/api/mascot/costumes', async (req, res, next) => {
  * Purchase and unlock a cosmetic costume with Gems.
  * Body: { costumeId: string } (also accepts itemId)
  */
-router.post('/api/mascot/costumes/purchase', async (req, res, next) => {
+router.post('/api/mascot/costumes/purchase', validateBody(mascotCostumeSchema), async (req, res, next) => {
   try {
     const requestedId = req.body?.costumeId || req.body?.itemId;
     if (!requestedId) {
@@ -120,7 +122,7 @@ router.post('/api/mascot/costumes/purchase', async (req, res, next) => {
  * Equip an unlocked costume.
  * Body: { costumeId: string }
  */
-router.post('/api/mascot/costumes/equip', async (req, res, next) => {
+router.post('/api/mascot/costumes/equip', validateBody(mascotEquipSchema), async (req, res, next) => {
   try {
     const { costumeId } = req.body || {};
     if (!costumeId) {
