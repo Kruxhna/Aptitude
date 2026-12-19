@@ -1,6 +1,7 @@
 const redisClient = require('../config/redis');
 const User = require('../models/User');
 const LeagueHistory = require('../models/LeagueHistory');
+const { DAY_MS } = require('../utils/utcDate');
 
 /**
  * League tier thresholds — weekly XP required to be IN that tier.
@@ -36,6 +37,70 @@ function computeTierForXP(weeklyXP) {
  */
 function tierIndex(tier) {
   return TIER_ORDER.indexOf(tier);
+}
+
+/**
+ * Next weekly reset boundary: upcoming Monday 00:00:00.000 UTC.
+ * Matches the BullMQ cron schedule `0 0 * * 1` (tz: UTC).
+ */
+function getNextWeeklyResetUtc(now = new Date()) {
+  const d = new Date(now.getTime());
+  const day = d.getUTCDay(); // 0 = Sun, 1 = Mon, ... 6 = Sat
+  const daysUntilMonday = day === 0 ? 1 : 8 - day;
+  return new Date(
+    Date.UTC(
+      d.getUTCFullYear(),
+      d.getUTCMonth(),
+      d.getUTCDate() + daysUntilMonday,
+      0,
+      0,
+      0,
+      0
+    )
+  );
+}
+
+/**
+ * Most recent Monday 00:00:00.000 UTC at or before `now`.
+ * This is the boundary that started the current league week.
+ */
+function getMostRecentWeeklyResetBoundaryUtc(now = new Date()) {
+  const d = new Date(now.getTime());
+  const day = d.getUTCDay(); // 0 = Sun, 1 = Mon, ...
+  const daysSinceMonday = (day + 6) % 7;
+  return new Date(
+    Date.UTC(
+      d.getUTCFullYear(),
+      d.getUTCMonth(),
+      d.getUTCDate() - daysSinceMonday,
+      0,
+      0,
+      0,
+      0
+    )
+  );
+}
+
+/**
+ * ISO week key (e.g. "2026_30") in UTC for a given date.
+ */
+function getIsoWeekKeyUtc(date = new Date()) {
+  const d = new Date(Date.UTC(date.getUTCFullYear(), date.getUTCMonth(), date.getUTCDate()));
+  const dayNum = d.getUTCDay() || 7;
+  d.setUTCDate(d.getUTCDate() + 4 - dayNum);
+  const yearStart = new Date(Date.UTC(d.getUTCFullYear(), 0, 1));
+  const weekNo = Math.ceil(((d - yearStart) / DAY_MS + 1) / 7);
+  return `${d.getUTCFullYear()}_${weekNo}`;
+}
+
+/**
+ * Identifier for the closing week handled by the current reset boundary.
+ * Stable for the whole week after a Monday 00:00 UTC reset.
+ */
+function getCurrentWeekKeyUtc(now = new Date()) {
+  const boundary = getMostRecentWeeklyResetBoundaryUtc(now);
+  const closingDate = new Date(boundary.getTime() - 1);
+  return getIsoWeekKeyUtc(closingDate);
 }
 
 /**
@@ -149,7 +214,7 @@ async function getUserRankInLeague(userId, tierName) {
 }
 
 /**
- * Weekly league recomputation — called by cron (Sunday 00:00 UTC).
+ * Weekly league recomputation — called by cron (Monday 00:00 UTC).
  *
  * For each user:
  *   1. Determine new tier from weeklyXP
@@ -157,79 +222,134 @@ async function getUserRankInLeague(userId, tierName) {
  *   3. Update User.currentLeague and push to User.leagueHistory
  *   4. Reset weeklyXP to 0
  *   5. Move user between league:{tier} ZSETs
- *   6. Reset friend_leaderboard ZSETs
+ *
+ * Idempotent per closing week: guarded by a Redis NX lock plus a
+ * LeagueHistory check so duplicate retries cannot double-apply a reset.
  */
-async function weeklyLeagueReset() {
-  const now = new Date();
-  const weekEnd = new Date(now);
-  const weekStart = new Date(now);
-  weekStart.setUTCDate(weekStart.getUTCDate() - 7);
+async function weeklyLeagueReset(now = new Date()) {
+  const boundary = getMostRecentWeeklyResetBoundaryUtc(now);
+  const weekEnd = boundary;
+  const weekStart = new Date(boundary.getTime() - 7 * DAY_MS);
+  const weekKey = getCurrentWeekKeyUtc(now);
+  const lockKey = `league_reset_lock:${weekKey}`;
 
-  // Batch process active users in chunks to avoid blocking event loop
-  const users = await User.find({ weeklyXP: { $gt: 0 } }, 'currentLeague weeklyXP').lean();
-  if (!users.length) {
-    console.log('[LeagueService] Weekly league reset completed: 0 active users');
-    return;
+  let lockAcquired = false;
+  try {
+    const lockResult = await redisClient.set(
+      lockKey,
+      '1',
+      'EX',
+      7 * 24 * 60 * 60,
+      'NX'
+    );
+    if (!lockResult) {
+      console.log(`[LeagueService] Weekly reset skipped (lock held for ${weekKey})`);
+      return { weekKey, tiersProcessed: 0, promoted: 0, relegated: 0, skipped: true };
+    }
+    lockAcquired = true;
+  } catch (err) {
+    console.warn('[LeagueService] Weekly reset lock unavailable:', err.message);
   }
 
-  const BATCH_SIZE = 100;
-  for (let i = 0; i < users.length; i += BATCH_SIZE) {
-    const batch = users.slice(i, i + BATCH_SIZE);
-    const historyDocs = [];
-    const bulkOps = [];
-    const pipeline = redisClient.pipeline ? redisClient.pipeline() : null;
+  try {
+    // Fallback idempotency guard when Redis lock is unavailable / expired.
+    const existingHistory = await LeagueHistory.exists({ weekStart, weekEnd });
+    if (existingHistory) {
+      console.log(`[LeagueService] Weekly reset skipped (already recorded for ${weekKey})`);
+      return { weekKey, tiersProcessed: 0, promoted: 0, relegated: 0, skipped: true };
+    }
 
-    for (const user of batch) {
-      const oldTier = user.currentLeague || 'Bronze';
-      const newTier = computeTierForXP(user.weeklyXP);
-      const promoted = tierIndex(newTier) > tierIndex(oldTier);
-      const demoted = tierIndex(newTier) < tierIndex(oldTier);
+    // Batch process active users in chunks to avoid blocking event loop
+    const users = await User.find({ weeklyXP: { $gt: 0 } }, 'currentLeague weeklyXP').lean();
+    if (!users.length) {
+      console.log('[LeagueService] Weekly league reset completed: 0 active users');
+      return { weekKey, tiersProcessed: 0, promoted: 0, relegated: 0, skipped: false };
+    }
 
-      // 1. Prepare history document
-      historyDocs.push({
-        userId: user._id,
-        league: newTier,
-        weeklyXP: user.weeklyXP,
-        weekStart,
-        weekEnd,
-        promoted,
-        demoted,
-      });
+    const BATCH_SIZE = 100;
+    const tiersTouched = new Set();
+    let promotedCount = 0;
+    let relegatedCount = 0;
 
-      // 2. Prepare user bulk update
-      bulkOps.push({
-        updateOne: {
-          filter: { _id: user._id },
-          update: {
-            $set: { currentLeague: newTier, weeklyXP: 0 },
-            $push: {
-              leagueHistory: {
-                $each: [{ league: newTier, weekStart, weekEnd }],
-                $slice: -12, // Keep last 12 weeks
+    for (let i = 0; i < users.length; i += BATCH_SIZE) {
+      const batch = users.slice(i, i + BATCH_SIZE);
+      const historyDocs = [];
+      const bulkOps = [];
+      const pipeline = redisClient.pipeline ? redisClient.pipeline() : null;
+
+      for (const user of batch) {
+        const oldTier = user.currentLeague || 'Bronze';
+        const newTier = computeTierForXP(user.weeklyXP);
+        const promoted = tierIndex(newTier) > tierIndex(oldTier);
+        const demoted = tierIndex(newTier) < tierIndex(oldTier);
+
+        tiersTouched.add(oldTier);
+        tiersTouched.add(newTier);
+        if (promoted) promotedCount += 1;
+        if (demoted) relegatedCount += 1;
+
+        // 1. Prepare history document
+        historyDocs.push({
+          userId: user._id,
+          league: newTier,
+          weeklyXP: user.weeklyXP,
+          weekStart,
+          weekEnd,
+          promoted,
+          demoted,
+        });
+
+        // 2. Prepare user bulk update
+        bulkOps.push({
+          updateOne: {
+            filter: { _id: user._id },
+            update: {
+              $set: { currentLeague: newTier, weeklyXP: 0 },
+              $push: {
+                leagueHistory: {
+                  $each: [{ league: newTier, weekStart, weekEnd }],
+                  $slice: -12, // Keep last 12 weeks
+                },
               },
             },
           },
-        },
-      });
+        });
 
-      // 3. Stage Redis ZSET migration
-      if (pipeline) {
-        if (oldTier !== newTier) {
-          pipeline.zrem(`league:${oldTier}`, user._id.toString());
+        // 3. Stage Redis ZSET migration
+        if (pipeline) {
+          if (oldTier !== newTier) {
+            pipeline.zrem(`league:${oldTier}`, user._id.toString());
+          }
+          pipeline.zadd(`league:${newTier}`, 0, user._id.toString());
         }
-        pipeline.zadd(`league:${newTier}`, 0, user._id.toString());
       }
+
+      if (historyDocs.length > 0) await LeagueHistory.insertMany(historyDocs);
+      if (bulkOps.length > 0) await User.bulkWrite(bulkOps);
+      if (pipeline) await pipeline.exec().catch(() => {});
     }
 
-    if (historyDocs.length > 0) await LeagueHistory.insertMany(historyDocs);
-    if (bulkOps.length > 0) await User.bulkWrite(bulkOps);
-    if (pipeline) await pipeline.exec().catch(() => {});
+    // 4. Clear all friend_leaderboard keys (they'll repopulate during the new week)
+    // In production, use SCAN with pattern matching; for now, this is handled
+    // by the TTL strategy or manual clear.
+    const summary = {
+      weekKey,
+      tiersProcessed: tiersTouched.size,
+      promoted: promotedCount,
+      relegated: relegatedCount,
+      skipped: false,
+    };
+    console.log(
+      `[LeagueService] Weekly league reset completed for ${weekKey}: ` +
+        `${summary.promoted} promoted, ${summary.relegated} relegated`
+    );
+    return summary;
+  } catch (err) {
+    if (lockAcquired) {
+      await redisClient.del(lockKey).catch(() => {});
+    }
+    throw err;
   }
-
-  // 4. Clear all friend_leaderboard keys (they'll repopulate during the new week)
-  // In production, use SCAN with pattern matching; for now, this is handled
-  // by the TTL strategy or manual clear.
-  console.log('[LeagueService] Weekly league reset completed');
 }
 
 module.exports = {
@@ -237,6 +357,10 @@ module.exports = {
   TIER_ORDER,
   computeTierForXP,
   tierIndex,
+  getNextWeeklyResetUtc,
+  getMostRecentWeeklyResetBoundaryUtc,
+  getIsoWeekKeyUtc,
+  getCurrentWeekKeyUtc,
   updateLeagueZSET,
   updateFriendLeaderboards,
   getFriendLeaderboard,
@@ -244,4 +368,3 @@ module.exports = {
   getUserRankInLeague,
   weeklyLeagueReset,
 };
-

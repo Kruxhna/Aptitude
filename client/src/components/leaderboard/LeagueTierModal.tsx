@@ -60,7 +60,7 @@ export function LeagueTierModal({
           </View>
 
           <Text style={[styles.subtitle, typography.body]}>
-            Select any tier to inspect standings. Weekly reset runs Sunday 00:00 UTC.
+            Select any tier to inspect standings. Weekly reset runs Monday 00:00 UTC.
           </Text>
 
           <ScrollView style={styles.list} showsVerticalScrollIndicator={false}>

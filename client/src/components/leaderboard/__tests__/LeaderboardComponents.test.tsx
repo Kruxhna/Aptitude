@@ -259,6 +259,7 @@ describe('Leaderboard components', () => {
     );
 
     expect(html).toContain('League Tiers');
+    expect(html).toContain('Weekly reset runs Monday 00:00 UTC.');
     expect(html).toContain('0 – 50 XP / week');
     expect(html).toContain('801+ XP / week');
 

@@ -28,11 +28,30 @@ class MockRedis {
     return item.value;
   }
 
-  async set(key, value, mode, duration) {
+  async set(key, value, ...args) {
     let expiry = null;
-    if (mode === 'EX' && duration) {
-      expiry = Date.now() + (duration * 1000);
+    let nx = false;
+    for (let i = 0; i < args.length; i++) {
+      const flag = String(args[i]).toUpperCase();
+      if (flag === 'EX' && args[i + 1] !== undefined) {
+        expiry = Date.now() + Number(args[i + 1]) * 1000;
+        i += 1;
+      } else if (flag === 'PX' && args[i + 1] !== undefined) {
+        expiry = Date.now() + Number(args[i + 1]);
+        i += 1;
+      } else if (flag === 'NX') {
+        nx = true;
+      }
     }
+
+    if (nx) {
+      const existing = this.store.get(key);
+      if (existing && (!existing.expiry || Date.now() <= existing.expiry)) {
+        return null;
+      }
+      if (existing) this.store.delete(key);
+    }
+
     this.store.set(key, { value, expiry });
     return 'OK';
   }

@@ -24,12 +24,8 @@ router.get('/api/leaderboard', async (req, res, next) => {
 
     const entries = await leagueService.getLeagueTierLeaderboard(tier);
 
-    // Next Sunday 00:00:00 UTC (matches weeklyLeagueReset schedule)
-    const now = new Date();
-    const daysUntilSunday = (7 - now.getUTCDay()) % 7 || 7;
-    const nextReset = new Date(now);
-    nextReset.setUTCDate(now.getUTCDate() + daysUntilSunday);
-    nextReset.setUTCHours(0, 0, 0, 0);
+    // Next Monday 00:00:00 UTC (matches weeklyLeagueReset BullMQ schedule `0 0 * * 1`)
+    const nextReset = leagueService.getNextWeeklyResetUtc();
 
     const userIds = entries.map((e) => e.userId);
     const users = await User.find(

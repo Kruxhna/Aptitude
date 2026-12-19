@@ -34,14 +34,31 @@ async function sendExpoPushNotifications(messages) {
 }
 
 /**
- * Send a League Relegation warning to a user
+ * Send a League Relegation warning to a user.
+ * Accepts either:
+ *   - (user, { tier, rank, score, relegationZoneSize }) — worker handler contract
+ *   - (pushTokens, { currentLeague, rank }) — legacy NOTIFICATION_DISPATCH contract
  */
-async function sendLeagueRelegationWarning(pushTokens, { currentLeague, rank }) {
-  const messages = (pushTokens || []).map((token) => ({
+async function sendLeagueRelegationWarning(userOrTokens, data = {}) {
+  let pushTokens = [];
+  let league = data.tier || data.currentLeague || 'your';
+
+  if (Array.isArray(userOrTokens)) {
+    pushTokens = userOrTokens;
+  } else if (userOrTokens && typeof userOrTokens === 'object') {
+    pushTokens = Array.isArray(userOrTokens.pushTokens) ? userOrTokens.pushTokens : [];
+    league = data.tier || userOrTokens.currentLeague || data.currentLeague || league;
+  }
+
+  const rank = data.rank;
+  const messages = pushTokens.map((token) => ({
     to: token,
     sound: 'default',
     title: '⚠️ Danger of Relegation!',
-    body: `You are currently rank #${rank} in the ${currentLeague} League. Complete today's sprint to secure your tier before Sunday reset!`,
+    body:
+      rank !== undefined && rank !== null
+        ? `You are currently rank #${rank} in the ${league} League. Complete today's sprint to secure your tier before the Monday 00:00 UTC reset!`
+        : `You are at risk of relegation in the ${league} League. Complete today's sprint to secure your tier before the Monday 00:00 UTC reset!`,
     data: { screen: 'leaderboard' },
   }));
 

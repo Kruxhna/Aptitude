@@ -9,7 +9,7 @@ const fs = require('fs');
 
 const { connectDB } = require('./config/db');
 const redis = require('./config/redis');
-const { initQueue } = require('./config/queue');
+const { initQueue, registerRepeatableJobs, closeQueue } = require('./config/queue');
 const { initWorkerHandlers } = require('./services/workerHandlers');
 const { initBattleEngine } = require('./services/battleEngine');
 const mockUserMiddleware = require('./middleware/mockUser');
@@ -83,12 +83,53 @@ async function start() {
   initQueue();
   initWorkerHandlers();
 
+  // Register repeatable UTC schedules (no-op in test/mock mode)
+  try {
+    const repeatableResult = await registerRepeatableJobs();
+    if (repeatableResult.skipped) {
+      console.log('✓ BullMQ repeatable jobs skipped (test/mock mode or disabled)');
+    } else {
+      console.log(
+        `✓ BullMQ repeatable jobs registered: ${repeatableResult.registered
+          .map((r) => r.name)
+          .join(', ')}`
+      );
+    }
+  } catch (err) {
+    console.error('[Startup] Failed to register repeatable jobs:', err.message);
+  }
+
   // Initialize 1v1 WebSocket Battle Engine
   initBattleEngine(server);
 
   server.listen(PORT, () => {
     console.log(`✓ API server & WebSockets running on port ${PORT}`);
   });
+}
+
+// Graceful shutdown: close BullMQ Worker/Queue connections cleanly.
+let isShuttingDown = false;
+async function gracefulShutdown(signal) {
+  if (isShuttingDown) return;
+  isShuttingDown = true;
+  console.log(`\n${signal} received. Shutting down gracefully...`);
+
+  try {
+    await closeQueue();
+  } catch (err) {
+    console.error('[Shutdown] Error closing BullMQ queue:', err.message);
+  }
+
+  server.close(() => {
+    process.exit(0);
+  });
+  // Force-exit safety net if open connections keep the server alive.
+  setTimeout(() => process.exit(0), 5000).unref();
+}
+
+if (process.env.NODE_ENV !== 'test') {
+  process.on('SIGTERM', () => gracefulShutdown('SIGTERM'));
+  process.on('SIGINT', () => gracefulShutdown('SIGINT'));
 }
 
 // In test mode we export app without binding port

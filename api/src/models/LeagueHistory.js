@@ -3,7 +3,7 @@ const { Schema } = mongoose;
 
 /**
  * LeagueHistory — analytics-grade record of each user's weekly league placement.
- * Written by the Sunday 00:00 UTC cron job after league recomputation.
+ * Written by the Monday 00:00 UTC cron job after league recomputation.
  * The User.leagueHistory embedded array holds the same data in summarized form;
  * this collection is the source-of-truth for longitudinal analytics queries.
  */

@@ -1,5 +1,6 @@
 const User = require('../models/User');
 const leagueService = require('./leagueService');
+const { getUtcDayDiff } = require('../utils/utcDate');
 
 /**
  * Get ISO Year and Week string (e.g. "2026_30") for a given date in UTC.
@@ -12,15 +13,6 @@ function getUtcWeekKey(date = new Date()) {
   const yearStart = new Date(Date.UTC(d.getUTCFullYear(), 0, 1));
   const weekNo = Math.ceil((((d - yearStart) / 86400000) + 1) / 7);
   return `${d.getUTCFullYear()}_${weekNo}`;
-}
-
-/**
- * Calculate difference in days between two dates in UTC.
- */
-function getUtcDayDiff(date1, date2) {
-  const utc1 = Date.UTC(date1.getUTCFullYear(), date1.getUTCMonth(), date1.getUTCDate());
-  const utc2 = Date.UTC(date2.getUTCFullYear(), date2.getUTCMonth(), date2.getUTCDate());
-  return Math.floor((utc2 - utc1) / (1000 * 60 * 60 * 24));
 }
 
 /**
