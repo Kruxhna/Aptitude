@@ -1,127 +1,103 @@
-import React, { useState, useRef } from 'react';
-import {
-  View,
-  Text,
-  StyleSheet,
-  TouchableOpacity,
-  Modal,
-  Dimensions,
-} from 'react-native';
-import { SafeAreaView } from 'react-native-safe-area-context';
-import Animated, {
-  useSharedValue,
-  useAnimatedStyle,
-  withSpring,
-  withTiming,
-  FadeIn,
-  FadeInDown,
-  type SharedValue,
-} from 'react-native-reanimated';
+import React, { useState } from 'react';
+import { Modal, Pressable, StyleSheet, Text, View } from 'react-native';
 import { useRouter } from 'expo-router';
 import AsyncStorage from '@react-native-async-storage/async-storage';
+import Svg, { Circle, Path } from 'react-native-svg';
 import { api } from '../../api';
 import { SpriteAnimator } from '../../components/SpriteAnimator';
-import { colors, duo } from '../../theme';
-
-const { width: SCREEN_WIDTH } = Dimensions.get('window');
+import { useAccessibility } from '../../services/AccessibilityProvider';
+import { useHomeTypography } from '../../components/home/useHomeTypography';
+import { svgHiddenProps } from '../../components/svgHiddenProps';
+import { OnboardingButton, OnboardingShell } from '../../components/onboarding/OnboardingShell';
+import { ONBOARDING_COLORS } from '../../components/onboarding/onboardingTheme';
 
 interface GoalOption {
-  minutes: number;
+  minutes: 10 | 20 | 30;
   label: string;
-  description: string;
   xp: number;
-  emoji: string;
+  iconBg: string;
+  iconColor: string;
+  icon: 'quick' | 'standard' | 'deep';
 }
 
-const GOAL_OPTIONS: GoalOption[] = [
-  { minutes: 10, label: 'Quick', description: 'A light daily warm-up', xp: 25, emoji: '⚡' },
-  { minutes: 20, label: 'Standard', description: 'Balanced daily practice', xp: 50, emoji: '🎯' },
-  { minutes: 30, label: 'Deep', description: 'Intensive skill building', xp: 75, emoji: '🔥' },
+const GOAL_OPTIONS: ReadonlyArray<GoalOption> = [
+  {
+    minutes: 10,
+    label: 'Quick',
+    xp: 25,
+    iconBg: ONBOARDING_COLORS.goalQuickBg,
+    iconColor: ONBOARDING_COLORS.goalQuickIcon,
+    icon: 'quick',
+  },
+  {
+    minutes: 20,
+    label: 'Standard',
+    xp: 50,
+    iconBg: ONBOARDING_COLORS.goalStandardBg,
+    iconColor: ONBOARDING_COLORS.goalStandardIcon,
+    icon: 'standard',
+  },
+  {
+    minutes: 30,
+    label: 'Deep',
+    xp: 75,
+    iconBg: ONBOARDING_COLORS.goalDeepBg,
+    iconColor: ONBOARDING_COLORS.goalDeepIcon,
+    icon: 'deep',
+  },
 ];
 
-interface GoalCardItemProps {
-  option: GoalOption;
-  index: number;
-  isSelected: boolean;
-  scale: SharedValue<number>;
-  onSelect: (index: number) => void;
-}
-
-function GoalCardItem({ option, index, isSelected, scale, onSelect }: GoalCardItemProps) {
-  const animStyle = useAnimatedStyle(() => ({
-    transform: [{ scale: scale.value }],
-  }));
-
+function GoalIcon({ kind, color }: { kind: GoalOption['icon']; color: string }) {
   return (
-    <Animated.View key={option.minutes} style={animStyle}>
-      <TouchableOpacity
-        style={[
-          styles.goalCard,
-          isSelected && styles.goalCardSelected,
-        ]}
-        activeOpacity={0.8}
-        onPress={() => onSelect(index)}
-      >
-        <Text style={styles.goalEmoji}>{option.emoji}</Text>
-        <View style={styles.goalInfo}>
-          <Text style={[styles.goalLabel, isSelected && styles.goalLabelSelected]}>
-            {option.label}
-          </Text>
-          <Text style={styles.goalDescription}>{option.description}</Text>
-        </View>
-        <View style={styles.goalMeta}>
-          <Text style={[styles.goalMinutes, isSelected && styles.goalMinutesSelected]}>
-            {option.minutes} min
-          </Text>
-          <Text style={styles.goalXP}>{option.xp} XP/day</Text>
-        </View>
-        {isSelected && (
-          <View style={styles.checkmark}>
-            <Text style={styles.checkmarkText}>✓</Text>
-          </View>
-        )}
-      </TouchableOpacity>
-    </Animated.View>
+    <Svg width={22} height={22} viewBox="0 0 24 24" fill="none" {...svgHiddenProps}>
+      {kind === 'quick' && (
+        <Path
+          d="M13 2 4 14h7l-1 8 10-12h-7l0-8Z"
+          fill={color}
+        />
+      )}
+      {kind === 'standard' && (
+        <>
+          <Circle cx={12} cy={12} r={8.5} stroke={color} strokeWidth={2.2} />
+          <Circle cx={12} cy={12} r={4.5} stroke={color} strokeWidth={2} />
+          <Circle cx={12} cy={12} r={1.8} fill={color} />
+        </>
+      )}
+      {kind === 'deep' && (
+        <Path
+          d="M12.5 3s4.5 3.6 4.5 8a5 5 0 1 1-10 0c0-2.5 1.4-4.5 2.5-5.5.1 1.6 1 2.7 1.8 3-.3-2 .2-3.9 1.2-5.5Z"
+          fill={color}
+        />
+      )}
+    </Svg>
   );
 }
 
 export default function GoalsScreen() {
   const router = useRouter();
-  const [selectedGoal, setSelectedGoal] = useState<number | null>(null);
+  const { colors: themeColors, isDark, isReducedMotionActive, fontFamily } = useAccessibility();
+  const typography = useHomeTypography(fontFamily);
+
+  const [selectedMinutes, setSelectedMinutes] = useState<10 | 20 | 30>(20);
   const [saving, setSaving] = useState(false);
   const [showPermissionModal, setShowPermissionModal] = useState(false);
 
-  // ── Card scale animations ─────────────────────────────────
-  const scale0 = useSharedValue(1);
-  const scale1 = useSharedValue(1);
-  const scale2 = useSharedValue(1);
-  const cardScales = [scale0, scale1, scale2];
-
-  const handleSelectGoal = (index: number) => {
-    setSelectedGoal(index);
-
-    // Spring animation on selected card
-    cardScales.forEach((scale, i) => {
-      if (i === index) {
-        scale.value = withSpring(1.0, { stiffness: 300, damping: 15 });
-      } else {
-        scale.value = withSpring(0.95, { stiffness: 300, damping: 15 });
-      }
-    });
-  };
+  const textPrimary = isDark ? themeColors.textDark : ONBOARDING_COLORS.textPrimary;
+  const textLabel = isDark ? themeColors.text : ONBOARDING_COLORS.textLabel;
+  const textSecondary = isDark ? themeColors.textMuted : ONBOARDING_COLORS.textSecondary;
+  const cardBg = isDark ? themeColors.backgroundSoft : ONBOARDING_COLORS.cardBg;
+  const cardBorder = isDark ? themeColors.border : ONBOARDING_COLORS.borderSubtle;
 
   const handleContinue = async () => {
-    if (selectedGoal === null) return;
-
     setSaving(true);
     try {
-      await api.saveGoal(GOAL_OPTIONS[selectedGoal].minutes);
+      await api.saveGoal(selectedMinutes);
     } catch (err) {
       console.error('Failed to save goal:', err);
+    } finally {
+      setSaving(false);
     }
-    setSaving(false);
 
-    // Show permission priming modal
     const alreadyPrimed = await AsyncStorage.getItem('notificationPrimed');
     if (!alreadyPrimed) {
       setShowPermissionModal(true);
@@ -132,8 +108,6 @@ export default function GoalsScreen() {
 
   const handleEnableNotifications = async () => {
     try {
-      // We only store the preference for now; actual notification registration
-      // happens when expo-notifications is configured in the app config
       await AsyncStorage.setItem('notificationPrimed', 'true');
       await AsyncStorage.setItem('notificationsEnabled', 'true');
     } catch (err) {
@@ -150,275 +124,190 @@ export default function GoalsScreen() {
   };
 
   return (
-    <SafeAreaView style={styles.container}>
-      {/* ── Mascot + Title ── */}
-      <View style={styles.heroSection}>
-        <SpriteAnimator
-          source={require('../../../assets/sprites/sprinty_idle_hover_sprite.png')}
-          style={styles.mascot}
-          frameCount={4}
-          fps={8}
-        />
-        <Text style={styles.title}>Set your daily goal</Text>
-        <Text style={styles.subtitle}>
-          How much time do you want to spend each day?
-        </Text>
+    <OnboardingShell currentStep={4}>
+      <Text style={[styles.title, typography.heading, { color: textPrimary }]}>
+        Set your daily goal
+      </Text>
+      <Text style={[styles.subtitle, typography.body, { color: textSecondary }]}>
+        How much time do you want to spend each day?
+      </Text>
+
+      <View style={styles.cards} accessibilityRole="radiogroup">
+        {GOAL_OPTIONS.map((option) => {
+          const isSelected = selectedMinutes === option.minutes;
+          return (
+            <Pressable
+              key={option.minutes}
+              testID={`goal-card-${option.minutes}`}
+              accessibilityRole="radio"
+              accessibilityState={{ selected: isSelected, checked: isSelected }}
+              onPress={() => setSelectedMinutes(option.minutes)}
+              style={[
+                styles.goalCard,
+                {
+                  backgroundColor: isSelected
+                    ? isDark
+                      ? '#123A36'
+                      : ONBOARDING_COLORS.selectedTealBg
+                    : cardBg,
+                  borderColor: isSelected ? ONBOARDING_COLORS.selectedTealBorder : cardBorder,
+                  borderWidth: isSelected ? 2 : 1,
+                },
+              ]}
+            >
+              <View style={[styles.iconBadge, { backgroundColor: option.iconBg }]}>
+                <GoalIcon kind={option.icon} color={option.iconColor} />
+              </View>
+              <View style={styles.textStack}>
+                <Text style={[styles.goalTier, typography.label, { color: textLabel }]}>
+                  {option.label}
+                </Text>
+                <Text style={[styles.goalDuration, typography.heading, { color: textPrimary }]}>
+                  {option.minutes} min
+                </Text>
+                <Text style={[styles.goalXp, typography.body, { color: textSecondary }]}>
+                  {option.xp} XP/day
+                </Text>
+              </View>
+            </Pressable>
+          );
+        })}
       </View>
 
-      {/* ── Goal Cards ── */}
-      <View style={styles.cardsContainer}>
-        {GOAL_OPTIONS.map((option, index) => (
-          <GoalCardItem
-            key={option.minutes}
-            option={option}
-            index={index}
-            isSelected={selectedGoal === index}
-            scale={cardScales[index]}
-            onSelect={handleSelectGoal}
-          />
-        ))}
-      </View>
+      <OnboardingButton
+        label="Continue"
+        variant="teal"
+        loading={saving}
+        disabled={saving}
+        onPress={handleContinue}
+        testID="goals-continue"
+      />
 
-      {/* ── Continue Button ── */}
-      {selectedGoal !== null && (
-        <Animated.View entering={FadeInDown.duration(300).springify()}>
-          <TouchableOpacity
-            style={[styles.continueButton, saving && { opacity: 0.6 }]}
-            activeOpacity={0.8}
-            onPress={handleContinue}
-            disabled={saving}
-          >
-            <Text style={styles.continueButtonText}>
-              {saving ? 'SAVING...' : 'CONTINUE'}
-            </Text>
-          </TouchableOpacity>
-        </Animated.View>
-      )}
-
-      {/* ── Permission Priming Modal ── */}
       <Modal
         visible={showPermissionModal}
         transparent
-        animationType="slide"
+        animationType={isReducedMotionActive ? 'none' : 'fade'}
         onRequestClose={handleDismissNotifications}
       >
         <View style={styles.modalOverlay}>
-          <View style={styles.modalSheet}>
+          <View style={[styles.modalSheet, { backgroundColor: isDark ? themeColors.card : ONBOARDING_COLORS.cardBg }]}>
             <SpriteAnimator
               source={require('../../../assets/sprites/sprinty_idle_hover_sprite.png')}
               style={styles.modalMascot}
               frameCount={4}
               fps={8}
             />
-            <Text style={styles.modalTitle}>🎯 Never miss a day!</Text>
-            <Text style={styles.modalBody}>
-              Get notified for your daily sprint.{'\n'}
-              We'll only send 1 notification per day at your preferred time.
+            <Text style={[styles.modalTitle, typography.heading, { color: textPrimary }]}>
+              Never miss a day!
+            </Text>
+            <Text style={[styles.modalBody, typography.body, { color: textSecondary }]}>
+              Get 1 gentle reminder a day for your GATE Aptitude sprint.
             </Text>
 
-            <TouchableOpacity
-              style={styles.modalPrimaryButton}
-              activeOpacity={0.8}
+            <OnboardingButton
+              label="Enable Notifications"
+              variant="teal"
               onPress={handleEnableNotifications}
-            >
-              <Text style={styles.modalPrimaryButtonText}>Enable Notifications</Text>
-            </TouchableOpacity>
-
-            <TouchableOpacity
-              style={styles.modalSecondaryButton}
-              activeOpacity={0.8}
+              style={styles.modalBtn}
+            />
+            <Pressable
               onPress={handleDismissNotifications}
+              style={styles.modalSecondary}
+              accessibilityRole="button"
             >
-              <Text style={styles.modalSecondaryButtonText}>Not Now</Text>
-            </TouchableOpacity>
+              <Text style={[styles.modalSecondaryText, typography.label, { color: textSecondary }]}>
+                Not Now
+              </Text>
+            </Pressable>
           </View>
         </View>
       </Modal>
-    </SafeAreaView>
+    </OnboardingShell>
   );
 }
 
 const styles = StyleSheet.create({
-  container: {
-    flex: 1,
-    backgroundColor: '#FFFFFF',
-    paddingHorizontal: 20,
-  },
-  // ── Hero ───────────────────────
-  heroSection: {
-    alignItems: 'center',
-    paddingTop: 40,
-    paddingBottom: 24,
-  },
-  mascot: {
-    width: 80,
-    height: 80,
-    marginBottom: 16,
-  },
   title: {
-    fontSize: 26,
-    fontWeight: '700',
-    color: '#3C3C3C',
+    fontSize: 22,
+    textAlign: 'center',
     marginBottom: 6,
   },
   subtitle: {
-    fontSize: 15,
-    fontWeight: '500',
-    color: '#AFAFAF',
+    fontSize: 14,
     textAlign: 'center',
+    lineHeight: 20,
+    marginBottom: 22,
   },
-  // ── Goal Cards ─────────────────
-  cardsContainer: {
-    gap: 14,
-    flex: 1,
-    justifyContent: 'center',
+  cards: {
+    gap: 12,
+    marginBottom: 24,
   },
   goalCard: {
     flexDirection: 'row',
     alignItems: 'center',
-    padding: 18,
+    gap: 14,
+    padding: 16,
     borderRadius: 16,
-    borderWidth: 2,
-    borderColor: '#E5E5E5',
-    borderBottomWidth: 4,
-    borderBottomColor: '#E5E5E5',
-    backgroundColor: '#FFFFFF',
   },
-  goalCardSelected: {
-    borderColor: colors.primary || '#00C4B4',
-    borderBottomColor: '#0F766E',
-    backgroundColor: '#E0FFF9',
+  iconBadge: {
+    width: 44,
+    height: 44,
+    borderRadius: 12,
+    alignItems: 'center',
+    justifyContent: 'center',
   },
-  goalEmoji: {
-    fontSize: 28,
-    marginRight: 14,
-  },
-  goalInfo: {
+  textStack: {
     flex: 1,
   },
-  goalLabel: {
-    fontSize: 17,
-    fontWeight: '700',
-    color: '#3C3C3C',
-    marginBottom: 2,
-  },
-  goalLabelSelected: {
-    color: '#0F766E',
-  },
-  goalDescription: {
+  goalTier: {
     fontSize: 13,
-    fontWeight: '500',
-    color: '#AFAFAF',
+    marginBottom: 1,
   },
-  goalMeta: {
-    alignItems: 'flex-end',
+  goalDuration: {
+    fontSize: 18,
+    marginBottom: 1,
   },
-  goalMinutes: {
-    fontSize: 16,
-    fontWeight: '700',
-    color: '#3C3C3C',
-  },
-  goalMinutesSelected: {
-    color: '#0F766E',
-  },
-  goalXP: {
+  goalXp: {
     fontSize: 12,
-    fontWeight: '600',
-    color: '#FFC800',
-    marginTop: 2,
   },
-  checkmark: {
-    position: 'absolute',
-    top: -6,
-    right: -6,
-    width: 24,
-    height: 24,
-    borderRadius: 12,
-    backgroundColor: colors.primary || '#00C4B4',
-    justifyContent: 'center',
-    alignItems: 'center',
-  },
-  checkmarkText: {
-    color: '#FFFFFF',
-    fontSize: 14,
-    fontWeight: '700',
-  },
-  // ── Continue ───────────────────
-  continueButton: {
-    backgroundColor: colors.primary || '#00C4B4',
-    paddingVertical: 16,
-    borderRadius: 16,
-    borderBottomWidth: 4,
-    borderBottomColor: '#0F766E',
-    alignItems: 'center',
-    marginBottom: 32,
-  },
-  continueButtonText: {
-    fontSize: 16,
-    fontWeight: '700',
-    color: '#FFFFFF',
-    letterSpacing: 1,
-  },
-  // ── Permission Modal ───────────
   modalOverlay: {
     flex: 1,
-    backgroundColor: 'rgba(0,0,0,0.4)',
-    justifyContent: 'flex-end',
+    backgroundColor: 'rgba(15, 23, 42, 0.45)',
+    justifyContent: 'center',
+    alignItems: 'center',
+    padding: 20,
   },
   modalSheet: {
-    backgroundColor: '#FFFFFF',
-    borderTopLeftRadius: 24,
-    borderTopRightRadius: 24,
-    paddingHorizontal: 24,
-    paddingTop: 32,
-    paddingBottom: 40,
+    width: '100%',
+    maxWidth: 380,
+    borderRadius: 24,
+    padding: 24,
     alignItems: 'center',
   },
   modalMascot: {
-    width: 70,
-    height: 70,
-    marginBottom: 16,
-  },
-  modalTitle: {
-    fontSize: 22,
-    fontWeight: '700',
-    color: '#3C3C3C',
-    marginBottom: 8,
-  },
-  modalBody: {
-    fontSize: 15,
-    fontWeight: '500',
-    color: '#AFAFAF',
-    textAlign: 'center',
-    lineHeight: 22,
-    marginBottom: 24,
-  },
-  modalPrimaryButton: {
-    width: '100%',
-    backgroundColor: colors.primary || '#00C4B4',
-    paddingVertical: 16,
-    borderRadius: 16,
-    borderBottomWidth: 4,
-    borderBottomColor: '#0F766E',
-    alignItems: 'center',
+    width: 68,
+    height: 68,
     marginBottom: 12,
   },
-  modalPrimaryButtonText: {
-    fontSize: 16,
-    fontWeight: '700',
-    color: '#FFFFFF',
-    letterSpacing: 0.5,
+  modalTitle: {
+    fontSize: 20,
+    textAlign: 'center',
+    marginBottom: 6,
   },
-  modalSecondaryButton: {
-    width: '100%',
-    paddingVertical: 14,
-    borderRadius: 16,
-    backgroundColor: '#F0F0F0',
-    alignItems: 'center',
+  modalBody: {
+    fontSize: 14,
+    textAlign: 'center',
+    lineHeight: 20,
+    marginBottom: 20,
   },
-  modalSecondaryButtonText: {
-    fontSize: 15,
-    fontWeight: '700',
-    color: '#AFAFAF',
+  modalBtn: {
+    marginBottom: 8,
+  },
+  modalSecondary: {
+    paddingVertical: 10,
+    paddingHorizontal: 16,
+  },
+  modalSecondaryText: {
+    fontSize: 14,
   },
 });

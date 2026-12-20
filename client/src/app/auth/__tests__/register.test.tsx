@@ -34,9 +34,34 @@ jest.mock('react-native', () => ({
   Platform: { OS: 'web' },
 }));
 
+jest.mock('react-native-svg', () => ({
+  __esModule: true,
+  default: 'Svg',
+  Svg: 'Svg',
+  Path: 'Path',
+  Circle: 'Circle',
+}));
+
 jest.mock('expo-router', () => ({
   Link: 'Link',
   useRouter: () => ({ replace: mockReplace }),
+}));
+
+jest.mock('../../../services/AccessibilityProvider', () => ({
+  useAccessibility: () => ({
+    colors: {},
+    isDark: false,
+    fontFamily: undefined,
+  }),
+}));
+
+jest.mock('../../../components/home/useHomeTypography', () => ({
+  useHomeTypography: () => ({ body: {}, label: {}, heading: {} }),
+}));
+
+jest.mock('../../../components/onboarding/OnboardingShell', () => ({
+  OnboardingShell: 'OnboardingShell',
+  OnboardingButton: 'OnboardingButton',
 }));
 
 jest.mock('../../../api', () => {
@@ -54,7 +79,15 @@ jest.mock('../../../stores/useUserStore', () => ({
 import RegisterScreen from '../register';
 import { ApiError } from '../../../api';
 
-function collect(node: any, out: { texts: string[]; inputs: Record<string, any>; press?: () => any }) {
+function collect(
+  node: any,
+  out: {
+    texts: string[];
+    inputs: Record<string, any>;
+    pressables: Record<string, any>;
+    buttons: Record<string, any>;
+  }
+) {
   if (node == null || typeof node === 'boolean') return;
   if (typeof node === 'string' || typeof node === 'number') {
     out.texts.push(String(node));
@@ -67,15 +100,18 @@ function collect(node: any, out: { texts: string[]; inputs: Record<string, any>;
   if (node.type === 'TextInput' && node.props?.placeholder) {
     out.inputs[node.props.placeholder] = node.props;
   }
-  if (node.type === 'Pressable' && node.props?.onPress) {
-    out.press = node.props.onPress;
+  if (node.type === 'Pressable' && node.props?.testID) {
+    out.pressables[node.props.testID] = node.props;
+  }
+  if (node.type === 'OnboardingButton' && node.props?.testID) {
+    out.buttons[node.props.testID] = node.props;
   }
   if (node.props?.children) {
     collect(node.props.children, out);
   }
 }
 
-describe('RegisterScreen error surfacing', () => {
+describe('RegisterScreen UI & error surfacing', () => {
   beforeEach(() => {
     jest.clearAllMocks();
     mockState.length = 0;
@@ -83,13 +119,25 @@ describe('RegisterScreen error surfacing', () => {
 
   function renderTree() {
     mockStateIdx = 0;
-    const out: { texts: string[]; inputs: Record<string, any>; press?: () => any } = {
-      texts: [],
-      inputs: {},
-    };
+    const out: {
+      texts: string[];
+      inputs: Record<string, any>;
+      pressables: Record<string, any>;
+      buttons: Record<string, any>;
+    } = { texts: [], inputs: {}, pressables: {}, buttons: {} };
     collect(RegisterScreen(), out);
     return out;
   }
+
+  test('renders password hint and toggles password visibility', () => {
+    let view = renderTree();
+    expect(view.texts.join(' ')).toContain('At least 8 characters.');
+    expect(view.inputs['Password'].secureTextEntry).toBe(true);
+
+    view.pressables['toggle-password-visibility'].onPress();
+    view = renderTree();
+    expect(view.inputs['Password'].secureTextEntry).toBe(false);
+  });
 
   test('renders specific 409 server error message instead of generic fallback', async () => {
     mockRegister.mockRejectedValueOnce(
@@ -102,7 +150,7 @@ describe('RegisterScreen error surfacing', () => {
     view.inputs['Password'].onChangeText('password123');
     view = renderTree();
 
-    await view.press?.();
+    await view.buttons['register-submit'].onPress();
     const after = renderTree();
 
     expect(mockRegister).toHaveBeenCalledWith('test@example.com', 'password123', 'krushna');
@@ -117,7 +165,7 @@ describe('RegisterScreen error surfacing', () => {
     view.inputs['Password'].onChangeText('short');
     view = renderTree();
 
-    await view.press?.();
+    await view.buttons['register-submit'].onPress();
     const after = renderTree();
 
     expect(mockRegister).not.toHaveBeenCalled();
