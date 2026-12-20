@@ -1,4 +1,5 @@
 import React from 'react';
+import { svgHiddenProps } from '../svgHiddenProps';
 import { StyleSheet, Text, View } from 'react-native';
 import Svg, { Circle, G, Path, Rect } from 'react-native-svg';
 import { HomeButton } from '../home/HomeButton';
@@ -36,27 +37,26 @@ export function ProfileHeroBanner({
         </Text>
 
         <View style={styles.ctaWrap}>
-          <Svg
-            width={RING_SIZE}
-            height={RING_SIZE}
+          <View
             style={styles.arcRing}
             pointerEvents="none"
             accessibilityElementsHidden
             importantForAccessibility="no-hide-descendants"
           >
-            <Circle
-              cx={RING_SIZE / 2}
-              cy={RING_SIZE / 2}
-              r={RING_RADIUS}
-              stroke={HOME_COLORS.white}
-              strokeWidth={RING_STROKE}
-              strokeDasharray={`${RING_CIRCUMFERENCE * 0.72} ${RING_CIRCUMFERENCE}`}
-              strokeLinecap="round"
-              fill="none"
-              rotation={-45}
-              origin={`${RING_SIZE / 2}, ${RING_SIZE / 2}`}
-            />
-          </Svg>
+            <Svg width={RING_SIZE} height={RING_SIZE}>
+              <Circle
+                cx={RING_SIZE / 2}
+                cy={RING_SIZE / 2}
+                r={RING_RADIUS}
+                stroke={HOME_COLORS.white}
+                strokeWidth={RING_STROKE}
+                strokeDasharray={`${RING_CIRCUMFERENCE * 0.72} ${RING_CIRCUMFERENCE}`}
+                strokeLinecap="round"
+                fill="none"
+                transform={`rotate(-45 ${RING_SIZE / 2} ${RING_SIZE / 2})`}
+              />
+            </Svg>
+          </View>
 
           <HomeButton
             reducedMotion={reducedMotion}
@@ -65,7 +65,7 @@ export function ProfileHeroBanner({
             testID="hero-olympiad-cta"
             style={styles.arrowCircle}
           >
-            <Svg width={20} height={20} viewBox="0 0 24 24" accessibilityElementsHidden>
+            <Svg width={20} height={20} viewBox="0 0 24 24" {...svgHiddenProps}>
               <Path
                 d="M5 12h14m-6-6 6 6-6 6"
                 stroke={HOME_COLORS.white}
@@ -85,7 +85,7 @@ export function ProfileHeroBanner({
         accessibilityElementsHidden
         importantForAccessibility="no-hide-descendants"
       >
-        <Svg width={126} height={138} viewBox="0 0 126 138" accessibilityElementsHidden>
+        <Svg width={126} height={138} viewBox="0 0 126 138" {...svgHiddenProps}>
           {/* Decorative doodles */}
           <Path d="M12 24l6 6m0-6-6 6" stroke="rgba(255,255,255,0.45)" strokeWidth={2} strokeLinecap="round" />
           <Circle cx={108} cy={24} r={5} stroke="rgba(255,255,255,0.4)" strokeWidth={2} fill="none" />

@@ -1,74 +1,60 @@
 const express = require('express');
 const router = express.Router();
 const { User } = require('../models');
+const {
+  getCosmeticItems,
+  getItemById,
+  normalizeCostumeId,
+} = require('../config/items');
+const { spendGemsForCosmetic, EconomyError } = require('../services/economyService');
+const { validateBody } = require('../middleware/validate');
+const { mascotCostumeSchema, mascotEquipSchema } = require('../validation/schemas');
 
-// ─── Static Costume Catalog ──────────────────────────────────────────────────
-const COSTUME_CATALOG = [
-  {
-    id: 'DEFAULT',
-    name: 'SPRINTY Classic',
-    description: 'The standard aerodynamic aptitude companion.',
-    priceXP: 0,
-    icon: '🤖',
-    category: 'HEAD',
-  },
-  {
-    id: 'GRAD_CAP',
-    name: 'Scholar SPRINTY',
-    description: 'Academic graduation mortarboard with golden tassel.',
-    priceXP: 500,
-    icon: '🎓',
-    category: 'HEAD',
-  },
-  {
-    id: 'NERD_GLASSES',
-    name: 'Brainiac SPRINTY',
-    description: 'Intelligent round thick-rim frames & red bowtie.',
-    priceXP: 750,
-    icon: '👓',
-    category: 'FACE',
-  },
-  {
-    id: 'SUPERHERO_CAPE',
-    name: 'Super SPRINTY',
-    description: 'Vibrant crimson superhero cape for high-velocity problem solving.',
-    priceXP: 1000,
-    icon: '🦸‍♂️',
-    category: 'BACK',
-  },
-  {
-    id: 'WIZARD_HAT',
-    name: 'Wizard SPRINTY',
-    description: 'Mystical starry pointed hat for arithmetic sorcery.',
-    priceXP: 1500,
-    icon: '🧙‍♂️',
-    category: 'HEAD',
-  },
-  {
-    id: 'ASTRONAUT_HELMET',
-    name: 'Astro SPRINTY',
-    description: 'Deep-space pressurized helmet with polarized visor.',
-    priceXP: 2000,
-    icon: '🧑‍🚀',
-    category: 'HEAD',
-  },
-];
+/**
+ * Normalize persisted costume ownership:
+ * - maps legacy aliases (ASTRONAUT_HELMET -> SPACE_HELMET, GRAD_CAP -> GOLDEN_CROWN)
+ * - always includes DEFAULT
+ * - drops unknown/non-cosmetic IDs
+ */
+function normalizeUnlockedCostumes(raw) {
+  const source = Array.isArray(raw) && raw.length > 0 ? raw : ['DEFAULT'];
+  const normalized = source
+    .map((id) => normalizeCostumeId(id))
+    .filter((id) => {
+      const item = getItemById(id);
+      return item && item.category === 'COSMETIC';
+    });
+  if (!normalized.includes('DEFAULT')) normalized.unshift('DEFAULT');
+  return [...new Set(normalized)];
+}
+
+function toCatalogEntry(item) {
+  return {
+    id: item.id,
+    name: item.name,
+    description: item.description,
+    priceGems: item.priceGems,
+    icon: item.icon,
+    category: item.slot || 'HEAD',
+    slot: item.slot || 'HEAD',
+  };
+}
 
 /**
  * GET /api/mascot/costumes
- * Fetch available costume catalog and user's ownership status.
+ * Fetch the unified cosmetic catalog and user's ownership status.
  */
 router.get('/api/mascot/costumes', async (req, res, next) => {
   try {
     const user = await User.findById(req.userId);
     if (!user) return res.status(404).json({ error: 'User not found' });
 
-    const unlocked = user.mascot?.unlockedCostumes || ['DEFAULT'];
-    const active = user.mascot?.activeCostume || 'DEFAULT';
+    const unlocked = normalizeUnlockedCostumes(user.mascot?.unlockedCostumes);
+    const active = normalizeCostumeId(user.mascot?.activeCostume || 'DEFAULT');
 
-    const costumes = COSTUME_CATALOG.map((item) => ({
-      ...item,
-      isUnlocked: unlocked.includes(item.id),
+    const costumes = getCosmeticItems().map((item) => ({
+      ...toCatalogEntry(item),
+      isUnlocked: item.id === 'DEFAULT' || unlocked.includes(item.id),
       isEquipped: active === item.id,
     }));
 
@@ -76,7 +62,7 @@ router.get('/api/mascot/costumes', async (req, res, next) => {
       costumes,
       activeCostume: active,
       unlockedCostumes: unlocked,
-      xpBalance: user.xpTotal || 0,
+      gems: user.gems || 0,
     });
   } catch (error) {
     next(error);
@@ -85,51 +71,47 @@ router.get('/api/mascot/costumes', async (req, res, next) => {
 
 /**
  * POST /api/mascot/costumes/purchase
- * Purchase and unlock a cosmetic costume with XP.
- * Body: { costumeId: string }
+ * Purchase and unlock a cosmetic costume with Gems.
+ * Body: { costumeId: string } (also accepts itemId)
  */
-router.post('/api/mascot/costumes/purchase', async (req, res, next) => {
+router.post('/api/mascot/costumes/purchase', validateBody(mascotCostumeSchema), async (req, res, next) => {
   try {
-    const { costumeId } = req.body;
-    if (!costumeId) {
+    const requestedId = req.body?.costumeId || req.body?.itemId;
+    if (!requestedId) {
       return res.status(400).json({ error: 'costumeId is required' });
     }
 
-    const item = COSTUME_CATALOG.find((c) => c.id === costumeId);
+    const item = getItemById(requestedId);
     if (!item) {
       return res.status(404).json({ error: 'Costume does not exist in catalog' });
     }
-
-    const user = await User.findById(req.userId);
-    if (!user) return res.status(404).json({ error: 'User not found' });
-
-    // Initialize mascot subdocument if missing
-    if (!user.mascot) {
-      user.mascot = { activeCostume: 'DEFAULT', unlockedCostumes: ['DEFAULT'] };
+    if (item.category !== 'COSMETIC') {
+      return res.status(400).json({ error: 'Item is not a cosmetic costume' });
     }
 
-    if (user.mascot.unlockedCostumes.includes(costumeId)) {
-      return res.status(400).json({ error: 'Costume already unlocked' });
-    }
-
-    if ((user.xpTotal || 0) < item.priceXP) {
-      return res.status(400).json({
-        error: `Insufficient XP. Required: ${item.priceXP}, Available: ${user.xpTotal || 0}`,
+    try {
+      const { user, item: cosmetic } = await spendGemsForCosmetic({
+        userId: req.userId,
+        itemId: item.id,
       });
+
+      const unlocked = normalizeUnlockedCostumes(user.mascot?.unlockedCostumes);
+      const active = normalizeCostumeId(user.mascot?.activeCostume || 'DEFAULT');
+
+      res.json({
+        success: true,
+        message: `Unlocked ${cosmetic.name}!`,
+        item: toCatalogEntry(cosmetic),
+        unlockedCostumes: unlocked,
+        activeCostume: active,
+        gems: user.gems,
+      });
+    } catch (err) {
+      if (err instanceof EconomyError) {
+        return res.status(err.status).json({ error: err.message, ...err.extra });
+      }
+      throw err;
     }
-
-    // Deduct XP and unlock
-    user.xpTotal -= item.priceXP;
-    user.mascot.unlockedCostumes.push(costumeId);
-    await user.save();
-
-    res.json({
-      success: true,
-      message: `Unlocked ${item.name}!`,
-      unlockedCostumes: user.mascot.unlockedCostumes,
-      activeCostume: user.mascot.activeCostume,
-      xpBalance: user.xpTotal,
-    });
   } catch (error) {
     next(error);
   }
@@ -140,31 +122,41 @@ router.post('/api/mascot/costumes/purchase', async (req, res, next) => {
  * Equip an unlocked costume.
  * Body: { costumeId: string }
  */
-router.post('/api/mascot/costumes/equip', async (req, res, next) => {
+router.post('/api/mascot/costumes/equip', validateBody(mascotEquipSchema), async (req, res, next) => {
   try {
-    const { costumeId } = req.body;
+    const { costumeId } = req.body || {};
     if (!costumeId) {
       return res.status(400).json({ error: 'costumeId is required' });
+    }
+
+    const canonicalId = normalizeCostumeId(costumeId);
+    const item = getItemById(canonicalId);
+    if (!item || item.category !== 'COSMETIC') {
+      return res.status(400).json({ error: 'Costume does not exist in catalog' });
     }
 
     const user = await User.findById(req.userId);
     if (!user) return res.status(404).json({ error: 'User not found' });
 
-    if (!user.mascot) {
-      user.mascot = { activeCostume: 'DEFAULT', unlockedCostumes: ['DEFAULT'] };
-    }
+    const unlocked = normalizeUnlockedCostumes(user.mascot?.unlockedCostumes);
 
-    if (!user.mascot.unlockedCostumes.includes(costumeId)) {
+    if (!unlocked.includes(canonicalId)) {
       return res.status(403).json({ error: 'Costume has not been unlocked yet' });
     }
 
-    user.mascot.activeCostume = costumeId;
+    if (!user.mascot) {
+      user.mascot = { activeCostume: 'DEFAULT', unlockedCostumes: ['DEFAULT'] };
+    }
+    // Persist normalized ownership (cleans legacy aliases) and equip canonical ID.
+    user.mascot.unlockedCostumes = unlocked;
+    user.mascot.activeCostume = canonicalId;
     await user.save();
 
     res.json({
       success: true,
-      activeCostume: costumeId,
-      unlockedCostumes: user.mascot.unlockedCostumes,
+      activeCostume: canonicalId,
+      unlockedCostumes: unlocked,
+      gems: user.gems || 0,
     });
   } catch (error) {
     next(error);
@@ -172,4 +164,4 @@ router.post('/api/mascot/costumes/equip', async (req, res, next) => {
 });
 
 module.exports = router;
-module.exports.COSTUME_CATALOG = COSTUME_CATALOG;
+module.exports.COSTUME_CATALOG = getCosmeticItems();

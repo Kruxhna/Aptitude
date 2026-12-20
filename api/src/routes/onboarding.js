@@ -3,6 +3,12 @@ const router = express.Router();
 const { User, PlacementQuestion } = require('../models');
 const engineClient = require('../services/engineClient');
 const redisClient = require('../config/redis');
+const { validateBody } = require('../middleware/validate');
+const {
+  optionalEmptyBody,
+  placementSubmitSchema,
+  goalsSchema,
+} = require('../validation/schemas');
 
 // ─── Placement ELO base ────────────────────────────────────────
 // Start from 1200 instead of 1000 so placement can calibrate faster
@@ -36,7 +42,7 @@ router.get('/api/onboarding/status', async (req, res, next) => {
  * POST /api/onboarding/placement/start
  * Create a placement test session in Redis (30 min TTL).
  */
-router.post('/api/onboarding/placement/start', async (req, res, next) => {
+router.post('/api/onboarding/placement/start', validateBody(optionalEmptyBody), async (req, res, next) => {
   try {
     const user = await User.findById(req.userId);
     if (!user) {
@@ -96,7 +102,7 @@ router.get('/api/onboarding/placement/questions', async (req, res, next) => {
  * Score placement answers, call ELO engine with base 1200, persist initial ELOs.
  * Body: { sessionId, answers: [{ questionId, selectedIndex }] }
  */
-router.post('/api/onboarding/placement/submit', async (req, res, next) => {
+router.post('/api/onboarding/placement/submit', validateBody(placementSubmitSchema), async (req, res, next) => {
   try {
     const { sessionId, answers } = req.body;
 
@@ -112,13 +118,20 @@ router.post('/api/onboarding/placement/submit', async (req, res, next) => {
     if (!sessionStr) {
       return res.status(409).json({ error: 'Placement session expired or already submitted' });
     }
-    await redisClient.del(`placement:${sessionId}`);
-
     const sessionData = JSON.parse(sessionStr);
     if (sessionData.userId !== req.userId.toString()) {
       return res.status(403).json({ error: 'Unauthorized placement session' });
     }
 
+    const sessionQuestionIds = new Set(sessionData.questionIds || []);
+    const submittedQuestionIds = answers.map((answer) => answer.questionId);
+    if (
+      submittedQuestionIds.length !== sessionQuestionIds.size ||
+      new Set(submittedQuestionIds).size !== submittedQuestionIds.length ||
+      submittedQuestionIds.some((questionId) => !sessionQuestionIds.has(questionId))
+    ) {
+      return res.status(400).json({ error: 'Answers must exactly match the placement session questions' });
+    }
     // 2. Fetch questions and score
     const questions = await PlacementQuestion.find({
       _id: { $in: sessionData.questionIds },
@@ -186,6 +199,7 @@ router.post('/api/onboarding/placement/submit', async (req, res, next) => {
     user.elo = newRatings;
     user.placementCompleted = true;
     await user.save();
+    await redisClient.del(`placement:${sessionId}`);
 
     res.json({
       message: 'Placement test completed',
@@ -204,7 +218,7 @@ router.post('/api/onboarding/placement/submit', async (req, res, next) => {
  * Save daily goal settings.
  * Body: { dailyGoal: 10 | 20 | 30 }
  */
-router.post('/api/onboarding/goals', async (req, res, next) => {
+router.post('/api/onboarding/goals', validateBody(goalsSchema), async (req, res, next) => {
   try {
     const { dailyGoal } = req.body;
 
@@ -235,7 +249,7 @@ router.post('/api/onboarding/goals', async (req, res, next) => {
  * PATCH /api/onboarding/tutorial/complete
  * Mark onboarding as fully completed.
  */
-router.patch('/api/onboarding/tutorial/complete', async (req, res, next) => {
+router.patch('/api/onboarding/tutorial/complete', validateBody(optionalEmptyBody), async (req, res, next) => {
   try {
     const user = await User.findById(req.userId);
     if (!user) {

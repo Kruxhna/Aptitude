@@ -49,32 +49,54 @@ const PLACEMENT_QUESTIONS = [
   },
 ];
 
-async function seed() {
+async function seedPlacement(options = {}) {
+  const isReset =
+    typeof options.reset === 'boolean' ? options.reset : process.argv.includes('--reset');
+  const shouldManageConnection = mongoose.connection.readyState === 0;
+
   try {
-    await mongoose.connect(MONGO_URI);
-    console.log('✓ Connected to MongoDB');
-
-    // Clear existing placement questions
-    const deleted = await PlacementQuestion.deleteMany({ isPlacement: true });
-    console.log(`  Cleared ${deleted.deletedCount} existing placement questions`);
-
-    // Insert fresh set
-    const inserted = await PlacementQuestion.insertMany(
-      PLACEMENT_QUESTIONS.map(q => ({ ...q, isPlacement: true }))
-    );
-    console.log(`  Inserted ${inserted.length} placement questions`);
-
-    for (const q of inserted) {
-      console.log(`    [${q.skill}] ${q.prompt.substring(0, 60)}...`);
+    if (shouldManageConnection) {
+      await mongoose.connect(MONGO_URI);
+      console.log('✓ Connected to MongoDB');
     }
 
-    console.log('\n✓ Placement seed complete');
+    if (isReset) {
+      const deleted = await PlacementQuestion.deleteMany({ isPlacement: true });
+      console.log(`  Cleared ${deleted.deletedCount} existing placement questions (--reset)`);
+    }
+
+    const bulkOps = PLACEMENT_QUESTIONS.map((q) => ({
+      updateOne: {
+        filter: { skill: q.skill, prompt: q.prompt, isPlacement: true },
+        update: { $set: { ...q, isPlacement: true } },
+        upsert: true,
+      },
+    }));
+
+    const result = await PlacementQuestion.bulkWrite(bulkOps, { ordered: false });
+    const inserted = result.upsertedCount || 0;
+    const updated = result.matchedCount || 0;
+    const skipped = Math.max(0, PLACEMENT_QUESTIONS.length - inserted - updated);
+
+    console.log(
+      `✓ Placement seed complete (inserted: ${inserted}, updated: ${updated}, skipped: ${skipped})`
+    );
+    return { inserted, updated, skipped, total: PLACEMENT_QUESTIONS.length };
   } catch (err) {
     console.error('✗ Seed failed:', err.message);
-    process.exit(1);
+    if (require.main === module) {
+      process.exit(1);
+    }
+    throw err;
   } finally {
-    await mongoose.disconnect();
+    if (shouldManageConnection && mongoose.connection.readyState !== 0) {
+      await mongoose.disconnect();
+    }
   }
 }
 
-seed();
+if (require.main === module) {
+  seedPlacement();
+}
+
+module.exports = { seedPlacement, PLACEMENT_QUESTIONS };

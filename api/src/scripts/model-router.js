@@ -3,27 +3,26 @@
  * Routes each skill to the best-suited free model via OpenRouter.
  *
  * Model assignments:
- *  - quantitative → Qwen3 80B (strong math/reasoning)
- *  - verbal       → Llama 3.3 70B (strong language understanding)
- *  - logical      → Llama 3.3 70B (strong reasoning)
- *  - fallback     → Hermes 3 405B (heavy-weight backup for any skill)
+ *  - quantitative → GLM 5.3 Free (primary) / Qwen3.7-Flash (verifier/fallback)
+ *  - verbal       → Qwen3.7-Flash (primary) / GLM 5.3 Free (fallback)
+ *  - logical      → GLM 5.3 Free (primary) / Qwen3.7-Flash (verifier/fallback)
  */
 
 const MODELS = {
   quantitative: {
-    primary: 'qwen/qwen3-next-80b-a3b-instruct:free',
-    fallback: 'nousresearch/hermes-3-llama-3.1-405b:free',
-    label: 'Qwen3-80B (math specialist)'
+    primary: 'z-ai/glm-5.3:free',
+    fallback: 'qwen/qwen3.7-flash',
+    label: 'GLM-5.3-Free (math generator)'
   },
   verbal: {
-    primary: 'meta-llama/llama-3.3-70b-instruct',
-    fallback: 'nousresearch/hermes-3-llama-3.1-405b:free',
-    label: 'Llama-3.3-70B (language specialist)'
+    primary: 'qwen/qwen3.7-flash',
+    fallback: 'z-ai/glm-5.3:free',
+    label: 'Qwen3.7-Flash (verbal specialist)'
   },
   logical: {
-    primary: 'meta-llama/llama-3.3-70b-instruct',
-    fallback: 'nousresearch/hermes-3-llama-3.1-405b:free',
-    label: 'Llama-3.3-70B (reasoning specialist)'
+    primary: 'z-ai/glm-5.3:free',
+    fallback: 'qwen/qwen3.7-flash',
+    label: 'GLM-5.3-Free (logical specialist)'
   },
   spatial: {
     // Spatial is generated programmatically — no LLM needed.
@@ -38,8 +37,13 @@ function getModel(skill, useFallback = false) {
   return useFallback ? entry.fallback : entry.primary;
 }
 
+function getVerifierModel(skill = 'quantitative') {
+  const entry = MODELS[skill] || MODELS.quantitative;
+  return entry.fallback || entry.primary;
+}
+
 function getLabel(skill) {
   return (MODELS[skill] || MODELS.verbal).label;
 }
 
-module.exports = { MODELS, getModel, getLabel };
+module.exports = { MODELS, getModel, getVerifierModel, getLabel };

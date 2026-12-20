@@ -1,5 +1,5 @@
 import React, { useEffect, useMemo, useState } from 'react';
-import { ScrollView, StyleSheet, Text, View } from 'react-native';
+import { Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
 import { SafeAreaView, useSafeAreaInsets } from 'react-native-safe-area-context';
 import Constants from 'expo-constants';
 import { useRouter } from 'expo-router';
@@ -8,6 +8,7 @@ import { useAccessibility } from '../../services/AccessibilityProvider';
 import { useFeedback } from '../../services/FeedbackProvider';
 import { useMascot } from '../../mascot/MascotContext';
 import { useUserStore } from '../../stores/useUserStore';
+import { useLeaderboardStore } from '../../stores/useLeaderboardStore';
 import { HomeButton } from '../../components/home/HomeButton';
 import { HOME_COLORS, resolveSettingsTheme } from '../../components/home/homeTheme';
 import { useHomeTypography } from '../../components/home/useHomeTypography';
@@ -25,6 +26,7 @@ export default function SettingsScreen() {
   const { preferences, updatePreferences, setSoundEnabled, feedback } = useFeedback();
   const mascot = useMascot();
   const displayName = useUserStore((s) => s.displayName);
+  const socialOptOut = useUserStore((s) => s.socialOptOut);
   const {
     themeMode,
     isHighContrast,
@@ -90,6 +92,27 @@ export default function SettingsScreen() {
     await updatePreferences({ soundVolume: rounded });
     feedback.audio?.buttonTap?.();
     syncPreferencesToAPI({ soundVolume: rounded });
+  };
+
+  const handleSocialOptOutToggle = async (
+    key: 'friendLeaderboard' | 'battles' | 'clubVisibility',
+    nextOptOut: boolean
+  ) => {
+    feedback.haptics?.mediumTap?.();
+    const prev = socialOptOut;
+    const merged = { ...prev, [key]: nextOptOut };
+    useUserStore.getState().setUserFromResponse({ socialOptOut: merged });
+    try {
+      const updated = await api.updateUserProfile({ socialOptOut: { [key]: nextOptOut } });
+      if (updated?.socialOptOut) {
+        useUserStore.getState().setUserFromResponse({ socialOptOut: updated.socialOptOut });
+      }
+      if (key === 'friendLeaderboard') {
+        useLeaderboardStore.getState().fetchLeaderboard(true).catch(() => {});
+      }
+    } catch {
+      useUserStore.getState().setUserFromResponse({ socialOptOut: prev });
+    }
   };
 
   const groupedCardStyle = [
@@ -347,7 +370,72 @@ export default function SettingsScreen() {
             typography={typography}
           />
 
-          {/* 5. About & Compliance */}
+          {/* 5. Social & Privacy */}
+          <Text
+            accessibilityRole="header"
+            style={[styles.sectionEyebrow, typography.label, { color: settingsTheme.muted }]}
+          >
+            SOCIAL &amp; PRIVACY
+          </Text>
+
+          <View style={groupedCardStyle}>
+            <SettingsToggleRow
+              icon="a11y"
+              label="Hide from Friend Leaderboard"
+              sublabel="Opt out of friend XP rankings"
+              themeColors={settingsTheme}
+              typography={typography}
+            >
+              <SettingsSwitch
+                value={socialOptOut.friendLeaderboard}
+                onValueChange={(val) => handleSocialOptOutToggle('friendLeaderboard', val)}
+                activeColor={settingsTheme.coral}
+                inactiveColor={settingsTheme.toggleOff}
+                accessibilityLabel="Hide from Friend Leaderboard toggle"
+                testID="switch-optout-friends"
+              />
+            </SettingsToggleRow>
+
+            <View style={dividerStyle} />
+
+            <SettingsToggleRow
+              icon="motion"
+              label="Disable Battle Challenges"
+              sublabel="Opt out of incoming 1v1 duels"
+              themeColors={settingsTheme}
+              typography={typography}
+            >
+              <SettingsSwitch
+                value={socialOptOut.battles}
+                onValueChange={(val) => handleSocialOptOutToggle('battles', val)}
+                activeColor={settingsTheme.coral}
+                inactiveColor={settingsTheme.toggleOff}
+                accessibilityLabel="Disable Battle Challenges toggle"
+                testID="switch-optout-battles"
+              />
+            </SettingsToggleRow>
+
+            <View style={dividerStyle} />
+
+            <SettingsToggleRow
+              icon="contrast"
+              label="Hide Club Visibility"
+              sublabel="Stay hidden from public club rosters"
+              themeColors={settingsTheme}
+              typography={typography}
+            >
+              <SettingsSwitch
+                value={socialOptOut.clubVisibility}
+                onValueChange={(val) => handleSocialOptOutToggle('clubVisibility', val)}
+                activeColor={settingsTheme.coral}
+                inactiveColor={settingsTheme.toggleOff}
+                accessibilityLabel="Hide Club Visibility toggle"
+                testID="switch-optout-clubs"
+              />
+            </SettingsToggleRow>
+          </View>
+
+          {/* 6. About & Compliance */}
           <Text
             accessibilityRole="header"
             style={[styles.sectionEyebrow, typography.label, { color: settingsTheme.muted }]}
@@ -392,6 +480,15 @@ export default function SettingsScreen() {
             Screen reader support (VoiceOver / TalkBack) is active. Dual-encoding (shape + color +
             text) ensures 100% accessible learning.
           </Text>
+          <Pressable
+            accessibilityRole="button"
+            onPress={async () => {
+              try { await api.logout(); } finally { useUserStore.getState().resetUser(); router.replace('/auth/login' as any); }
+            }}
+            style={{ marginTop: 24, padding: 16, borderRadius: 14, alignItems: 'center', backgroundColor: settingsTheme.card }}
+          >
+            <Text style={[typography.body, { color: settingsTheme.ink, fontWeight: '700' }]}>Sign out</Text>
+          </Pressable>
         </View>
       </ScrollView>
     </SafeAreaView>

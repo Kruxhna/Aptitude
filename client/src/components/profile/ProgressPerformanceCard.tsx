@@ -1,4 +1,5 @@
 import React, { useMemo, useState } from 'react';
+import { svgHiddenProps } from '../svgHiddenProps';
 import { StyleSheet, Text, View } from 'react-native';
 import Svg, { Line } from 'react-native-svg';
 import type { HistoryResponse, ProgressResponse } from '../../api';
@@ -189,7 +190,7 @@ export function ProgressPerformanceCard({
         <View style={styles.guidesRow} pointerEvents="none" accessibilityElementsHidden>
           {columns.map((col, idx) => (
             <View key={`guide-${col.key}`} style={styles.guideCell}>
-              <Svg width={2} height={32} accessibilityElementsHidden>
+              <Svg width={2} height={32} {...svgHiddenProps}>
                 <Line
                   x1={1}
                   y1={0}
@@ -202,7 +203,7 @@ export function ProgressPerformanceCard({
               </Svg>
               {idx === columns.length - 1 && (
                 <View style={styles.rightGuideEdge}>
-                  <Svg width={2} height={32} accessibilityElementsHidden>
+                  <Svg width={2} height={32} {...svgHiddenProps}>
                     <Line
                       x1={1}
                       y1={0}

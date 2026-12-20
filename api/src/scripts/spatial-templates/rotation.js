@@ -1,46 +1,108 @@
-function generate(count, difficulty) {
+const {
+  PALETTES,
+  ALL_DIHEDRAL_OPS,
+  clampDifficulty,
+  difficultyToElo,
+  pickRandom,
+  composeOp,
+  svgTransformAttr,
+  transformGridCells,
+  createAsymmetricGrid,
+  renderGridInner,
+  renderAsymmetricVectorInner,
+  wrapOptionSvg,
+  wrapMainSvg,
+  finalizeOptions,
+} = require('./utils');
+
+const ROT_STEPS = ['rot0', 'rot90', 'rot180', 'rot270'];
+const CHIRAL_FLIPS = ['flipH', 'flipV', 'diagSlash', 'diagBackslash'];
+
+function generate(count = 1, difficulty = 3, rng = Math.random) {
+  const diff = clampDifficulty(difficulty);
+  const elo = difficultyToElo(diff);
   const questions = [];
-  const mapElo = { 1: 800, 2: 900, 3: 1000, 4: 1100, 5: 1200 };
-  const elo = mapElo[difficulty] || 1000;
 
   for (let i = 0; i < count; i++) {
-    const angle = 90; // Fixed 90 degree rotation for simplicity
-    
-    // Main image: sequence of 3 rotations
-    const svgMain = `<svg width="300" height="100" xmlns="http://www.w3.org/2000/svg">
-      <rect x="20" y="20" width="60" height="60" fill="#3b82f6" />
-      <rect x="120" y="20" width="60" height="60" fill="#3b82f6" transform="rotate(90, 150, 50)" />
-      <rect x="220" y="20" width="60" height="60" fill="#3b82f6" transform="rotate(180, 250, 50)" />
-    </svg>`;
+    const palette = pickRandom(PALETTES, rng);
+    const angle = pickRandom([90, 180, 270], rng);
+    const direction = rng() < 0.5 ? 'clockwise' : 'counterclockwise';
+    const cwDegrees = direction === 'clockwise' ? angle : (360 - angle) % 360;
+    const rotStepOp = cwDegrees === 90 ? 'rot90' : cwDegrees === 180 ? 'rot180' : 'rot270';
+    const startOp = pickRandom(ROT_STEPS, rng);
 
-    // Correct option: rotated 270 degrees
-    const svgCorrect = `<svg width="100" height="100" xmlns="http://www.w3.org/2000/svg">
-      <rect x="20" y="20" width="60" height="60" fill="#3b82f6" transform="rotate(270, 50, 50)" />
-    </svg>`;
+    let shapeMode;
+    if (diff <= 2) {
+      shapeMode = rng() < 0.5 ? 'lShape' : 'notchedArrow';
+    } else if (diff === 3) {
+      shapeMode = rng() < 0.65 ? 'grid3' : 'lShape';
+    } else {
+      shapeMode = rng() < 0.65 ? 'grid4' : 'foldedPolygon';
+    }
 
-    // Wrong options
-    const svgWrong1 = `<svg width="100" height="100" xmlns="http://www.w3.org/2000/svg">
-      <rect x="20" y="20" width="60" height="60" fill="#ef4444" transform="rotate(45, 50, 50)" />
-    </svg>`;
-    const svgWrong2 = `<svg width="100" height="100" xmlns="http://www.w3.org/2000/svg">
-      <circle cx="50" cy="50" r="30" fill="#3b82f6" />
-    </svg>`;
-    const svgWrong3 = `<svg width="100" height="100" xmlns="http://www.w3.org/2000/svg">
-      <rect x="20" y="20" width="60" height="60" fill="#10b981" />
-    </svg>`;
+    let renderOpSvg;
+    let mainInner;
+    let shapeLabel;
 
-    const options = [svgWrong1, svgCorrect, svgWrong2, svgWrong3];
-    const correctIndex = 1; // Keeping static for MVP generation; in real logic, we'd shuffle.
+    if (shapeMode === 'grid3' || shapeMode === 'grid4') {
+      const gridSize = shapeMode === 'grid3' ? 3 : 4;
+      const dotCount = gridSize === 3 ? 4 : 5;
+      const baseCells = createAsymmetricGrid(gridSize, dotCount, palette, rng);
+      const startCells = transformGridCells(gridSize, baseCells, startOp);
+
+      mainInner = `<g transform="translate(70, 70) scale(1.25)">${renderGridInner(gridSize, startCells)}</g>`;
+      renderOpSvg = (op) => {
+        const transformed = transformGridCells(gridSize, startCells, op);
+        return wrapOptionSvg(
+          `<g transform="translate(50, 50)">${renderGridInner(gridSize, transformed)}</g>`
+        );
+      };
+      shapeLabel = `${gridSize}x${gridSize} asymmetric dot grid`;
+    } else {
+      const variant = Math.floor(rng() * 2);
+      const inner = renderAsymmetricVectorInner(shapeMode, palette, variant);
+      mainInner = `<g transform="${svgTransformAttr(startOp, 70, 70, 1.2)}">${inner}</g>`;
+      renderOpSvg = (op) => {
+        const combined = composeOp(op, startOp);
+        return wrapOptionSvg(`<g transform="${svgTransformAttr(combined, 50, 50)}">${inner}</g>`);
+      };
+      shapeLabel =
+        shapeMode === 'lShape'
+          ? 'asymmetric L-shape'
+          : shapeMode === 'notchedArrow'
+            ? 'notched directional arrow'
+            : 'folded-cut asymmetric polygon';
+    }
+
+    const svgMain = wrapMainSvg(140, 140, mainInner);
+    const svgCorrect = renderOpSvg(rotStepOp);
+
+    // Other rotation steps (wrong angles) and mirror/chiral distractors (for diff >= 3)
+    const wrongRotOps = ROT_STEPS.filter((op) => op !== rotStepOp);
+    const candidateOps =
+      diff >= 4
+        ? [CHIRAL_FLIPS[0], wrongRotOps[1], CHIRAL_FLIPS[1], ...wrongRotOps, ...CHIRAL_FLIPS]
+        : diff === 3
+          ? [wrongRotOps[1], CHIRAL_FLIPS[0], wrongRotOps[2], ...wrongRotOps, ...CHIRAL_FLIPS]
+          : [...wrongRotOps, ...CHIRAL_FLIPS];
+
+    const { options, correctIndex } = finalizeOptions(
+      svgCorrect,
+      candidateOps.map(renderOpSvg),
+      (idx) => renderOpSvg(ALL_DIHEDRAL_OPS[idx % ALL_DIHEDRAL_OPS.length]),
+      rng
+    );
 
     questions.push({
-      text: "Which shape completes the rotation series?",
+      text: `Which figure shows the ${shapeLabel} rotated ${angle}° ${direction}?`,
       svgMain,
       svgOptions: options,
       correctIndex,
       difficulty: elo,
-      explanation: "The shape rotates 90 degrees clockwise in each step."
+      explanation: `Rotating the ${shapeLabel} by ${angle}° ${direction} shifts every landmark feature ${cwDegrees}° clockwise while preserving handedness without mirroring.`,
     });
   }
+
   return questions;
 }
 

@@ -5,23 +5,31 @@ const LEAGUE_TIERS = ['Bronze', 'Silver', 'Gold', 'Platinum', 'Diamond', 'Titan'
 
 const userSchema = new Schema({
   authId: { type: String, required: true, unique: true, index: true },
-  displayName: { type: String, required: true },
+  email: { type: String, trim: true, lowercase: true, sparse: true, unique: true },
+  passwordHash: { type: String, select: false },
+  refreshTokens: [{
+    tokenHash: { type: String, required: true },
+    familyId: { type: String, required: true },
+    expiresAt: { type: Date, required: true },
+    revokedAt: { type: Date, default: null },
+  }],
+  displayName: { type: String, required: true, trim: true, maxlength: 50 },
   xpTotal: { type: Number, default: 0 },
-  gems: { type: Number, default: 100 },
+  gems: { type: Number, default: 100, min: 0 },
   
   // ── Generalized Inventory & Active Boosts ──
-  inventory: [{
+  inventory: { type: [{
     itemId: { type: String, required: true },
     quantity: { type: Number, default: 1 },
-  }],
-  activeBoosts: [{
+  }], default: [] },
+  activeBoosts: { type: [{
     boostType: { type: String, required: true },
     expiresAt: { type: Date, required: true },
     multiplier: { type: Number, default: 2.0 },
-  }],
+  }], default: [] },
 
   // ── User Timezone & Push Notifications ──
-  timezone: { type: String, default: 'UTC' },
+  timezone: { type: String, trim: true, default: 'UTC' },
   pushTokens: [{ type: String }],
 
   elo: {
@@ -37,14 +45,14 @@ const userSchema = new Schema({
   },
 
   // ── Achievements ──
-  achievements: [{
+  achievements: { type: [{
     id: { type: String, required: true },
     unlockedAt: { type: Date, default: Date.now },
     title: { type: String },
     description: { type: String },
     icon: { type: String },
     gemReward: { type: Number, default: 0 },
-  }],
+  }], default: [] },
 
   // ── League system ──
   currentLeague: {
@@ -68,6 +76,7 @@ const userSchema = new Schema({
   battleStats: {
     wins: { type: Number, default: 0 },
     losses: { type: Number, default: 0 },
+    draws: { type: Number, default: 0 },
     totalBattles: { type: Number, default: 0 },
   },
   // ── Club membership ──
@@ -101,6 +110,13 @@ const userSchema = new Schema({
 });
 
 userSchema.index({ currentLeague: 1, weeklyXP: -1 });
+userSchema.set('toJSON', {
+  transform(_doc, ret) {
+    delete ret.passwordHash;
+    delete ret.refreshTokens;
+    return ret;
+  },
+});
 
 const User = mongoose.model('User', userSchema);
 

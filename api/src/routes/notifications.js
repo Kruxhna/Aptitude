@@ -1,12 +1,14 @@
 const express = require('express');
 const router = express.Router();
 const { User } = require('../models');
+const { validateBody } = require('../middleware/validate');
+const { pushTokenSchema } = require('../validation/schemas');
 
 /**
  * POST /api/notifications/register-token
  * Register device's Expo push token for server-side push notifications.
  */
-router.post('/api/notifications/register-token', async (req, res, next) => {
+router.post('/api/notifications/register-token', validateBody(pushTokenSchema), async (req, res, next) => {
   try {
     const { pushToken } = req.body;
     if (!pushToken || typeof pushToken !== 'string') {
@@ -39,7 +41,7 @@ router.post('/api/notifications/register-token', async (req, res, next) => {
  * DELETE /api/notifications/unregister-token
  * Unregister a device's push token upon signout or permission revocation.
  */
-router.delete('/api/notifications/unregister-token', async (req, res, next) => {
+router.delete('/api/notifications/unregister-token', validateBody(pushTokenSchema), async (req, res, next) => {
   try {
     const { pushToken } = req.body;
     if (!pushToken) {

@@ -1,4 +1,5 @@
 import { StyleSheet, Text, View } from 'react-native';
+import { svgHiddenProps } from '../svgHiddenProps';
 import Svg, { Path } from 'react-native-svg';
 import { Image } from 'expo-image';
 import type { PathNode } from '../../api';
@@ -64,14 +65,17 @@ export function HomeProgressArtwork({
   return (
     <View>
       <View style={{ height: stageHeight }}>
-        <View pointerEvents="none" style={StyleSheet.absoluteFill}>
+        <View
+          pointerEvents="none"
+          style={StyleSheet.absoluteFill}
+          accessibilityElementsHidden
+          importantForAccessibility="no-hide-descendants"
+        >
           <Svg
             width="100%"
             height="100%"
             viewBox="0 0 360 170"
             preserveAspectRatio="none"
-            accessibilityElementsHidden
-            importantForAccessibility="no-hide-descendants"
           >
             <Path d="M0 43 Q180 -41 360 43 V170 H0Z" fill={HOME_COLORS.amber} />
             <Path
@@ -117,7 +121,7 @@ export function HomeProgressArtwork({
               style={[styles.shortcut, index === 1 && { marginTop: stageHeight * 0.14 }]}
             >
               <View style={[styles.shortcutDisc, { backgroundColor: color, width: shortcutSize, height: shortcutSize }]}>
-                <Svg width={27} height={27} viewBox="0 0 24 24" accessibilityElementsHidden>
+                <Svg width={27} height={27} viewBox="0 0 24 24" {...svgHiddenProps}>
                   <Path d={glyph} fill={HOME_COLORS.ink} strokeLinejoin="round" />
                 </Svg>
               </View>
@@ -151,7 +155,7 @@ export function HomeProgressArtwork({
             onPress={onPressSound}
             style={[styles.sideControl, { width: sideSize, height: sideSize }]}
           >
-            <Svg width={25} height={25} viewBox="0 0 24 24" accessibilityElementsHidden>
+            <Svg width={25} height={25} viewBox="0 0 24 24" {...svgHiddenProps}>
               <Path d="M3 9h4l5-4v14l-5-4H3Z" fill={HOME_COLORS.ink} />
               <Path
                 d={soundEnabled ? 'M15 9a4 4 0 0 1 0 6m3-8a7 7 0 0 1 0 10' : 'm16 9 6 6m0-6-6 6'}
@@ -170,7 +174,7 @@ export function HomeProgressArtwork({
             style={[styles.playControl, { width: playSize, height: playSize }]}
           >
             <View style={[styles.playInner, { width: playSize - 18, height: playSize - 18 }]}>
-              <Svg width={30} height={30} viewBox="0 0 24 24" accessibilityElementsHidden>
+              <Svg width={30} height={30} viewBox="0 0 24 24" {...svgHiddenProps}>
                 <Path
                   d={playLabel === 'Start sprint' ? 'M8 6Q8 4 10 5l10 6q2 1 0 2l-10 6q-2 1-2-1Z' : 'M4 5h16v3H4Zm0 6h13v3H4Zm0 6h16v3H4Z'}
                   fill={HOME_COLORS.ink}
@@ -185,7 +189,7 @@ export function HomeProgressArtwork({
             onPress={onPressLessons}
             style={[styles.sideControl, { width: sideSize, height: sideSize }]}
           >
-            <Svg width={25} height={25} viewBox="0 0 24 24" accessibilityElementsHidden>
+            <Svg width={25} height={25} viewBox="0 0 24 24" {...svgHiddenProps}>
               <Path d="M4 6h1m4 0h11M4 12h1m4 0h11M4 18h1m4 0h11" stroke={HOME_COLORS.ink} strokeWidth={2.4} strokeLinecap="round" />
             </Svg>
           </HomeButton>

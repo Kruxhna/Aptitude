@@ -64,7 +64,9 @@ router.get('/api/analytics/history', async (req, res, next) => {
           utcDate: {
             $dateToString: { format: '%Y-%m-%d', date: '$completedAt', timezone: 'UTC' },
           },
-          questionCount: { $size: { $ifNull: ['$responses', []] } },
+          questionCount: {
+            $cond: [{ $isArray: '$responses' }, { $size: '$responses' }, 0],
+          },
         },
       },
       {
@@ -76,7 +78,7 @@ router.get('/api/analytics/history', async (req, res, next) => {
             $avg: {
               $cond: [
                 { $gt: ['$questionCount', 0] },
-                { $divide: ['$totalTimeMs', '$questionCount'] },
+                { $divide: [{ $ifNull: ['$totalTimeMs', 0] }, '$questionCount'] },
                 0,
               ],
             },

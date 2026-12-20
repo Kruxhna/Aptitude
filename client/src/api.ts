@@ -1,6 +1,7 @@
 import axios from 'axios';
 import { Platform } from 'react-native';
 import Constants from 'expo-constants';
+import { clearTokens, getTokens, saveTokens } from './services/authStorage';
 
 /**
  * Dynamically resolves the API Base URL:
@@ -11,7 +12,15 @@ import Constants from 'expo-constants';
  */
 export function getApiBaseUrl(): string {
   if (process.env.EXPO_PUBLIC_API_URL) {
+    if (process.env.NODE_ENV === 'production' && !process.env.EXPO_PUBLIC_API_URL.startsWith('https://')) {
+      throw new Error('EXPO_PUBLIC_API_URL must use HTTPS in production builds');
+    }
     return process.env.EXPO_PUBLIC_API_URL;
+  }
+  if (process.env.NODE_ENV === 'production') throw new Error('EXPO_PUBLIC_API_URL is required for production builds');
+
+  if (Platform.OS === 'web') {
+    return 'http://localhost:3000/api';
   }
 
   const hostUri =
@@ -55,6 +64,40 @@ const apiClient = axios.create({
   timeout: 8000,
 });
 
+let refreshPromise: Promise<string> | null = null;
+let authFailureHandler: (() => void) | null = null;
+export function setAuthFailureHandler(handler: () => void) { authFailureHandler = handler; }
+
+apiClient.interceptors?.request?.use(async (config) => {
+  const { accessToken } = await getTokens();
+  if (accessToken) config.headers.Authorization = `Bearer ${accessToken}`;
+  return config;
+});
+
+apiClient.interceptors?.response?.use((response) => response, async (error) => {
+  const request = error.config;
+  if (error.response?.status !== 401 || !request || request._authRetried || request.url?.startsWith('/auth/')) throw error;
+  request._authRetried = true;
+  try {
+    if (!refreshPromise) {
+      refreshPromise = (async () => {
+        const { refreshToken } = await getTokens();
+        if (!refreshToken) throw new Error('No refresh token');
+        const response = await axios.post(`${API_URL}/auth/refresh`, { refreshToken }, { timeout: 8000 });
+        await saveTokens(response.data.accessToken, response.data.refreshToken);
+        return response.data.accessToken as string;
+      })().finally(() => { refreshPromise = null; });
+    }
+    const token = await refreshPromise;
+    request.headers = { ...request.headers, Authorization: `Bearer ${token}` };
+    return apiClient(request);
+  } catch (refreshError) {
+    await clearTokens();
+    authFailureHandler?.();
+    throw refreshError;
+  }
+});
+
 // ─── Interfaces & Types ──────────────────────────────────────────────────────
 
 export interface UserMeResponse {
@@ -64,6 +107,23 @@ export interface UserMeResponse {
   currentStreak?: number;
   totalXp?: number;
   xpTotal?: number;
+  gems?: number;
+  inventory?: Array<{ itemId: string; quantity: number }>;
+  activeBoosts?: Array<{ boostType: string; expiresAt: string; multiplier: number }>;
+  achievements?: Array<{
+    id: string;
+    title?: string;
+    description?: string;
+    icon?: string;
+    gemReward?: number;
+    unlockedAt?: string;
+  }>;
+  timezone?: string;
+  dailyGoal?: number;
+  dailyXPTarget?: number;
+  battleStats?: { wins: number; losses: number; draws?: number; totalBattles: number };
+  socialOptOut?: { friendLeaderboard: boolean; battles: boolean; clubVisibility: boolean };
+  preferences?: UserPreferences;
   elo?: Record<string, number>;
   streak?: {
     current: number;
@@ -197,12 +257,47 @@ export interface SprintSubmissionResponse {
   xpEarned: number;
   xpMultiplier: number;
   xpTotal: number;
+  gemsEarned?: number;
+  gems?: number;
+  totalGems?: number;
   streak: { current: number; freezesAvailable: number; freezeUsed?: boolean; [key: string]: any };
   eloBefore: Record<string, number>;
   eloAfter: Record<string, number>;
   eloDeltas?: Record<string, number>;
   ratingDeltas?: Record<string, number>;
   results: SprintResult[];
+  timingFlagged?: boolean;
+  speedBonusXp?: number;
+  effectiveTotalTimeMs?: number;
+  pathProgressUpdate?: {
+    nodeId: string;
+    state: 'COMPLETED' | 'PERFECT';
+    accuracy: number;
+    xpEarned: number;
+  } | null;
+}
+
+export interface UserProfilePatch {
+  displayName?: string;
+  timezone?: string;
+  dailyGoal?: 10 | 20 | 30;
+  socialOptOut?: {
+    friendLeaderboard?: boolean;
+    battles?: boolean;
+    clubVisibility?: boolean;
+  };
+}
+
+export interface UserProfileResponse {
+  displayName: string;
+  timezone: string;
+  dailyGoal: number;
+  dailyXPTarget: number;
+  socialOptOut: {
+    friendLeaderboard: boolean;
+    battles: boolean;
+    clubVisibility: boolean;
+  };
 }
 
 export interface SprintResult {
@@ -281,9 +376,10 @@ export interface CostumeItem {
   id: string;
   name: string;
   description: string;
-  priceXP: number;
+  priceGems: number;
   icon: string;
   category: 'HEAD' | 'FACE' | 'BACK';
+  slot?: 'HEAD' | 'FACE' | 'BACK';
   isUnlocked: boolean;
   isEquipped: boolean;
 }
@@ -292,21 +388,105 @@ export interface CostumeCatalogResponse {
   costumes: CostumeItem[];
   activeCostume: string;
   unlockedCostumes: string[];
-  xpBalance: number;
+  gems: number;
 }
 
 export interface PurchaseCostumeResponse {
   success: boolean;
   message: string;
+  item?: CostumeItem;
   unlockedCostumes: string[];
   activeCostume: string;
-  xpBalance: number;
+  gems: number;
+}
+
+export interface ShopItem {
+  id: string;
+  name: string;
+  description: string;
+  priceGems: number;
+  category: 'STREAK' | 'BOOST' | 'CONSUMABLE' | 'COSMETIC' | string;
+  icon?: string;
+  slot?: string;
+  durationMs?: number;
+  effect?: {
+    type: string;
+    amount?: number;
+    boostType?: string;
+    durationMinutes?: number;
+    multiplier?: number;
+    costumeId?: string;
+  };
+}
+
+export interface ShopInventoryEntry {
+  itemId: string;
+  quantity: number;
+}
+
+export interface ActiveBoost {
+  boostType: string;
+  expiresAt: string;
+  multiplier: number;
+}
+
+export interface ShopCatalogResponse {
+  gems: number;
+  items: ShopItem[];
+  inventory: ShopInventoryEntry[];
+  activeBoosts: ActiveBoost[];
+  freezesAvailable: number;
+  unlockedCostumes: string[];
+}
+
+export interface ShopMutationResponse {
+  success: boolean;
+  message?: string;
+  item?: ShopItem;
+  itemId?: string;
+  gems: number;
+  inventory: ShopInventoryEntry[];
+  activeBoosts: ActiveBoost[];
+  freezesAvailable?: number;
+  unlockedCostumes?: string[];
+  activeCostume?: string;
+}
+
+export interface SprintHintResponse {
+  sprintId: string;
+  questionId: string;
+  mode: SprintMode;
+  level: 1 | 2 | 3;
+  hint: string;
+  charged: boolean;
+  hintsRemaining: number | null;
+  eliminatedOptionIndexes: number[];
+  eliminatedOptions: string[];
+}
+
+export interface FriendListItem {
+  userId: string;
+  displayName: string;
+  xpTotal: number;
+  weeklyXP: number;
+  streak: number;
+  currentLeague: string;
+  optedOut?: boolean;
+}
+
+export interface FriendRequestItem {
+  id: string;
+  userId: string;
+  displayName: string;
+  currentLeague: string;
+  createdAt?: string;
 }
 
 export interface EquipCostumeResponse {
   success: boolean;
   activeCostume: string;
   unlockedCostumes: string[];
+  gems?: number;
 }
 
 // ─── Offline Fallback Sprint Generator ─────────────────────────
@@ -381,22 +561,82 @@ function createOfflineSprintFallback(type: string, mode: SprintMode = 'test'): S
 
 // ─── API Client Object ───────────────────────────────────────────────────────
 
-export const api = {
-  getUserMe: async (): Promise<UserMeResponse> => {
-    try {
-      const response = await apiClient.get('/users/me');
-      return response.data;
-    } catch {
-      return {
-        id: 'offline_user_01',
-        displayName: 'GATE Aspirant',
-        currentStreak: 5,
-        totalXp: 2450,
-        currentLeague: 'Bronze',
-        elo: { verbal: 1050, quantitative: 1100, logical: 1080, spatial: 1040 },
-        mascot: { activeCostume: 'DEFAULT', unlockedCostumes: ['DEFAULT'] },
-      };
+export class ApiError extends Error {
+  status: number;
+  code?: string;
+  details?: Array<{ path?: string; message: string }>;
+
+  constructor(
+    message: string,
+    status: number,
+    code?: string,
+    details?: Array<{ path?: string; message: string }>
+  ) {
+    super(message);
+    this.name = 'ApiError';
+    this.status = status;
+    this.code = code;
+    this.details = details;
+  }
+}
+
+export function toApiError(error: any, fallbackMessage: string): ApiError {
+  if (error instanceof ApiError) return error;
+  const response = error?.response;
+  if (!response) {
+    const isNetwork =
+      error?.code === 'ERR_NETWORK' ||
+      error?.code === 'ECONNABORTED' ||
+      error?.name === 'TypeError' ||
+      /network error|failed to fetch/i.test(String(error?.message || ''));
+    if (isNetwork) {
+      return new ApiError('Cannot reach the server. Make sure the API is running.', 0, 'NETWORK_ERROR');
     }
+    return new ApiError(error?.message || fallbackMessage, 0);
+  }
+  const body = response.data || {};
+  const details = Array.isArray(body.details) ? body.details : undefined;
+  const message =
+    body.error === 'Validation failed' && details?.[0]?.message
+      ? details[0].message
+      : body.error || fallbackMessage;
+  return new ApiError(message, response.status || 0, body.code, details);
+}
+
+export const api = {
+  register: async (email: string, password: string, displayName: string) => {
+    let response;
+    try {
+      response = await apiClient.post('/auth/register', { email, password, displayName });
+    } catch (err) {
+      throw toApiError(err, 'Unable to create the account. Check your details and try again.');
+    }
+    await saveTokens(response.data.accessToken, response.data.refreshToken);
+    return response.data;
+  },
+  login: async (email: string, password: string) => {
+    let response;
+    try {
+      response = await apiClient.post('/auth/login', { email, password });
+    } catch (err) {
+      throw toApiError(err, 'Unable to sign in. Check your details and try again.');
+    }
+    await saveTokens(response.data.accessToken, response.data.refreshToken);
+    return response.data;
+  },
+  logout: async () => {
+    const { refreshToken } = await getTokens();
+    try { if (refreshToken) await axios.post(`${API_URL}/auth/logout`, { refreshToken }, { timeout: 8000 }); }
+    finally { await clearTokens(); }
+  },
+  getUserMe: async (): Promise<UserMeResponse> => {
+    const response = await apiClient.get('/users/me');
+    return response.data;
+  },
+
+  updateUserProfile: async (patch: UserProfilePatch): Promise<UserProfileResponse> => {
+    const response = await apiClient.patch('/users/profile', patch);
+    return response.data;
   },
 
   getSprint: async (
@@ -425,6 +665,19 @@ export const api = {
     const headers = idempotencyKey ? { 'Idempotency-Key': idempotencyKey } : undefined;
     const response = await apiClient.post('/sprint/submit', payload, { headers });
     return response.data;
+  },
+
+  requestHint: async (
+    payload: { sprintId: string; questionId: string; level: 1 | 2 | 3 },
+    idempotencyKey?: string
+  ): Promise<SprintHintResponse> => {
+    const headers = idempotencyKey ? { 'Idempotency-Key': idempotencyKey } : undefined;
+    try {
+      const response = await apiClient.post('/sprint/hint', payload, { headers });
+      return response.data;
+    } catch (err) {
+      throw toApiError(err, 'Could not load hint right now.');
+    }
   },
 
   getProgress: async () => {
@@ -571,30 +824,81 @@ export const api = {
   },
 
   // ─── Shop & Boosts ──────────────────────────────────────────
-  getShopCatalog: async (): Promise<{
-    gems: number;
-    items: any[];
-    inventory: any[];
-    activeBoosts: any[];
-    freezesAvailable: number;
-    unlockedCostumes: string[];
-  }> => {
-    const response = await apiClient.get('/shop/catalog');
-    return response.data;
+  getShopCatalog: async (): Promise<ShopCatalogResponse> => {
+    try {
+      const response = await apiClient.get('/shop/catalog');
+      return response.data;
+    } catch (err) {
+      throw toApiError(err, 'Could not load shop catalog.');
+    }
   },
 
-  buyShopItem: async (itemId: string, idempotencyKey?: string): Promise<any> => {
+  buyShopItem: async (itemId: string, idempotencyKey?: string): Promise<ShopMutationResponse> => {
     const headers: Record<string, string> = {};
     if (idempotencyKey) headers['Idempotency-Key'] = idempotencyKey;
-    const response = await apiClient.post('/shop/buy-item', { itemId }, { headers });
-    return response.data;
+    try {
+      const response = await apiClient.post('/shop/buy-item', { itemId }, { headers });
+      return response.data;
+    } catch (err) {
+      throw toApiError(err, 'Could not complete purchase.');
+    }
   },
 
-  activateBoost: async (itemId: string, idempotencyKey?: string): Promise<any> => {
+  activateBoost: async (itemId: string, idempotencyKey?: string): Promise<ShopMutationResponse> => {
     const headers: Record<string, string> = {};
     if (idempotencyKey) headers['Idempotency-Key'] = idempotencyKey;
-    const response = await apiClient.post('/shop/activate-boost', { itemId }, { headers });
-    return response.data;
+    try {
+      const response = await apiClient.post('/shop/activate-boost', { itemId }, { headers });
+      return response.data;
+    } catch (err) {
+      throw toApiError(err, 'Could not activate boost.');
+    }
+  },
+
+  // ─── Friends & Social ──────────────────────────────────────
+  getFriendsList: async (): Promise<{ friends: FriendListItem[] }> => {
+    try {
+      const response = await apiClient.get('/friends/list');
+      return response.data;
+    } catch (err) {
+      throw toApiError(err, 'Could not load friends.');
+    }
+  },
+
+  getFriendRequests: async (): Promise<{ requests: FriendRequestItem[] }> => {
+    try {
+      const response = await apiClient.get('/friends/requests');
+      return response.data;
+    } catch (err) {
+      throw toApiError(err, 'Could not load friend requests.');
+    }
+  },
+
+  addFriend: async (identifier: string): Promise<{ message: string; friendRequest?: any }> => {
+    try {
+      const response = await apiClient.post('/friends/add', { identifier });
+      return response.data;
+    } catch (err) {
+      throw toApiError(err, 'Could not send friend request.');
+    }
+  },
+
+  acceptFriendRequest: async (friendRequestId: string): Promise<{ message: string; status: string }> => {
+    try {
+      const response = await apiClient.post('/friends/accept', { friendRequestId });
+      return response.data;
+    } catch (err) {
+      throw toApiError(err, 'Could not accept friend request.');
+    }
+  },
+
+  removeFriend: async (friendId: string): Promise<{ message: string }> => {
+    try {
+      const response = await apiClient.delete(`/friends/${friendId}`);
+      return response.data;
+    } catch (err) {
+      throw toApiError(err, 'Could not remove friend.');
+    }
   },
 
   // ─── Push Notifications ────────────────────────────────────
@@ -614,11 +918,4 @@ export const api = {
     return response.data;
   },
 
-  completePathNode: async (
-    nodeId: string,
-    accuracy: number = 1.0
-  ): Promise<{ ok: boolean; nodes: PathNode[] }> => {
-    const response = await apiClient.post('/path/complete', { nodeId, accuracy });
-    return response.data;
-  },
 };

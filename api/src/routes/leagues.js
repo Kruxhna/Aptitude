@@ -58,6 +58,7 @@ router.get('/api/leagues/current', async (req, res, next) => {
       threshold,
       rank,
       recentHistory,
+      resetDate: leagueService.getNextWeeklyResetUtc().toISOString(),
     });
   } catch (error) {
     next(error);
@@ -98,7 +99,11 @@ router.get('/api/leagues/leaderboard', async (req, res, next) => {
       };
     });
 
-    res.json({ league, leaderboard });
+    res.json({
+      league,
+      leaderboard,
+      resetDate: leagueService.getNextWeeklyResetUtc().toISOString(),
+    });
   } catch (error) {
     next(error);
   }

@@ -307,8 +307,12 @@ export function SprintProgressSplineChart({
       </View>
 
       {/* SVG Spline Canvas */}
-      <View style={[styles.svgBox, { height: CHART_HEIGHT }]}>
-        <Svg width="100%" height={CHART_HEIGHT} accessibilityElementsHidden importantForAccessibility="no-hide-descendants">
+      <View
+        style={[styles.svgBox, { height: CHART_HEIGHT }]}
+        accessibilityElementsHidden
+        importantForAccessibility="no-hide-descendants"
+      >
+        <Svg width="100%" height={CHART_HEIGHT}>
           <Defs>
             <LinearGradient id="sprintWashGrad" x1="0" y1="0" x2="0" y2="1">
               <Stop offset="0" stopColor={HOME_COLORS.sprintCoralWash} stopOpacity="0.65" />

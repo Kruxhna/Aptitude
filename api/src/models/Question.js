@@ -23,6 +23,7 @@ const questionSchema = new Schema(
     imagePath: { type: String },
     imageOptions: [{ type: String }],
     correctImageIndex: { type: Number },
+    visualHash: { type: String, index: true },
 
     // Stats
     timesAnswered: { type: Number, default: 0 },
@@ -48,11 +49,12 @@ const questionSchema = new Schema(
       level3: { type: String },
     },
 
-    // Reference to the MicroLesson concept this question belongs to
+    // Reference to the MicroLesson concept / path topic this question belongs to
     conceptId: { type: String, index: true },
+    topic: { type: String, index: true },
 
     // Par time for speed bonus calculation (overrides hardcoded 30s in engine)
-    parTimeSeconds: { type: Number, default: 30 },
+    parTimeSeconds: { type: Number, default: 30, min: 10, max: 180 },
   },
   {
     timestamps: true,
@@ -64,6 +66,12 @@ questionSchema.index({ skill: 1, active: 1, difficulty: 1 });
 
 // Secondary index for type-filtered queries
 questionSchema.index({ type: 1, skill: 1 });
+
+// Compound index for path-node skill + conceptId lookup
+questionSchema.index({ skill: 1, conceptId: 1 });
+
+// Compound index for adaptive ELO window queries scoped by skill + conceptId
+questionSchema.index({ skill: 1, conceptId: 1, difficulty: 1 });
 
 const Question = mongoose.model('Question', questionSchema);
 

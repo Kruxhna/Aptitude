@@ -58,3 +58,9 @@ client/assets/
 # Git worktrees
 .worktrees/
 
+# Generated Question Bank & Spatial Assets
+generated/
+public/spatial/
+
+# plans
+docs/

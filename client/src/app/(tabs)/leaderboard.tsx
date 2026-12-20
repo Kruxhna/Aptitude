@@ -1,4 +1,5 @@
 import React, { useCallback, useEffect, useState } from 'react';
+import { svgHiddenProps } from '../../components/svgHiddenProps';
 import {
   RefreshControl,
   ScrollView,
@@ -147,7 +148,7 @@ export default function LeaderboardScreen() {
               testID="leaderboard-back-btn"
               style={styles.circleBtn}
             >
-              <Svg width={20} height={20} viewBox="0 0 24 24" accessibilityElementsHidden>
+              <Svg width={20} height={20} viewBox="0 0 24 24" {...svgHiddenProps}>
                 <Path d="M15 6 7 12l8 6V6Z" fill={HOME_COLORS.white} strokeLinejoin="round" />
               </Svg>
             </HomeButton>
@@ -159,7 +160,7 @@ export default function LeaderboardScreen() {
               testID="leaderboard-tiers-btn"
               style={styles.circleBtn}
             >
-              <Svg width={20} height={20} viewBox="0 0 24 24" accessibilityElementsHidden>
+              <Svg width={20} height={20} viewBox="0 0 24 24" {...svgHiddenProps}>
                 <Circle cx={8} cy={8} r={2.4} fill={HOME_COLORS.white} />
                 <Circle cx={16} cy={8} r={2.4} fill={HOME_COLORS.white} />
                 <Circle cx={8} cy={16} r={2.4} fill={HOME_COLORS.white} />
@@ -173,16 +174,30 @@ export default function LeaderboardScreen() {
             <Text accessibilityRole="header" style={[styles.title, typography.heading]}>
               Leaderboard
             </Text>
-            {activeTab === 'weekly' && (
+            <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8 }}>
               <HomeButton
                 reducedMotion={reducedMotion}
-                onPress={handleOpenTierModal}
-                accessibilityLabel={`Viewing ${selectedLeague} tier. Tap to change`}
+                onPress={() => {
+                  feedback.haptics?.lightTap?.();
+                  router.push('/friends' as any);
+                }}
+                accessibilityLabel="Manage friends"
+                testID="leaderboard-friends-btn"
                 style={styles.tierBadgeBtn}
               >
-                <Text style={[styles.tierBadgeText, typography.label]}>{selectedLeague} Tier</Text>
+                <Text style={[styles.tierBadgeText, typography.label]}>Friends +</Text>
               </HomeButton>
-            )}
+              {activeTab === 'weekly' && (
+                <HomeButton
+                  reducedMotion={reducedMotion}
+                  onPress={handleOpenTierModal}
+                  accessibilityLabel={`Viewing ${selectedLeague} tier. Tap to change`}
+                  style={styles.tierBadgeBtn}
+                >
+                  <Text style={[styles.tierBadgeText, typography.label]}>{selectedLeague} Tier</Text>
+                </HomeButton>
+              )}
+            </View>
           </View>
 
           {/* Segmented Control */}

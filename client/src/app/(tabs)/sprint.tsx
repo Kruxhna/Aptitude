@@ -1,4 +1,5 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { svgHiddenProps } from '../../components/svgHiddenProps';
 import {
   RefreshControl,
   ScrollView,
@@ -211,8 +212,8 @@ export default function SprintLauncherScreen() {
   );
 
   const handleTooltipStartSprint = useCallback(
-    (node: PathNode) => {
-      launchSprint(durationType, mode, node.id);
+    (node: PathNode, selectedMode?: SprintMode) => {
+      launchSprint(durationType, selectedMode ?? mode, node.id);
     },
     [durationType, mode, launchSprint]
   );
@@ -268,7 +269,7 @@ export default function SprintLauncherScreen() {
                 testID="sprint-topics-btn"
                 style={styles.sandCircleBtn}
               >
-                <Svg width={20} height={20} viewBox="0 0 24 24" accessibilityElementsHidden>
+                <Svg width={20} height={20} viewBox="0 0 24 24" {...svgHiddenProps}>
                   <Path
                     d="M4 6h16M4 12h11M4 18h16"
                     stroke={HOME_COLORS.inkPrimary}
@@ -329,7 +330,7 @@ export default function SprintLauncherScreen() {
                 testID="sprint-hero-cta-circle"
                 style={styles.heroLaunchCircle}
               >
-                <Svg width={22} height={22} viewBox="0 0 24 24" accessibilityElementsHidden>
+                <Svg width={22} height={22} viewBox="0 0 24 24" {...svgHiddenProps}>
                   <Path
                     d="M14 4h6v6m0-6-9 9m-1-8H7c-2 0-3 1-3 3v9c0 2 1 3 3 3h9c2 0 3-1 3-3v-3"
                     fill="none"
@@ -430,6 +431,7 @@ export default function SprintLauncherScreen() {
         node={selectedNode}
         anchorLayout={null}
         visible={tooltipVisible}
+        defaultMode={mode}
         onDismiss={() => setTooltipVisible(false)}
         onStartSprint={handleTooltipStartSprint}
         typography={typography}

@@ -10,6 +10,7 @@ beforeAll(async () => {
   mongoServer = await MongoMemoryServer.create();
   const uri = mongoServer.getUri();
   await mongoose.connect(uri);
+  await require('../src/models/User').init();
 }, 120_000);
 
 afterAll(async () => {
@@ -100,5 +101,18 @@ describe('User Model Schema', () => {
 
     expect(error).toBeDefined();
     expect(error.errors.displayName).toBeDefined();
+  });
+
+  test('profile state fields enforce safe display name and non-negative gems', async () => {
+    const user = new User({
+      authId: 'auth_profile_shape',
+      displayName: '  Learner  ',
+      gems: -1,
+    });
+
+    expect(user.displayName).toBe('Learner');
+    await expect(user.validate()).rejects.toMatchObject({
+      errors: { gems: expect.any(Object) },
+    });
   });
 });

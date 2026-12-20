@@ -208,7 +208,17 @@ jest.mock('../../../mascot/MascotContext', () => ({
 }));
 
 jest.mock('../../../stores/useUserStore', () => ({
-  useUserStore: (selector: any) => selector({ displayName: 'Krushna' }),
+  useUserStore: (selector: any) =>
+    selector({
+      displayName: 'Krushna',
+      socialOptOut: { friendLeaderboard: false, battles: false, clubVisibility: false },
+    }),
+}));
+
+jest.mock('../../../stores/useLeaderboardStore', () => ({
+  useLeaderboardStore: {
+    getState: () => ({ fetchLeaderboard: jest.fn().mockResolvedValue(undefined) }),
+  },
 }));
 
 jest.mock('../../../components/SprintyMascot', () => {

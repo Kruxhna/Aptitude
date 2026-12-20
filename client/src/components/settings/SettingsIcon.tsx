@@ -1,4 +1,5 @@
 import React from 'react';
+import { svgHiddenProps } from '../svgHiddenProps';
 import Svg, { Circle, Path, Rect } from 'react-native-svg';
 import { HOME_COLORS } from '../home/homeTheme';
 
@@ -29,7 +30,7 @@ export function SettingsIcon({
   switch (name) {
     case 'chevron-left':
       return (
-        <Svg width={size} height={size} viewBox="0 0 24 24" fill="none" accessibilityElementsHidden>
+        <Svg width={size} height={size} viewBox="0 0 24 24" fill="none" {...svgHiddenProps}>
           <Path
             d="M15 6l-6 6 6 6"
             stroke={color}
@@ -42,7 +43,7 @@ export function SettingsIcon({
 
     case 'theme-system':
       return (
-        <Svg width={size} height={size} viewBox="0 0 24 24" fill="none" accessibilityElementsHidden>
+        <Svg width={size} height={size} viewBox="0 0 24 24" fill="none" {...svgHiddenProps}>
           <Rect x={4} y={4} width={16} height={16} rx={3} stroke={color} strokeWidth={2} />
           <Path d="M4 20L20 4v13a3 3 0 0 1-3 3H4Z" fill={color} />
         </Svg>
@@ -50,7 +51,7 @@ export function SettingsIcon({
 
     case 'theme-light':
       return (
-        <Svg width={size} height={size} viewBox="0 0 24 24" fill="none" accessibilityElementsHidden>
+        <Svg width={size} height={size} viewBox="0 0 24 24" fill="none" {...svgHiddenProps}>
           <Circle cx={12} cy={12} r={4.2} stroke={color} strokeWidth={1.9} />
           <Path
             d="M12 2.5v2.3M12 19.2v2.3M4.9 4.9l1.6 1.6M17.5 17.5l1.6 1.6M2.5 12h2.3M19.2 12h2.3M4.9 19.1l1.6-1.6M17.5 6.5l1.6-1.6"
@@ -63,7 +64,7 @@ export function SettingsIcon({
 
     case 'theme-dark':
       return (
-        <Svg width={size} height={size} viewBox="0 0 24 24" fill="none" accessibilityElementsHidden>
+        <Svg width={size} height={size} viewBox="0 0 24 24" fill="none" {...svgHiddenProps}>
           <Path
             d="M19.5 14.5A7.5 7.5 0 0 1 9.5 4.5a7.5 7.5 0 1 0 10 10Z"
             stroke={color}
@@ -76,7 +77,7 @@ export function SettingsIcon({
 
     case 'contrast':
       return (
-        <Svg width={size} height={size} viewBox="0 0 24 24" fill="none" accessibilityElementsHidden>
+        <Svg width={size} height={size} viewBox="0 0 24 24" fill="none" {...svgHiddenProps}>
           <Path
             d="M2.5 12s3.8-6.5 9.5-6.5S21.5 12 21.5 12s-3.8 6.5-9.5 6.5S2.5 12 2.5 12Z"
             stroke={color}
@@ -90,7 +91,7 @@ export function SettingsIcon({
 
     case 'dyslexia':
       return (
-        <Svg width={size} height={size} viewBox="0 0 24 24" fill="none" accessibilityElementsHidden>
+        <Svg width={size} height={size} viewBox="0 0 24 24" fill="none" {...svgHiddenProps}>
           <Path
             d="M3.5 6.2c2.8-.8 5.8-.4 8.5 1.3 2.7-1.7 5.7-2.1 8.5-1.3v12.1c-2.8-.8-5.8-.4-8.5 1.2-2.7-1.6-5.7-2-8.5-1.2V6.2Z"
             stroke={color}
@@ -103,7 +104,7 @@ export function SettingsIcon({
 
     case 'motion':
       return (
-        <Svg width={size} height={size} viewBox="0 0 24 24" fill="none" accessibilityElementsHidden>
+        <Svg width={size} height={size} viewBox="0 0 24 24" fill="none" {...svgHiddenProps}>
           <Circle cx={12} cy={12} r={3.5} stroke={color} strokeWidth={1.85} />
           <Path
             d="M7.5 6.5a7.8 7.8 0 0 0 0 11M16.5 6.5a7.8 7.8 0 0 1 0 11"
@@ -122,7 +123,7 @@ export function SettingsIcon({
 
     case 'haptics':
       return (
-        <Svg width={size} height={size} viewBox="0 0 24 24" fill="none" accessibilityElementsHidden>
+        <Svg width={size} height={size} viewBox="0 0 24 24" fill="none" {...svgHiddenProps}>
           <Rect x={8} y={4} width={8} height={16} rx={2} stroke={color} strokeWidth={1.85} />
           <Path
             d="M5 8.5v7M2.5 10.5v3M19 8.5v7M21.5 10.5v3"
@@ -135,7 +136,7 @@ export function SettingsIcon({
 
     case 'sound':
       return (
-        <Svg width={size} height={size} viewBox="0 0 24 24" fill="none" accessibilityElementsHidden>
+        <Svg width={size} height={size} viewBox="0 0 24 24" fill="none" {...svgHiddenProps}>
           <Path
             d="M4.5 9.5h3.8l4.7-3.8v12.6L8.3 14.5H4.5a1 1 0 0 1-1-1v-3a1 1 0 0 1 1-1Z"
             stroke={color}
@@ -153,7 +154,7 @@ export function SettingsIcon({
 
     case 'info':
       return (
-        <Svg width={size} height={size} viewBox="0 0 24 24" fill="none" accessibilityElementsHidden>
+        <Svg width={size} height={size} viewBox="0 0 24 24" fill="none" {...svgHiddenProps}>
           <Circle cx={12} cy={12} r={9} stroke={color} strokeWidth={1.85} />
           <Path d="M12 11v5M12 7.8v.4" stroke={color} strokeWidth={2} strokeLinecap="round" />
         </Svg>
@@ -161,7 +162,7 @@ export function SettingsIcon({
 
     case 'a11y':
       return (
-        <Svg width={size} height={size} viewBox="0 0 24 24" fill="none" accessibilityElementsHidden>
+        <Svg width={size} height={size} viewBox="0 0 24 24" fill="none" {...svgHiddenProps}>
           <Circle cx={12} cy={12} r={10} fill={HOME_COLORS.settingsA11yBlue} />
           <Circle cx={12} cy={7.2} r={1.4} fill="#FFFFFF" />
           <Path

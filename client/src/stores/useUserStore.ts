@@ -1,9 +1,17 @@
 import { create } from 'zustand';
 import { persist, createJSONStorage } from 'zustand/middleware';
 import AsyncStorage from '@react-native-async-storage/async-storage';
-import { api, UserMeResponse } from '../api';
+import { api, setAuthFailureHandler, UserMeResponse } from '../api';
+import { normalizeCostumeId } from '../mascot/types';
 
-export type CostumeId = 'DEFAULT' | 'SPACE_HELMET' | 'WIZARD_HAT' | 'GOLDEN_CROWN' | string;
+export type CostumeId =
+  | 'DEFAULT'
+  | 'SPACE_HELMET'
+  | 'WIZARD_HAT'
+  | 'GOLDEN_CROWN'
+  | 'NERD_GLASSES'
+  | 'SUPERHERO_CAPE'
+  | string;
 
 export interface UserElo {
   [key: string]: number;
@@ -24,7 +32,12 @@ export interface UserState {
   gems: number;
   inventory: Array<{ itemId: string; quantity: number }>;
   activeBoosts: Array<{ boostType: string; expiresAt: string; multiplier: number }>;
-  achievements: Array<{ id: string; title: string; icon: string; gemReward: number; unlockedAt: string }>;
+  achievements: Array<{ id: string; title?: string; icon?: string; gemReward?: number; unlockedAt?: string }>;
+  timezone: string;
+  dailyGoal: number;
+  dailyXPTarget: number;
+  battleStats: { wins: number; losses: number; draws: number; totalBattles: number };
+  socialOptOut: { friendLeaderboard: boolean; battles: boolean; clubVisibility: boolean };
   activeCostume: CostumeId;
   unlockedCostumes: CostumeId[];
   currentLeague: string;
@@ -41,6 +54,7 @@ export interface UserState {
   optimisticResetStreak: () => void;
   setActiveCostume: (costumeId: CostumeId) => void;
   setUnlockedCostumes: (costumes: CostumeId[]) => void;
+  setGems: (gems: number) => void;
   setPendingSync: (isPending: boolean) => void;
   fetchUserProfile: () => Promise<void>;
   resetUser: () => void;
@@ -63,6 +77,11 @@ const DEFAULT_USER_STATE = {
   inventory: [],
   activeBoosts: [],
   achievements: [],
+  timezone: 'UTC',
+  dailyGoal: 20,
+  dailyXPTarget: 50,
+  battleStats: { wins: 0, losses: 0, draws: 0, totalBattles: 0 },
+  socialOptOut: { friendLeaderboard: false, battles: false, clubVisibility: false },
   activeCostume: 'DEFAULT' as CostumeId,
   unlockedCostumes: ['DEFAULT'] as CostumeId[],
   currentLeague: 'Bronze',
@@ -94,10 +113,27 @@ export const useUserStore = create<UserState>()(
           inventory: user.inventory ?? get().inventory,
           activeBoosts: user.activeBoosts ?? get().activeBoosts,
           achievements: user.achievements ?? get().achievements,
+          timezone: user.timezone ?? get().timezone,
+          dailyGoal: user.dailyGoal ?? get().dailyGoal,
+          dailyXPTarget: user.dailyXPTarget ?? get().dailyXPTarget,
+          battleStats: user.battleStats
+            ? { ...get().battleStats, ...user.battleStats, draws: user.battleStats.draws ?? get().battleStats.draws }
+            : get().battleStats,
+          socialOptOut: user.socialOptOut
+            ? { ...get().socialOptOut, ...user.socialOptOut }
+            : get().socialOptOut,
           currentLeague: user.currentLeague || get().currentLeague,
-          activeCostume: (user.mascot?.activeCostume as CostumeId) || get().activeCostume,
-          unlockedCostumes:
-            (user.mascot?.unlockedCostumes as CostumeId[]) || get().unlockedCostumes,
+          activeCostume: user.mascot?.activeCostume
+            ? normalizeCostumeId(user.mascot.activeCostume)
+            : get().activeCostume,
+          unlockedCostumes: user.mascot?.unlockedCostumes
+            ? ([
+                ...new Set([
+                  'DEFAULT' as CostumeId,
+                  ...user.mascot.unlockedCostumes.map((id) => normalizeCostumeId(id)),
+                ]),
+              ] as CostumeId[])
+            : get().unlockedCostumes,
           lastActiveAt: user.lastActiveAt || get().lastActiveAt,
           isLoading: false,
         });
@@ -158,6 +194,10 @@ export const useUserStore = create<UserState>()(
         set({ unlockedCostumes: costumes });
       },
 
+      setGems: (gems: number) => {
+        set({ gems: Math.max(0, gems) });
+      },
+
       setPendingSync: (isPending: boolean) => {
         set({ isPendingSync: isPending });
       },
@@ -192,6 +232,11 @@ export const useUserStore = create<UserState>()(
         inventory: state.inventory,
         activeBoosts: state.activeBoosts,
         achievements: state.achievements,
+        timezone: state.timezone,
+        dailyGoal: state.dailyGoal,
+        dailyXPTarget: state.dailyXPTarget,
+        battleStats: state.battleStats,
+        socialOptOut: state.socialOptOut,
         activeCostume: state.activeCostume,
         unlockedCostumes: state.unlockedCostumes,
         currentLeague: state.currentLeague,
@@ -200,3 +245,5 @@ export const useUserStore = create<UserState>()(
     }
   )
 );
+
+setAuthFailureHandler(() => useUserStore.getState().resetUser());

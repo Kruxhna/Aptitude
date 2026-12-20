@@ -1,49 +1,49 @@
 /**
  * audio.test.ts
- * Unit tests for the AudioService singleton.
- * expo-av is mocked — tests verify volume mapping, enable/disable, and named methods.
+ * Unit tests for the AudioService singleton (expo-audio).
  */
 
-const mockSetVolumeAsync = jest.fn().mockResolvedValue(undefined);
-const mockReplayAsync = jest.fn().mockResolvedValue(undefined);
-const mockUnloadAsync = jest.fn().mockResolvedValue(undefined);
-const mockCreateAsync = jest.fn().mockResolvedValue({
-  sound: {
-    setVolumeAsync: mockSetVolumeAsync,
-    replayAsync: mockReplayAsync,
-    unloadAsync: mockUnloadAsync,
-  },
+const mockSeekTo = jest.fn().mockResolvedValue(undefined);
+const mockPlay = jest.fn();
+const mockRemove = jest.fn();
+const mockPlayers: Array<{ volume: number; seekTo: jest.Mock; play: jest.Mock; remove: jest.Mock }> = [];
+const mockCreateAudioPlayer = jest.fn((..._args: any[]) => {
+  const player = {
+    volume: 1,
+    seekTo: mockSeekTo,
+    play: mockPlay,
+    remove: mockRemove,
+  };
+  mockPlayers.push(player);
+  return player;
 });
 const mockSetAudioModeAsync = jest.fn().mockResolvedValue(undefined);
 
-jest.mock('expo-av', () => ({
-  Audio: {
-    Sound: {
-      createAsync: (...args: any[]) => mockCreateAsync(...args),
-    },
-    setAudioModeAsync: (...args: any[]) => mockSetAudioModeAsync(...args),
-  },
+jest.mock('expo-audio', () => ({
+  createAudioPlayer: (...args: any[]) => mockCreateAudioPlayer(...args),
+  setAudioModeAsync: (...args: any[]) => mockSetAudioModeAsync(...args),
 }));
 
 jest.mock('react-native', () => ({
   Platform: { OS: 'ios' },
 }));
 
-// Stub all require() calls for MP3 assets to avoid bundler errors
-jest.mock('../../assets/audio/pop-correct.mp3', () => 1, { virtual: true });
-jest.mock('../../assets/audio/descending-wrong.mp3', () => 2, { virtual: true });
-jest.mock('../../assets/audio/streak-chime.mp3', () => 3, { virtual: true });
-jest.mock('../../assets/audio/level-up.mp3', () => 4, { virtual: true });
-jest.mock('../../assets/audio/sprint-start.mp3', () => 5, { virtual: true });
-jest.mock('../../assets/audio/sprint-end.mp3', () => 6, { virtual: true });
-jest.mock('../../assets/audio/timer-tick.mp3', () => 7, { virtual: true });
-jest.mock('../../assets/audio/button-tap.mp3', () => 8, { virtual: true });
-jest.mock('../../assets/audio/xp-earn.mp3', () => 9, { virtual: true });
-jest.mock('../../assets/audio/mascot-jump.mp3', () => 10, { virtual: true });
+jest.mock('../../../assets/audio/pop-correct.mp3', () => 1, { virtual: true });
+jest.mock('../../../assets/audio/descending-wrong.mp3', () => 2, { virtual: true });
+jest.mock('../../../assets/audio/streak-chime.mp3', () => 3, { virtual: true });
+jest.mock('../../../assets/audio/level-up.mp3', () => 4, { virtual: true });
+jest.mock('../../../assets/audio/sprint-start.mp3', () => 5, { virtual: true });
+jest.mock('../../../assets/audio/sprint-end.mp3', () => 6, { virtual: true });
+jest.mock('../../../assets/audio/timer-tick.mp3', () => 7, { virtual: true });
+jest.mock('../../../assets/audio/button-tap.mp3', () => 8, { virtual: true });
+jest.mock('../../../assets/audio/xp-earn.mp3', () => 9, { virtual: true });
+jest.mock('../../../assets/audio/mascot-jump.mp3', () => 10, { virtual: true });
 
 import { audioService } from '../audio';
 
-beforeEach(() => {
+beforeEach(async () => {
+  await audioService.unloadAll();
+  mockPlayers.length = 0;
   jest.clearAllMocks();
   audioService.setEnabled(true);
   audioService.setVolume(100);
@@ -56,9 +56,9 @@ describe('AudioService', () => {
       expect(mockSetAudioModeAsync).toHaveBeenCalledTimes(1);
     });
 
-    test('creates sound objects for all 10 tracks', async () => {
+    test('creates player instances for all 10 tracks', async () => {
       await audioService.loadSounds();
-      expect(mockCreateAsync).toHaveBeenCalledTimes(10);
+      expect(mockCreateAudioPlayer).toHaveBeenCalledTimes(10);
     });
   });
 
@@ -94,17 +94,75 @@ describe('AudioService', () => {
       await audioService.loadSounds();
       audioService.setEnabled(false);
       audioService.correct();
-      // Give async play a tick to resolve
-      await new Promise(r => setTimeout(r, 50));
-      expect(mockReplayAsync).not.toHaveBeenCalled();
+      await new Promise((r) => setTimeout(r, 30));
+      expect(mockPlay).not.toHaveBeenCalled();
     });
 
     test('playSound plays when enabled', async () => {
       await audioService.loadSounds();
       audioService.setEnabled(true);
       audioService.correct();
-      await new Promise(r => setTimeout(r, 50));
-      expect(mockReplayAsync).toHaveBeenCalledTimes(1);
+      await new Promise((r) => setTimeout(r, 30));
+      expect(mockSeekTo).toHaveBeenCalledWith(0);
+      expect(mockPlay).toHaveBeenCalledTimes(1);
+    });
+  });
+
+  describe('volume propagation', () => {
+    test('setVolume applies the scaled volume to all 10 loaded players', async () => {
+      await audioService.loadSounds();
+      audioService.setVolume(50);
+
+      expect(mockPlayers).toHaveLength(10);
+      const applied = mockPlayers.map((p) => Number(p.volume.toFixed(2)));
+      expect(applied).toEqual(
+        expect.arrayContaining([0.1, 0.15, 0.25, 0.3, 0.35, 0.4, 0.45])
+      );
+    });
+
+    test('playing a cue multiplies its base volume by master volume', async () => {
+      await audioService.loadSounds();
+      audioService.setVolume(50);
+      jest.clearAllMocks();
+
+      audioService.correct();
+      await new Promise((r) => setTimeout(r, 30));
+
+      expect(mockPlayers[0].volume).toBeCloseTo(0.3);
+      expect(mockSeekTo).toHaveBeenCalledWith(0);
+      expect(mockPlay).toHaveBeenCalledTimes(1);
+    });
+  });
+
+  describe('rapid repeated playback', () => {
+    test('rewinds and plays cleanly on every rapid trigger', async () => {
+      await audioService.loadSounds();
+      jest.clearAllMocks();
+      const warnSpy = jest.spyOn(console, 'warn').mockImplementation(() => {});
+
+      for (let i = 0; i < 5; i++) {
+        audioService.buttonTap();
+      }
+      audioService.timerTick();
+      await new Promise((r) => setTimeout(r, 30));
+
+      expect(mockSeekTo).toHaveBeenCalledTimes(6);
+      expect(mockPlay).toHaveBeenCalledTimes(6);
+      expect(warnSpy).not.toHaveBeenCalled();
+      warnSpy.mockRestore();
+    });
+
+    test('muted service skips playback', async () => {
+      await audioService.loadSounds();
+      jest.clearAllMocks();
+
+      audioService.setEnabled(false);
+      audioService.buttonTap();
+      audioService.timerTick();
+      await new Promise((r) => setTimeout(r, 30));
+
+      expect(mockSeekTo).not.toHaveBeenCalled();
+      expect(mockPlay).not.toHaveBeenCalled();
     });
   });
 
@@ -119,19 +177,20 @@ describe('AudioService', () => {
       'mascotJump', 'timerTick',
     ] as const;
 
-    test.each(namedMethods.map(m => [m]))('%s() fires replayAsync', async (method) => {
+    test.each(namedMethods.map((m) => [m]))('%s() rewinds and plays', async (method) => {
       jest.clearAllMocks();
       (audioService[method] as () => void)();
-      await new Promise(r => setTimeout(r, 50));
-      expect(mockReplayAsync).toHaveBeenCalled();
+      await new Promise((r) => setTimeout(r, 30));
+      expect(mockSeekTo).toHaveBeenCalledWith(0);
+      expect(mockPlay).toHaveBeenCalled();
     });
   });
 
   describe('unloadAll()', () => {
-    test('calls unloadAsync for each loaded sound', async () => {
+    test('calls remove for each loaded player', async () => {
       await audioService.loadSounds();
       await audioService.unloadAll();
-      expect(mockUnloadAsync).toHaveBeenCalledTimes(10);
+      expect(mockRemove).toHaveBeenCalledTimes(10);
     });
   });
 });

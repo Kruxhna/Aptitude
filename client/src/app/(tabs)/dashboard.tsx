@@ -1,4 +1,5 @@
 import React, { useCallback, useEffect, useMemo, useState } from 'react';
+import { svgHiddenProps } from '../../components/svgHiddenProps';
 import {
   Modal,
   Pressable,
@@ -138,6 +139,7 @@ export default function DashboardScreen() {
   const freezesAvailable = useUserStore((s) => s.freezesAvailable);
   const achievements = useUserStore((s) => s.achievements);
   const currentLeague = useUserStore((s) => s.currentLeague);
+  const battlesOptedOut = useUserStore((s) => s.socialOptOut?.battles ?? false);
   const lastActiveAt = useUserStore((s) => s.lastActiveAt);
   const fetchUserProfile = useUserStore((s) => s.fetchUserProfile);
 
@@ -258,7 +260,7 @@ export default function DashboardScreen() {
                 Hello, {metrics.firstName}
               </Text>
               <View style={styles.progressSubRow}>
-                <Svg width={14} height={14} viewBox="0 0 24 24" accessibilityElementsHidden>
+                <Svg width={14} height={14} viewBox="0 0 24 24" {...svgHiddenProps}>
                   <Path d="M13 2 4 14h7l-1 8 10-12h-7l1-8Z" fill={HOME_COLORS.olympiadBg} />
                 </Svg>
                 <Text style={[styles.progressSubText, typography.body]}>
@@ -277,7 +279,7 @@ export default function DashboardScreen() {
               testID="profile-bell-btn"
               style={styles.bellCircle}
             >
-              <Svg width={21} height={21} viewBox="0 0 24 24" accessibilityElementsHidden>
+              <Svg width={21} height={21} viewBox="0 0 24 24" {...svgHiddenProps}>
                 <Path
                   d="M15 17H5l1.4-1.4A2 2 0 0 0 7 14.2V10a5 5 0 0 1 10 0v4.2a2 2 0 0 0 .6 1.4L19 17h-4Zm-1 0a2 2 0 1 1-4 0"
                   stroke={HOME_COLORS.inkPrimary}
@@ -390,18 +392,58 @@ export default function DashboardScreen() {
                 {totalXp.toLocaleString()} XP earned · {freezesAvailable} freeze ready
               </Text>
             </View>
-            <HomeButton
-              reducedMotion={reducedMotion}
-              onPress={() => {
-                feedback.haptics?.lightTap?.();
-                router.push('/wardrobe' as any);
-              }}
-              accessibilityLabel="Open SPRINTY Wardrobe"
-              testID="profile-wardrobe-cta"
-              style={styles.wardrobeBtn}
-            >
-              <Text style={[styles.wardrobeBtnText, typography.label]}>Wardrobe</Text>
-            </HomeButton>
+            <View style={styles.quickButtons}>
+              <HomeButton
+                reducedMotion={reducedMotion}
+                onPress={() => {
+                  feedback.haptics?.lightTap?.();
+                  router.push('/shop' as any);
+                }}
+                accessibilityLabel="Open Gem Shop and Boosts"
+                testID="profile-shop-cta"
+                style={styles.secondaryQuickBtn}
+              >
+                <Text style={[styles.secondaryQuickText, typography.label]}>Shop</Text>
+              </HomeButton>
+              <HomeButton
+                reducedMotion={reducedMotion}
+                onPress={() => {
+                  feedback.haptics?.lightTap?.();
+                  router.push('/achievements' as any);
+                }}
+                accessibilityLabel="Open Achievements and Badges"
+                testID="profile-achievements-cta"
+                style={styles.secondaryQuickBtn}
+              >
+                <Text style={[styles.secondaryQuickText, typography.label]}>Badges</Text>
+              </HomeButton>
+              {!battlesOptedOut && (
+                <HomeButton
+                  reducedMotion={reducedMotion}
+                  onPress={() => {
+                    feedback.haptics?.lightTap?.();
+                    router.push('/battle' as any);
+                  }}
+                  accessibilityLabel="Open 1v1 Battle Arena"
+                  testID="profile-battle-cta"
+                  style={styles.secondaryQuickBtn}
+                >
+                  <Text style={[styles.secondaryQuickText, typography.label]}>Battles</Text>
+                </HomeButton>
+              )}
+              <HomeButton
+                reducedMotion={reducedMotion}
+                onPress={() => {
+                  feedback.haptics?.lightTap?.();
+                  router.push('/wardrobe' as any);
+                }}
+                accessibilityLabel="Open SPRINTY Wardrobe"
+                testID="profile-wardrobe-cta"
+                style={styles.wardrobeBtn}
+              >
+                <Text style={[styles.wardrobeBtnText, typography.label]}>Wardrobe</Text>
+              </HomeButton>
+            </View>
           </View>
         </View>
       </ScrollView>
@@ -607,6 +649,23 @@ const styles = StyleSheet.create({
   quickSummarySub: {
     color: HOME_COLORS.inkMuted,
     fontSize: 12,
+  },
+  quickButtons: {
+    flexDirection: 'row',
+    flexWrap: 'wrap',
+    gap: 8,
+    justifyContent: 'flex-end',
+  },
+  secondaryQuickBtn: {
+    backgroundColor: HOME_COLORS.white,
+    paddingHorizontal: 12,
+    borderRadius: 999,
+    borderWidth: 1,
+    borderColor: HOME_COLORS.profileBellBorder,
+  },
+  secondaryQuickText: {
+    color: HOME_COLORS.inkPrimary,
+    fontSize: 13,
   },
   wardrobeBtn: {
     backgroundColor: HOME_COLORS.olympiadBg,

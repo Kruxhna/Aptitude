@@ -1,564 +1,442 @@
 import React, { useState, useEffect, useCallback, useRef } from 'react';
 import {
-  View,
-  Text,
-  StyleSheet,
-  TouchableOpacity,
-  Dimensions,
   ActivityIndicator,
+  Image,
+  Pressable,
+  StyleSheet,
+  Text,
+  TextInput,
+  View,
 } from 'react-native';
-import { SafeAreaView } from 'react-native-safe-area-context';
 import Animated, {
-  useSharedValue,
-  useAnimatedStyle,
-  withTiming,
-  withSpring,
-  withSequence,
   Easing,
-  runOnJS,
+  cancelAnimation,
+  useAnimatedStyle,
+  useSharedValue,
+  withTiming,
 } from 'react-native-reanimated';
 import { useRouter } from 'expo-router';
-import { api, PlacementQuestion } from '../../api';
+import { api, PlacementQuestion, resolveAssetUrl } from '../../api';
 import { SpriteAnimator } from '../../components/SpriteAnimator';
-import { colors, duo } from '../../theme';
+import { useAccessibility } from '../../services/AccessibilityProvider';
+import { useFeedback } from '../../services/FeedbackProvider';
+import { useHomeTypography } from '../../components/home/useHomeTypography';
+import { OnboardingButton, OnboardingShell } from '../../components/onboarding/OnboardingShell';
+import { DiagnosticResultsView } from '../../components/onboarding/DiagnosticResultsView';
+import {
+  ONBOARDING_COLORS,
+  getSkillBadge,
+} from '../../components/onboarding/onboardingTheme';
 
-const { width: SCREEN_WIDTH } = Dimensions.get('window');
 const OPTION_LETTERS = ['A', 'B', 'C', 'D'];
-const TIME_PER_QUESTION = 60; // seconds
+
+type ExtendedPlacementQuestion = PlacementQuestion & {
+  type?: 'mcq' | 'numerical' | 'spatial';
+  imagePath?: string | null;
+};
 
 export default function PlacementScreen() {
   const router = useRouter();
+  const { colors: themeColors, isDark, isReducedMotionActive, fontFamily } = useAccessibility();
+  const { feedback } = useFeedback();
+  const typography = useHomeTypography(fontFamily);
 
-  // ── State ───────────────────────────────────────────────────
   const [loading, setLoading] = useState(true);
+  const [loadError, setLoadError] = useState('');
   const [sessionId, setSessionId] = useState('');
-  const [questions, setQuestions] = useState<PlacementQuestion[]>([]);
+  const [questions, setQuestions] = useState<ExtendedPlacementQuestion[]>([]);
   const [currentIndex, setCurrentIndex] = useState(0);
-  const [answers, setAnswers] = useState<{ questionId: string; selectedIndex: number; timeMs: number }[]>([]);
+  const [answers, setAnswers] = useState<
+    Array<{ questionId: string; selectedIndex: number; timeMs: number }>
+  >([]);
   const [selectedOption, setSelectedOption] = useState<number | null>(null);
+  const [numericInput, setNumericInput] = useState('');
   const [submitting, setSubmitting] = useState(false);
-  const [showResults, setShowResults] = useState(false);
   const [results, setResults] = useState<any>(null);
-  const [timeLeft, setTimeLeft] = useState(TIME_PER_QUESTION);
   const questionStartTime = useRef(Date.now());
+  const advanceTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
 
-  // ── Animations ──────────────────────────────────────────────
-  const progressWidth = useSharedValue(0);
-  const cardOpacity = useSharedValue(1);
-  const cardTranslateX = useSharedValue(0);
-  const timerBarWidth = useSharedValue(1);
+  const progressFraction = useSharedValue(0.2);
 
-  // ── Load questions ──────────────────────────────────────────
   useEffect(() => {
+    let active = true;
     async function init() {
       try {
         const [sessionRes, questionsRes] = await Promise.all([
           api.startPlacement(),
           api.getPlacementQuestions(),
         ]);
+        if (!active) return;
         setSessionId(sessionRes.sessionId);
-        setQuestions(questionsRes.questions);
-        progressWidth.value = withTiming(1 / questionsRes.questions.length, { duration: 500 });
-      } catch (err) {
-        console.error('Failed to load placement:', err);
+        const list = (questionsRes.questions || []) as ExtendedPlacementQuestion[];
+        setQuestions(list);
+        progressFraction.value = withTiming(list.length > 0 ? 1 / list.length : 1, {
+          duration: isReducedMotionActive ? 0 : 350,
+          easing: Easing.out(Easing.cubic),
+        });
+        questionStartTime.current = Date.now();
+      } catch (err: any) {
+        if (!active) return;
+        if (err?.response?.status === 409) {
+          router.replace('/onboarding/goals');
+          return;
+        }
+        setLoadError('Could not load placement questions. Please try again.');
       } finally {
-        setLoading(false);
+        if (active) setLoading(false);
       }
     }
     init();
+    return () => {
+      active = false;
+      if (advanceTimerRef.current) clearTimeout(advanceTimerRef.current);
+      cancelAnimation(progressFraction);
+    };
   }, []);
 
-  // ── Timer ───────────────────────────────────────────────────
   useEffect(() => {
-    if (loading || showResults || submitting) return;
-
-    setTimeLeft(TIME_PER_QUESTION);
-    timerBarWidth.value = 1;
-    timerBarWidth.value = withTiming(0, { duration: TIME_PER_QUESTION * 1000, easing: Easing.linear });
-    questionStartTime.current = Date.now();
-
-    const interval = setInterval(() => {
-      setTimeLeft(prev => {
-        if (prev <= 1) {
-          clearInterval(interval);
-          handleTimeUp();
-          return 0;
-        }
-        return prev - 1;
-      });
-    }, 1000);
-
-    return () => clearInterval(interval);
-  }, [currentIndex, loading, showResults]);
-
-  const handleTimeUp = useCallback(() => {
-    if (selectedOption === null) {
-      // Auto-submit with no answer (-1)
-      const elapsed = Date.now() - questionStartTime.current;
-      const question = questions[currentIndex];
-      if (question) {
-        const newAnswers = [...answers, { questionId: question.id, selectedIndex: -1, timeMs: elapsed }];
-        setAnswers(newAnswers);
-        advanceQuestion(newAnswers);
-      }
+    if (questions.length > 0 && !results) {
+      questionStartTime.current = Date.now();
+      const target = (currentIndex + 1) / questions.length;
+      progressFraction.value = isReducedMotionActive
+        ? target
+        : withTiming(target, { duration: 280, easing: Easing.out(Easing.cubic) });
     }
-  }, [selectedOption, currentIndex, questions, answers]);
+  }, [currentIndex, questions.length, results, isReducedMotionActive]);
 
-  // ── Select option ───────────────────────────────────────────
-  const handleSelectOption = (optionIndex: number) => {
-    if (selectedOption !== null) return; // prevent double-tap
-    setSelectedOption(optionIndex);
-
-    const elapsed = Date.now() - questionStartTime.current;
-    const question = questions[currentIndex];
-    const newAnswers = [...answers, { questionId: question.id, selectedIndex: optionIndex, timeMs: elapsed }];
-    setAnswers(newAnswers);
-
-    // Brief pause to show selection, then advance
-    setTimeout(() => {
-      advanceQuestion(newAnswers);
-    }, 600);
-  };
-
-  // ── Advance to next question or submit ──────────────────────
-  const advanceQuestion = (currentAnswers: typeof answers) => {
-    const nextIndex = currentIndex + 1;
-
-    if (nextIndex >= questions.length) {
-      // All done — submit
-      submitPlacement(currentAnswers);
-      return;
-    }
-
-    // Slide out animation
-    cardOpacity.value = withTiming(0, { duration: 200 });
-    cardTranslateX.value = withTiming(-SCREEN_WIDTH, { duration: 250 }, () => {
-      // Reset position off-screen right
-      cardTranslateX.value = SCREEN_WIDTH;
-      runOnJS(setCurrentIndex)(nextIndex);
-      runOnJS(setSelectedOption)(null);
-      // Slide in
-      cardTranslateX.value = withSpring(0, { stiffness: 300, damping: 25 });
-      cardOpacity.value = withTiming(1, { duration: 250 });
-    });
-
-    progressWidth.value = withSpring((nextIndex + 1) / questions.length, {
-      stiffness: 300,
-      damping: 15,
-    });
-  };
-
-  // ── Submit placement ────────────────────────────────────────
-  const submitPlacement = async (finalAnswers: typeof answers) => {
-    setSubmitting(true);
-    try {
-      const res = await api.submitPlacement({ sessionId, answers: finalAnswers });
-      setResults(res);
-      setShowResults(true);
-    } catch (err) {
-      console.error('Placement submit failed:', err);
-      // Navigate anyway on error
-      router.replace('/onboarding/goals');
-    } finally {
-      setSubmitting(false);
-    }
-  };
-
-  // ── Animated styles ─────────────────────────────────────────
   const progressAnimStyle = useAnimatedStyle(() => ({
-    width: `${progressWidth.value * 100}%`,
+    width: `${Math.max(0, Math.min(1, progressFraction.value)) * 100}%`,
   }));
 
-  const cardAnimStyle = useAnimatedStyle(() => ({
-    opacity: cardOpacity.value,
-    transform: [{ translateX: cardTranslateX.value }],
-  }));
+  const submitPlacement = useCallback(
+    async (finalAnswers: Array<{ questionId: string; selectedIndex: number; timeMs: number }>) => {
+      setSubmitting(true);
+      try {
+        const res = await api.submitPlacement({ sessionId, answers: finalAnswers });
+        setResults(res);
+      } catch (err) {
+        console.error('Placement submit failed:', err);
+        router.replace('/onboarding/goals');
+      } finally {
+        setSubmitting(false);
+      }
+    },
+    [sessionId, router]
+  );
 
-  const timerAnimStyle = useAnimatedStyle(() => ({
-    width: `${timerBarWidth.value * 100}%`,
-  }));
+  const commitAnswer = useCallback(
+    (selectedIndex: number) => {
+      const question = questions[currentIndex];
+      if (!question || submitting) return;
 
-  // ── Loading state ───────────────────────────────────────────
-  if (loading) {
+      const elapsed = Math.max(0, Date.now() - questionStartTime.current);
+      const nextAnswers = [
+        ...answers,
+        { questionId: question.id, selectedIndex, timeMs: elapsed },
+      ];
+      setAnswers(nextAnswers);
+      setNumericInput('');
+
+      const nextIndex = currentIndex + 1;
+      if (nextIndex >= questions.length) {
+        submitPlacement(nextAnswers);
+        return;
+      }
+
+      setCurrentIndex(nextIndex);
+      setSelectedOption(null);
+    },
+    [questions, currentIndex, answers, submitting, submitPlacement]
+  );
+
+  const handleSelectOption = (optionIndex: number) => {
+    if (selectedOption !== null || submitting) return;
+    setSelectedOption(optionIndex);
+    feedback?.haptics?.lightTap?.();
+    feedback?.audio?.buttonTap?.();
+
+    advanceTimerRef.current = setTimeout(() => {
+      commitAnswer(optionIndex);
+    }, isReducedMotionActive ? 80 : 280);
+  };
+
+  const handleNumericSubmit = () => {
+    if (submitting) return;
+    const parsed = Number(numericInput.trim());
+    commitAnswer(Number.isFinite(parsed) ? Math.round(parsed) : -1);
+  };
+
+  const textPrimary = isDark ? themeColors.textDark : ONBOARDING_COLORS.textPrimary;
+  const textBody = isDark ? themeColors.text : ONBOARDING_COLORS.textBody;
+  const textSecondary = isDark ? themeColors.textMuted : ONBOARDING_COLORS.textSecondary;
+  const questionBg = isDark ? themeColors.backgroundSoft : ONBOARDING_COLORS.surfaceTint;
+  const cardBorder = isDark ? themeColors.border : ONBOARDING_COLORS.borderSubtle;
+  const optionBg = isDark ? themeColors.card : ONBOARDING_COLORS.cardBg;
+  const badgeBg = isDark ? themeColors.backgroundElement : ONBOARDING_COLORS.letterBadgeBg;
+
+  if (loading || submitting) {
     return (
-      <SafeAreaView style={styles.container}>
-        <View style={styles.loadingContainer}>
+      <OnboardingShell currentStep={results ? 3 : 2}>
+        <View style={styles.centerState}>
           <SpriteAnimator
             source={require('../../../assets/sprites/sprinty_idle_hover_sprite.png')}
-            style={styles.loadingMascot}
+            style={styles.stateMascot}
             frameCount={4}
             fps={8}
           />
-          <Text style={styles.loadingText}>Preparing your diagnostic test...</Text>
-          <ActivityIndicator size="large" color={colors.primary} />
-        </View>
-      </SafeAreaView>
-    );
-  }
-
-  // ── Submitting state ────────────────────────────────────────
-  if (submitting) {
-    return (
-      <SafeAreaView style={styles.container}>
-        <View style={styles.loadingContainer}>
-          <SpriteAnimator
-            source={require('../../../assets/sprites/sprinty_idle_hover_sprite.png')}
-            style={styles.loadingMascot}
-            frameCount={4}
-            fps={8}
-          />
-          <Text style={styles.loadingText}>Analyzing your skill level...</Text>
-          <ActivityIndicator size="large" color={colors.primary} />
-        </View>
-      </SafeAreaView>
-    );
-  }
-
-  // ── Results screen ──────────────────────────────────────────
-  if (showResults && results) {
-    const skills = ['verbal', 'quantitative', 'logical', 'spatial'];
-    return (
-      <SafeAreaView style={styles.container}>
-        <View style={styles.resultsContainer}>
-          <SpriteAnimator
-            source={require('../../../assets/sprites/sprinty_correct_jump_sprite.png')}
-            style={styles.resultsMascot}
-            frameCount={4}
-            fps={12}
-            loop={false}
-          />
-          <Text style={styles.resultsTitle}>Diagnostic Complete! 🎯</Text>
-          <Text style={styles.resultsSubtitle}>
-            {results.totalCorrect}/{results.totalQuestions} correct
+          <Text style={[styles.stateTitle, typography.label, { color: textPrimary }]}>
+            {submitting ? 'Analyzing your skill level...' : 'Preparing your diagnostic test...'}
           </Text>
-
-          <View style={styles.eloGrid}>
-            {skills.map(skill => {
-              const elo = results.initialElo?.[skill] || 1200;
-              const breakdown = results.skillBreakdown?.[skill];
-              return (
-                <View key={skill} style={styles.eloCard}>
-                  <Text style={styles.eloSkillName}>
-                    {skill.charAt(0).toUpperCase() + skill.slice(1)}
-                  </Text>
-                  <Text style={styles.eloValue}>{Math.round(elo)}</Text>
-                  <Text style={[styles.eloStatus, { color: breakdown?.correct ? '#58CC02' : '#FF4B4B' }]}>
-                    {breakdown?.correct ? '✓ Correct' : '✗ Incorrect'}
-                  </Text>
-                </View>
-              );
-            })}
-          </View>
-
-          <TouchableOpacity
-            style={styles.continueButton}
-            activeOpacity={0.8}
-            onPress={() => router.replace('/onboarding/goals')}
-          >
-            <Text style={styles.continueButtonText}>CONTINUE</Text>
-          </TouchableOpacity>
+          <ActivityIndicator size="large" color={ONBOARDING_COLORS.ctaTeal} />
         </View>
-      </SafeAreaView>
+      </OnboardingShell>
     );
   }
 
-  // ── Quiz UI ─────────────────────────────────────────────────
+  if (results) {
+    return (
+      <OnboardingShell currentStep={3}>
+        <DiagnosticResultsView
+          results={results}
+          onContinue={() => router.replace('/onboarding/goals')}
+        />
+      </OnboardingShell>
+    );
+  }
+
   const question = questions[currentIndex];
-  if (!question) return null;
+  if (loadError || !question) {
+    return (
+      <OnboardingShell currentStep={2}>
+        <View style={styles.centerState}>
+          <Text style={[styles.stateTitle, typography.label, { color: textPrimary }]}>
+            {loadError || 'No placement questions available right now.'}
+          </Text>
+          <OnboardingButton
+            label="Continue to Daily Goal"
+            variant="teal"
+            onPress={() => router.replace('/onboarding/goals')}
+          />
+        </View>
+      </OnboardingShell>
+    );
+  }
+
+  const badge = getSkillBadge(question.skill);
+  const imageUri = resolveAssetUrl(question.imagePath);
+  const isNumerical = question.type === 'numerical' || !Array.isArray(question.options) || question.options.length === 0;
 
   return (
-    <SafeAreaView style={styles.container}>
-      {/* ── Header ── */}
+    <OnboardingShell currentStep={2}>
       <View style={styles.header}>
-        <Text style={styles.headerTitle}>PLACEMENT TEST</Text>
-        <Text style={styles.headerCounter}>
+        <Text style={[styles.counter, typography.label, { color: textPrimary }]}>
           Question {currentIndex + 1} of {questions.length}
         </Text>
+        <View style={[styles.progressTrack, { backgroundColor: isDark ? themeColors.border : ONBOARDING_COLORS.progressTrack }]}>
+          <Animated.View style={[styles.progressFill, progressAnimStyle]} />
+        </View>
       </View>
 
-      {/* ── Progress Bar ── */}
-      <View style={styles.progressTrack}>
-        <Animated.View style={[styles.progressFill, progressAnimStyle]} />
-      </View>
-
-      {/* ── Timer Bar ── */}
-      <View style={styles.timerTrack}>
-        <Animated.View
-          style={[
-            styles.timerFill,
-            timerAnimStyle,
-            { backgroundColor: timeLeft > 20 ? '#FFC800' : timeLeft > 10 ? '#FF9600' : '#FF4B4B' },
-          ]}
-        />
-      </View>
-      <Text style={styles.timerText}>{timeLeft}s</Text>
-
-      {/* ── Question Card ── */}
-      <Animated.View style={[styles.questionCard, cardAnimStyle]}>
-        <View style={styles.skillTag}>
-          <Text style={styles.skillTagText}>{question.skill.toUpperCase()}</Text>
+      <View
+        style={[
+          styles.questionCard,
+          { backgroundColor: questionBg, borderColor: cardBorder },
+        ]}
+      >
+        <View style={[styles.skillPill, { backgroundColor: badge.bg }]}>
+          <Text style={[styles.skillPillText, typography.label, { color: badge.fg }]}>
+            {badge.label.toUpperCase()}
+          </Text>
         </View>
 
-        <Text style={styles.questionPrompt}>{question.prompt}</Text>
+        <Text style={[styles.prompt, typography.label, { color: textPrimary }]}>
+          {question.prompt}
+        </Text>
 
-        <View style={styles.optionsContainer}>
+        {imageUri ? (
+          <Image
+            source={{ uri: imageUri }}
+            style={styles.spatialImage}
+            resizeMode="contain"
+            accessibilityLabel="Placement question figure"
+          />
+        ) : null}
+      </View>
+
+      {isNumerical ? (
+        <View style={styles.numericWrap}>
+          <TextInput
+            style={[
+              styles.numericInput,
+              typography.body,
+              { backgroundColor: optionBg, borderColor: cardBorder, color: textPrimary },
+            ]}
+            keyboardType="numeric"
+            placeholder="Enter your numeric answer"
+            placeholderTextColor={textSecondary}
+            value={numericInput}
+            onChangeText={setNumericInput}
+            onSubmitEditing={handleNumericSubmit}
+          />
+          <OnboardingButton
+            label="Submit Answer"
+            variant="teal"
+            disabled={!numericInput.trim()}
+            onPress={handleNumericSubmit}
+          />
+        </View>
+      ) : (
+        <View style={styles.optionsWrap}>
           {question.options.map((option, idx) => {
             const isSelected = selectedOption === idx;
             return (
-              <TouchableOpacity
+              <Pressable
                 key={idx}
-                style={[
-                  styles.optionCard,
-                  isSelected && styles.optionCardSelected,
-                ]}
-                activeOpacity={0.7}
-                onPress={() => handleSelectOption(idx)}
+                testID={`placement-option-${idx}`}
+                accessibilityRole="button"
+                accessibilityState={{ selected: isSelected, disabled: selectedOption !== null }}
                 disabled={selectedOption !== null}
+                onPress={() => handleSelectOption(idx)}
+                style={({ pressed }) => [
+                  styles.optionCard,
+                  {
+                    backgroundColor:
+                      isSelected || pressed ? ONBOARDING_COLORS.selectedTealBg : optionBg,
+                    borderColor:
+                      isSelected || pressed ? ONBOARDING_COLORS.selectedTealBorder : cardBorder,
+                  },
+                ]}
               >
-                <View style={[styles.optionLetter, isSelected && styles.optionLetterSelected]}>
-                  <Text style={[styles.optionLetterText, isSelected && { color: '#FFF' }]}>
-                    {OPTION_LETTERS[idx]}
+                <View
+                  style={[
+                    styles.letterBadge,
+                    {
+                      backgroundColor: isSelected ? ONBOARDING_COLORS.ctaTeal : badgeBg,
+                    },
+                  ]}
+                >
+                  <Text
+                    style={[
+                      styles.letterText,
+                      typography.label,
+                      { color: isSelected ? '#FFFFFF' : textSecondary },
+                    ]}
+                  >
+                    {OPTION_LETTERS[idx] || String(idx + 1)}
                   </Text>
                 </View>
-                <Text style={[styles.optionText, isSelected && styles.optionTextSelected]}>
+                <Text
+                  style={[
+                    styles.optionText,
+                    isSelected ? typography.label : typography.body,
+                    { color: isSelected ? ONBOARDING_COLORS.textPrimary : textBody },
+                  ]}
+                >
                   {option}
                 </Text>
-              </TouchableOpacity>
+              </Pressable>
             );
           })}
         </View>
-      </Animated.View>
-    </SafeAreaView>
+      )}
+    </OnboardingShell>
   );
 }
 
 const styles = StyleSheet.create({
-  container: {
-    flex: 1,
-    backgroundColor: '#FFFFFF',
-  },
-  // ── Loading ─────────────────────
-  loadingContainer: {
-    flex: 1,
-    justifyContent: 'center',
+  centerState: {
     alignItems: 'center',
-    paddingHorizontal: 32,
+    justifyContent: 'center',
+    paddingVertical: 40,
+    gap: 16,
   },
-  loadingMascot: {
-    width: 100,
-    height: 100,
-    marginBottom: 24,
+  stateMascot: {
+    width: 96,
+    height: 96,
   },
-  loadingText: {
-    fontSize: 18,
-    fontWeight: '700',
-    color: '#3C3C3C',
-    marginBottom: 16,
+  stateTitle: {
+    fontSize: 16,
     textAlign: 'center',
   },
-  // ── Header ──────────────────────
   header: {
-    flexDirection: 'row',
-    justifyContent: 'space-between',
-    alignItems: 'center',
-    paddingHorizontal: 20,
-    paddingTop: 16,
-    paddingBottom: 8,
+    marginBottom: 18,
   },
-  headerTitle: {
-    fontSize: 13,
-    fontWeight: '700',
-    color: '#AFAFAF',
-    letterSpacing: 1.5,
+  counter: {
+    fontSize: 14,
+    marginBottom: 10,
   },
-  headerCounter: {
-    fontSize: 15,
-    fontWeight: '700',
-    color: '#3C3C3C',
-  },
-  // ── Progress ────────────────────
   progressTrack: {
-    height: 10,
-    backgroundColor: '#E5E5E5',
-    marginHorizontal: 20,
-    borderRadius: 5,
+    width: '100%',
+    height: 6,
+    borderRadius: 999,
     overflow: 'hidden',
   },
   progressFill: {
     height: '100%',
-    backgroundColor: '#FFC800',
-    borderRadius: 5,
+    borderRadius: 999,
+    backgroundColor: ONBOARDING_COLORS.progressAmber,
   },
-  // ── Timer ───────────────────────
-  timerTrack: {
-    height: 6,
-    backgroundColor: '#F0F0F0',
-    marginHorizontal: 20,
-    marginTop: 8,
-    borderRadius: 3,
-    overflow: 'hidden',
-  },
-  timerFill: {
-    height: '100%',
-    borderRadius: 3,
-  },
-  timerText: {
-    textAlign: 'right',
-    marginRight: 20,
-    marginTop: 4,
-    fontSize: 13,
-    fontWeight: '600',
-    color: '#AFAFAF',
-  },
-  // ── Question Card ───────────────
   questionCard: {
-    flex: 1,
-    paddingHorizontal: 20,
-    paddingTop: 20,
-  },
-  skillTag: {
-    alignSelf: 'flex-start',
-    backgroundColor: '#CE82FF',
-    paddingHorizontal: 12,
-    paddingVertical: 4,
-    borderRadius: 12,
+    borderRadius: 16,
+    borderWidth: 1,
+    padding: 16,
     marginBottom: 16,
   },
-  skillTagText: {
+  skillPill: {
+    alignSelf: 'flex-start',
+    paddingHorizontal: 10,
+    paddingVertical: 4,
+    borderRadius: 999,
+    marginBottom: 12,
+  },
+  skillPillText: {
     fontSize: 11,
-    fontWeight: '700',
-    color: '#FFFFFF',
-    letterSpacing: 1,
+    letterSpacing: 0.7,
   },
-  questionPrompt: {
-    fontSize: 20,
-    fontWeight: '700',
-    color: '#3C3C3C',
-    lineHeight: 28,
-    marginBottom: 24,
+  prompt: {
+    fontSize: 15,
+    lineHeight: 22,
   },
-  // ── Options ─────────────────────
-  optionsContainer: {
-    gap: 12,
+  spatialImage: {
+    width: '100%',
+    height: 160,
+    marginTop: 12,
+    borderRadius: 10,
+  },
+  optionsWrap: {
+    gap: 10,
   },
   optionCard: {
     flexDirection: 'row',
     alignItems: 'center',
-    padding: 16,
+    gap: 12,
     borderRadius: 12,
-    borderWidth: 2,
-    borderColor: '#E5E5E5',
-    borderBottomWidth: 4,
-    borderBottomColor: '#E5E5E5',
-    backgroundColor: '#FFFFFF',
+    borderWidth: 1,
+    padding: 14,
   },
-  optionCardSelected: {
-    borderColor: colors.primary || '#00C4B4',
-    borderBottomColor: '#0F766E',
-    backgroundColor: '#E0FFF9',
-  },
-  optionLetter: {
-    width: 32,
-    height: 32,
+  letterBadge: {
+    width: 28,
+    height: 28,
     borderRadius: 8,
-    backgroundColor: '#F0F0F0',
-    justifyContent: 'center',
     alignItems: 'center',
-    marginRight: 14,
+    justifyContent: 'center',
   },
-  optionLetterSelected: {
-    backgroundColor: colors.primary || '#00C4B4',
-  },
-  optionLetterText: {
-    fontSize: 15,
-    fontWeight: '700',
-    color: '#AFAFAF',
+  letterText: {
+    fontSize: 13,
   },
   optionText: {
     flex: 1,
-    fontSize: 16,
-    fontWeight: '500',
-    color: '#3C3C3C',
-    lineHeight: 22,
+    fontSize: 15,
+    lineHeight: 20,
   },
-  optionTextSelected: {
-    color: '#0F766E',
-    fontWeight: '700',
-  },
-  // ── Results ─────────────────────
-  resultsContainer: {
-    flex: 1,
-    justifyContent: 'center',
-    alignItems: 'center',
-    paddingHorizontal: 24,
-  },
-  resultsMascot: {
-    width: 100,
-    height: 100,
-    marginBottom: 16,
-  },
-  resultsTitle: {
-    fontSize: 28,
-    fontWeight: '700',
-    color: '#3C3C3C',
-    marginBottom: 4,
-  },
-  resultsSubtitle: {
-    fontSize: 16,
-    fontWeight: '500',
-    color: '#AFAFAF',
-    marginBottom: 32,
-  },
-  eloGrid: {
-    flexDirection: 'row',
-    flexWrap: 'wrap',
+  numericWrap: {
     gap: 12,
-    justifyContent: 'center',
-    marginBottom: 40,
   },
-  eloCard: {
-    width: (SCREEN_WIDTH - 72) / 2,
-    backgroundColor: '#FFFFFF',
+  numericInput: {
+    height: 48,
     borderRadius: 12,
-    borderWidth: 2,
-    borderColor: '#E5E5E5',
-    borderBottomWidth: 4,
-    borderBottomColor: '#E5E5E5',
-    padding: 16,
-    alignItems: 'center',
-  },
-  eloSkillName: {
-    fontSize: 12,
-    fontWeight: '700',
-    color: '#AFAFAF',
-    letterSpacing: 1,
-    textTransform: 'uppercase',
-    marginBottom: 4,
-  },
-  eloValue: {
-    fontSize: 28,
-    fontWeight: '700',
-    color: '#3C3C3C',
-    marginBottom: 2,
-  },
-  eloStatus: {
-    fontSize: 13,
-    fontWeight: '600',
-  },
-  // ── Continue Button ─────────────
-  continueButton: {
-    width: '100%',
-    backgroundColor: colors.primary || '#00C4B4',
-    paddingVertical: 16,
-    borderRadius: 16,
-    borderBottomWidth: 4,
-    borderBottomColor: '#0F766E',
-    alignItems: 'center',
-  },
-  continueButtonText: {
-    fontSize: 16,
-    fontWeight: '700',
-    color: '#FFFFFF',
-    letterSpacing: 1,
+    borderWidth: 1,
+    paddingHorizontal: 14,
+    fontSize: 15,
   },
 });

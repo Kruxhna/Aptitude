@@ -39,18 +39,37 @@ const circuit = {
  * Call the adaptive engine to calculate the next set of questions.
  * Falls back gracefully to empty selection on engine failure or open circuit.
  */
-async function calculateNext(userId, skillRatings, questionCount = 10) {
+async function calculateNext(userId, skillRatings, questionCount = 10, options = {}) {
   if (circuit.isOpen()) {
     console.warn('[EngineClient] Circuit open: skipping calculateNext, using fallback');
     return { questionIds: [], fallback: true };
   }
 
   try {
-    const response = await client.post('/calculate-next', {
+    const payload = {
       userId,
       skillRatings,
       questionCount,
-    });
+    };
+    if (options && options.skillFilter) payload.skillFilter = options.skillFilter;
+    if (options && options.conceptId) payload.conceptId = options.conceptId;
+    if (options && options.topic) payload.topic = options.topic;
+
+    const rawSeen = [
+      options?.seenQuestionIds,
+      options?.excludeQuestionIds,
+      options?.exclude_question_ids,
+    ].find((arr) => Array.isArray(arr) && arr.length > 0);
+    if (rawSeen) {
+      const normalizedSeen = [
+        ...new Set(rawSeen.map((id) => String(id || '').trim()).filter(Boolean)),
+      ].slice(0, 100);
+      if (normalizedSeen.length > 0) {
+        payload.exclude_question_ids = normalizedSeen;
+      }
+    }
+
+    const response = await client.post('/calculate-next', payload);
     circuit.recordSuccess();
     return response.data;
   } catch (error) {

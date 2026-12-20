@@ -7,10 +7,41 @@ const QUEUE_NAME = 'aptitude_async_jobs';
 const JOB_TYPES = {
   ACHIEVEMENT_EVAL: 'ACHIEVEMENT_EVAL',
   DECAY_SCAN: 'DECAY_SCAN',
+  DAILY_DECAY_SCAN: 'DECAY_SCAN',
+  DAILY_STREAK_SWEEP: 'DAILY_STREAK_SWEEP',
   NOTIFICATION_DISPATCH: 'NOTIFICATION_DISPATCH',
   SPRINT_EVALUATION: 'SPRINT_EVALUATION',
   LEAGUE_RELEGATION_CHECK: 'LEAGUE_RELEGATION_CHECK',
+  WEEKLY_LEAGUE_RESET: 'WEEKLY_LEAGUE_RESET',
 };
+
+// Repeatable UTC schedules registered on server startup.
+const REPEATABLE_SCHEDULES = [
+  {
+    name: JOB_TYPES.DECAY_SCAN,
+    jobId: 'repeat:daily-decay-scan',
+    pattern: '0 14 * * *',
+    tz: 'UTC',
+  },
+  {
+    name: JOB_TYPES.DAILY_STREAK_SWEEP,
+    jobId: 'repeat:daily-streak-sweep',
+    pattern: '5 0 * * *',
+    tz: 'UTC',
+  },
+  {
+    name: JOB_TYPES.LEAGUE_RELEGATION_CHECK,
+    jobId: 'repeat:league-relegation-check',
+    pattern: '0 18 * * 0',
+    tz: 'UTC',
+  },
+  {
+    name: JOB_TYPES.WEEKLY_LEAGUE_RESET,
+    jobId: 'repeat:weekly-league-reset',
+    pattern: '0 0 * * 1',
+    tz: 'UTC',
+  },
+];
 
 // Handlers registry
 const handlers = new Map();
@@ -42,6 +73,30 @@ function getRedisConnectionOptions() {
 }
 
 /**
+ * Process a single BullMQ job object.
+ * Resolves the job type from data.type (enqueueJob contract) or job.name
+ * (repeatable scheduler jobs).
+ */
+async function processJob(job) {
+  const data = job?.data || {};
+  const type = data.type || job?.name;
+  const payload = data.payload || {};
+  const idempotencyKey = data.idempotencyKey || null;
+  const handler = handlers.get(type);
+
+  if (!handler) {
+    console.warn(`[QueueWorker] No handler registered for job type: ${type}`);
+    return { skipped: true, reason: 'UNKNOWN_JOB_TYPE', type };
+  }
+
+  return await handler(payload, {
+    jobId: job?.id,
+    idempotencyKey,
+    type,
+  });
+}
+
+/**
  * Initialize BullMQ Queue and Worker (or mock runner)
  */
 function initQueue() {
@@ -65,22 +120,15 @@ function initQueue() {
 
     bullWorker = new Worker(
       QUEUE_NAME,
-      async (job) => {
-        const { type, payload, idempotencyKey } = job.data;
-        const handler = handlers.get(type);
-
-        if (!handler) {
-          console.warn(`[QueueWorker] No handler registered for job type: ${type}`);
-          return;
-        }
-
-        return await handler(payload, { jobId: job.id, idempotencyKey, type });
-      },
+      async (job) => processJob(job),
       { connection, concurrency: 5 }
     );
 
     bullWorker.on('failed', (job, err) => {
-      console.error(`[QueueWorker] Job ${job?.id} of type ${job?.data?.type} failed:`, err.message);
+      console.error(
+        `[QueueWorker] Job ${job?.id} (${job?.data?.type || job?.name}) failed:`,
+        err.message
+      );
     });
 
     console.log('✓ BullMQ Queue & Worker initialized successfully');
@@ -89,6 +137,92 @@ function initQueue() {
     bullQueue = null;
     bullWorker = null;
   }
+}
+
+/**
+ * Register all repeatable UTC schedules idempotently.
+ * Safe no-op in test / mock mode unless explicitly forced with an injected queue.
+ *
+ * BullMQ v6 removed `repeat` from Queue.add in favor of upsertJobScheduler;
+ * we use upsertJobScheduler when available and fall back to Queue.add repeat
+ * for older queue instances / test mocks.
+ */
+const registeredByQueue = new WeakMap();
+
+async function registerRepeatableJobs(queueInstance = bullQueue, options = {}) {
+  const force = options.force === true;
+  const testOrMockMode =
+    isMock || process.env.NODE_ENV === 'test' || process.env.MOCK_REDIS === 'true';
+
+  if (process.env.DISABLE_REPEATABLE_JOBS === 'true') {
+    return { registered: [], skipped: true };
+  }
+
+  if (!force && testOrMockMode) {
+    return { registered: [], skipped: true };
+  }
+
+  if (!queueInstance) {
+    return { registered: [], skipped: true };
+  }
+
+  if (!registeredByQueue.has(queueInstance)) {
+    registeredByQueue.set(queueInstance, new Set());
+  }
+  const alreadyRegistered = registeredByQueue.get(queueInstance);
+  const pendingSchedules = REPEATABLE_SCHEDULES.filter(
+    (schedule) => !alreadyRegistered.has(schedule.jobId)
+  );
+
+  if (pendingSchedules.length === 0) {
+    return { registered: [], skipped: true };
+  }
+
+  const registered = [];
+
+  for (const schedule of pendingSchedules) {
+    const repeat = { pattern: schedule.pattern, tz: schedule.tz };
+    const jobOptions = {
+      removeOnComplete: { count: 50 },
+      removeOnFail: { count: 100 },
+    };
+
+    // BullMQ v6 removed repeatable scheduling from Queue.add in favor of
+    // upsertJobScheduler. Use it for genuine BullMQ Queue instances, and the
+    // documented add({ repeat }) contract for mocks / older queues.
+    if (queueInstance instanceof Queue && typeof queueInstance.upsertJobScheduler === 'function') {
+      await queueInstance.upsertJobScheduler(
+        schedule.jobId,
+        repeat,
+        {
+          name: schedule.name,
+          data: {},
+          opts: jobOptions,
+        }
+      );
+    } else {
+      await queueInstance.add(
+        schedule.name,
+        {},
+        {
+          repeat,
+          jobId: schedule.jobId,
+          removeOnComplete: jobOptions.removeOnComplete,
+          removeOnFail: jobOptions.removeOnFail,
+        }
+      );
+    }
+
+    alreadyRegistered.add(schedule.jobId);
+    registered.push({
+      name: schedule.name,
+      jobId: schedule.jobId,
+      pattern: schedule.pattern,
+      tz: schedule.tz,
+    });
+  }
+
+  return { registered, skipped: false };
 }
 
 /**
@@ -133,6 +267,8 @@ async function enqueueJob(type, payload = {}, options = {}) {
       const handler = handlers.get(type);
       if (handler) {
         await handler(payload, { jobId: `mock_${Date.now()}`, idempotencyKey, type });
+      } else {
+        console.warn(`[MockQueue] No handler registered for job type: ${type}`);
       }
     } catch (err) {
       console.error(`[MockQueue] Error executing job ${type}:`, err.message);
@@ -146,14 +282,23 @@ async function enqueueJob(type, payload = {}, options = {}) {
  * Graceful shutdown
  */
 async function closeQueue() {
-  if (bullWorker) await bullWorker.close();
-  if (bullQueue) await bullQueue.close();
+  if (bullWorker) {
+    await bullWorker.close();
+    bullWorker = null;
+  }
+  if (bullQueue) {
+    await bullQueue.close();
+    bullQueue = null;
+  }
 }
 
 module.exports = {
   JOB_TYPES,
+  REPEATABLE_SCHEDULES,
   registerJobHandler,
+  processJob,
   initQueue,
+  registerRepeatableJobs,
   enqueueJob,
   closeQueue,
 };

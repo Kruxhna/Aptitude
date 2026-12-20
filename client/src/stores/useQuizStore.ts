@@ -40,6 +40,7 @@ export interface QuizState {
   ) => { isCorrect: boolean; streakCount: number; isMilestone: boolean };
   timeOutQuestion: (timerDurationMs: number) => void;
   useHint: () => { hintText: string | null; eliminated: string[] };
+  applyServerHint: (hint: string, eliminated?: string[], hintsRemaining?: number | null) => void;
   skipQuestion: (timeSpentMs: number) => void;
   advanceToNextQuestion: () => { isFinished: boolean; nextIndex: number };
   setShowFeedback: (show: boolean) => void;
@@ -173,7 +174,8 @@ export const useQuizStore = create<QuizState>((set, get) => ({
     const correct = currentQuestion.correctAnswer;
     let newlyEliminated: string[] = [];
 
-    if (allOptions.length >= 3) {
+    // Local elimination is only safe for offline fallback questions carrying correctAnswer.
+    if (allOptions.length >= 3 && correct !== undefined) {
       const wrongOptions = allOptions.filter((opt) => opt !== correct);
       const shuffled = [...wrongOptions].sort(() => Math.random() - 0.5);
       newlyEliminated = shuffled.slice(0, 2);
@@ -182,7 +184,7 @@ export const useQuizStore = create<QuizState>((set, get) => ({
     const hintClue =
       currentQuestion.strategyTip ||
       currentQuestion.hintLevels?.level1 ||
-      'Eliminated 2 incorrect distractors to improve your odds!';
+      'Eliminate distractors that contradict the core premise.';
 
     set({
       hintsRemaining: hintsRemaining - 1,
@@ -191,6 +193,14 @@ export const useQuizStore = create<QuizState>((set, get) => ({
     });
 
     return { hintText: hintClue, eliminated: newlyEliminated };
+  },
+
+  applyServerHint: (hint: string, eliminated: string[] = [], hintsRemaining = null) => {
+    set((state) => ({
+      activeHintText: hint,
+      eliminatedOptions: eliminated.length > 0 ? eliminated : state.eliminatedOptions,
+      hintsRemaining: typeof hintsRemaining === 'number' ? hintsRemaining : state.hintsRemaining,
+    }));
   },
 
   skipQuestion: (timeSpentMs: number) => {

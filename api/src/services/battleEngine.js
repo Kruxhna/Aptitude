@@ -1,31 +1,103 @@
 const { Server } = require('socket.io');
 const mongoose = require('mongoose');
-const redisClient = require('../config/redis');
 const { User, Question, GemTransaction } = require('../models');
 const engineClient = require('./engineClient');
 const { enqueueJob, JOB_TYPES } = require('../config/queue');
+const { scoreAnswer } = require('../utils/scorer');
+const { verifyAccessToken } = require('../config/auth');
 
-// Active live battle sessions in memory
 const activeBattles = new Map();
-// Matchmaking pool in memory / Redis: { socketId, userId, elo, queuedAt, timer }
 const matchmakingPool = new Map();
 
 const MATCHMAKING_INTERVAL_MS = 2000;
-const FORFEIT_TIMEOUT_MS = 15000; // 15s forfeit on disconnect
+const FORFEIT_TIMEOUT_MS = 15000; // 15s grace period on disconnect
+const ELO_MIN = 400;
+const ELO_MAX = 2400;
+const BATTLE_WIN_GEMS = 25;
+const SKILL_KEYS = ['verbal', 'quantitative', 'logical', 'spatial'];
+
+const FALLBACK_QUESTIONS = [
+  {
+    _id: 'bq1',
+    type: 'mcq',
+    text: 'What is 15% of 300?',
+    options: ['35', '45', '50', '55'],
+    correctOptionIndex: 1,
+    skill: 'quantitative',
+    parTimeSeconds: 30,
+  },
+  {
+    _id: 'bq2',
+    type: 'mcq',
+    text: 'Find the odd one out: Apple, Orange, Banana, Carrot',
+    options: ['Apple', 'Orange', 'Banana', 'Carrot'],
+    correctOptionIndex: 3,
+    skill: 'verbal',
+    parTimeSeconds: 20,
+  },
+  {
+    _id: 'bq3',
+    type: 'mcq',
+    text: 'If A=1, B=2, C=3, what is CAB?',
+    options: ['312', '321', '123', '213'],
+    correctOptionIndex: 0,
+    skill: 'logical',
+    parTimeSeconds: 20,
+  },
+];
 
 let ioInstance = null;
+let matchmakingInterval = null;
 
-/**
- * Initialize Socket.IO 1v1 Battle Server
- */
+function clampElo(value) {
+  const num = Number(value);
+  if (!Number.isFinite(num)) return 1000;
+  return Math.max(ELO_MIN, Math.min(ELO_MAX, Math.round(num)));
+}
+
+function sanitizeClientQuestions(questions = []) {
+  return questions.map((q) => ({
+    _id: q._id,
+    id: q._id,
+    type: q.type || 'mcq',
+    text: q.text,
+    options: q.options,
+    imagePath: q.imagePath || undefined,
+    imageOptions: q.imageOptions || undefined,
+    skill: q.skill,
+    parTimeSeconds: q.parTimeSeconds || 30,
+  }));
+}
+
+function setIoForTest(io) {
+  ioInstance = io;
+}
+
 function initBattleEngine(httpServer) {
   ioInstance = new Server(httpServer, {
     cors: {
-      origin: '*',
+      origin:
+        process.env.NODE_ENV === 'production'
+          ? (process.env.CORS_ORIGINS || '').split(',').map((v) => v.trim()).filter(Boolean)
+          : true,
       methods: ['GET', 'POST'],
     },
     pingInterval: 10000,
     pingTimeout: 5000,
+  });
+
+  ioInstance.use((socket, next) => {
+    if (process.env.DEV_MOCK_AUTH === 'true' && process.env.NODE_ENV !== 'production') {
+      socket.userId = process.env.MOCK_USER_ID || '000000000000000000000001';
+      return next();
+    }
+    try {
+      const claims = verifyAccessToken(socket.handshake.auth?.token || '');
+      socket.userId = claims.sub;
+      return next();
+    } catch (_) {
+      return next(new Error('Unauthorized'));
+    }
   });
 
   ioInstance.on('connection', (socket) => {
@@ -41,38 +113,38 @@ function initBattleEngine(httpServer) {
       await handleAnswerSubmit(socket, data);
     });
 
+    socket.on('battle:rejoin', (data) => {
+      handleRejoin(socket, data);
+    });
+
     socket.on('disconnect', () => {
       handleDisconnect(socket);
     });
   });
 
-  // Start matchmaking loop
   if (matchmakingInterval) clearInterval(matchmakingInterval);
   matchmakingInterval = setInterval(processMatchmaking, MATCHMAKING_INTERVAL_MS);
   if (matchmakingInterval.unref) matchmakingInterval.unref();
   console.log('✓ BattleEngine: Real-time 1v1 Socket.IO server initialized');
 }
 
-let matchmakingInterval = null;
-
-/**
- * Enqueue user into matchmaking pool
- */
-async function handleJoinQueue(socket, data = {}) {
-  const userId = data.userId || socket.handshake.query.userId;
-  if (!userId) return socket.emit('battle:error', { message: 'User ID required' });
+async function handleJoinQueue(socket) {
+  const userId = socket.userId;
+  if (!userId) return socket.emit('battle:error', { code: 'UNAUTHORIZED', message: 'User ID required' });
 
   try {
     const user = await User.findById(userId);
-    if (!user) return socket.emit('battle:error', { message: 'User not found' });
+    if (!user) return socket.emit('battle:error', { code: 'USER_NOT_FOUND', message: 'User not found' });
 
-    // Average ELO across 4 skills
+    if (user.socialOptOut?.battles) {
+      return socket.emit('battle:error', {
+        code: 'BATTLES_OPTED_OUT',
+        message: 'Battle challenges are disabled in your privacy settings.',
+      });
+    }
+
     const avgElo = Math.round(
-      ((user.elo?.verbal || 1000) +
-        (user.elo?.quantitative || 1000) +
-        (user.elo?.logical || 1000) +
-        (user.elo?.spatial || 1000)) /
-        4
+      SKILL_KEYS.reduce((sum, skill) => sum + (Number(user.elo?.[skill]) || 1000), 0) / SKILL_KEYS.length
     );
 
     matchmakingPool.set(socket.id, {
@@ -88,23 +160,18 @@ async function handleJoinQueue(socket, data = {}) {
     socket.emit('battle:queued', {
       message: 'Searching for an evenly matched opponent...',
       initialElo: avgElo,
+      searchRadius: 100,
     });
   } catch (err) {
     socket.emit('battle:error', { message: err.message });
   }
 }
 
-/**
- * Remove user from matchmaking queue
- */
 function handleLeaveQueue(socket) {
   matchmakingPool.delete(socket.id);
   socket.emit('battle:dequeued', { message: 'Left matchmaking pool' });
 }
 
-/**
- * Matchmaking tick with expanding search radius (±100 -> ±250 -> ±500 at 10s/20s)
- */
 async function processMatchmaking() {
   if (matchmakingPool.size < 2) return;
 
@@ -117,7 +184,6 @@ async function processMatchmaking() {
     if (pairedSocketIds.has(p1.socketId)) continue;
 
     const waitSeconds = (now - p1.queuedAt) / 1000;
-    // Expanding ELO window
     let maxEloDiff = 100;
     if (waitSeconds > 20) maxEloDiff = 500;
     else if (waitSeconds > 10) maxEloDiff = 250;
@@ -125,31 +191,32 @@ async function processMatchmaking() {
     for (let j = i + 1; j < entries.length; j++) {
       const p2 = entries[j];
       if (pairedSocketIds.has(p2.socketId)) continue;
-      if (p1.userId === p2.userId) continue; // Don't pair user with self
+      if (p1.userId === p2.userId) continue;
 
-      const eloDiff = Math.abs(p1.elo - p2.elo);
-
-      if (eloDiff <= maxEloDiff) {
+      if (Math.abs(p1.elo - p2.elo) <= maxEloDiff) {
         pairedSocketIds.add(p1.socketId);
         pairedSocketIds.add(p2.socketId);
-
         matchmakingPool.delete(p1.socketId);
         matchmakingPool.delete(p2.socketId);
-
         await createBattleSession(p1, p2);
         break;
       }
     }
+
+    if (!pairedSocketIds.has(p1.socketId) && p1.lastRadius !== maxEloDiff) {
+      p1.lastRadius = maxEloDiff;
+      p1.socket.emit?.('battle:queued', {
+        message: `Expanding search radius to ±${maxEloDiff} ELO...`,
+        initialElo: p1.elo,
+        searchRadius: maxEloDiff,
+      });
+    }
   }
 }
 
-/**
- * Spawn 1v1 battle room and sync initial questions
- */
 async function createBattleSession(p1, p2) {
-  const battleId = `battle_${Date.now()}_${Math.random().toString(36).substr(2, 5)}`;
+  const battleId = `battle_${Date.now()}_${Math.random().toString(36).slice(2, 7)}`;
 
-  // Fetch 5 synchronized battle questions
   let questions = [];
   try {
     if (mongoose.connection && mongoose.connection.readyState === 1 && Question && Question.aggregate) {
@@ -163,34 +230,10 @@ async function createBattleSession(p1, p2) {
   }
 
   if (!questions || questions.length === 0) {
-    questions = [
-      {
-        _id: 'bq1',
-        text: 'What is 15% of 300?',
-        options: ['35', '45', '50', '55'],
-        correctAnswer: '45',
-        skill: 'quantitative',
-        parTimeSeconds: 30,
-      },
-      {
-        _id: 'bq2',
-        text: 'Find the odd one out: Apple, Orange, Banana, Carrot',
-        options: ['Apple', 'Orange', 'Banana', 'Carrot'],
-        correctAnswer: 'Carrot',
-        skill: 'verbal',
-        parTimeSeconds: 20,
-      },
-      {
-        _id: 'bq3',
-        text: 'If A=1, B=2, C=3, what is CAB?',
-        options: ['312', '321', '123', '213'],
-        correctAnswer: '312',
-        skill: 'logical',
-        parTimeSeconds: 20,
-      },
-    ];
+    questions = FALLBACK_QUESTIONS.map((q) => ({ ...q }));
   }
 
+  const startedAt = Date.now();
   const session = {
     battleId,
     p1: {
@@ -201,6 +244,8 @@ async function createBattleSession(p1, p2) {
       costume: p1.costume,
       score: 0,
       currentQuestionIndex: 0,
+      currentQuestionStartedAt: startedAt,
+      answeredIndices: new Set(),
       answers: [],
       connected: true,
     },
@@ -212,48 +257,41 @@ async function createBattleSession(p1, p2) {
       costume: p2.costume,
       score: 0,
       currentQuestionIndex: 0,
+      currentQuestionStartedAt: startedAt,
+      answeredIndices: new Set(),
       answers: [],
       connected: true,
     },
     questions,
-    questionStartTime: Date.now(),
-    currentQuestionIndex: 0,
+    forfeitTimers: {},
     status: 'ACTIVE',
-    createdAt: Date.now(),
+    createdAt: startedAt,
   };
 
   activeBattles.set(battleId, session);
 
-  if (typeof p1.socket.join === 'function') p1.socket.join(battleId);
-  if (typeof p2.socket.join === 'function') p2.socket.join(battleId);
+  if (typeof p1.socket?.join === 'function') p1.socket.join(battleId);
+  if (typeof p2.socket?.join === 'function') p2.socket.join(battleId);
 
-  // Send matched payload with questions (sanitized without direct correctAnswer exposure)
-  const clientQuestions = questions.map((q) => ({
-    _id: q._id,
-    id: q._id,
-    text: q.text,
-    options: q.options,
-    skill: q.skill,
-    parTimeSeconds: q.parTimeSeconds || 30,
-  }));
+  const clientQuestions = sanitizeClientQuestions(questions);
 
   if (ioInstance) {
     ioInstance.to(battleId).emit('battle:matched', {
       battleId,
       opponent: {
-        p1: { displayName: p1.displayName, elo: p1.elo, costume: p1.costume },
-        p2: { displayName: p2.displayName, elo: p2.elo, costume: p2.costume },
+        p1: { userId: p1.userId, displayName: p1.displayName, elo: p1.elo, costume: p1.costume },
+        p2: { userId: p2.userId, displayName: p2.displayName, elo: p2.elo, costume: p2.costume },
       },
       totalQuestions: clientQuestions.length,
       questions: clientQuestions,
+      startedAt,
     });
   }
+
+  return session;
 }
 
-/**
- * Handle answer submission with server-authoritative timestamps
- */
-async function handleAnswerSubmit(socket, data) {
+async function handleAnswerSubmit(socket, data = {}) {
   const { battleId, questionIndex, answer } = data;
   const session = activeBattles.get(battleId);
   if (!session || session.status !== 'ACTIVE') return;
@@ -263,33 +301,44 @@ async function handleAnswerSubmit(socket, data) {
   if (!isP1 && !isP2) return;
 
   const player = isP1 ? session.p1 : session.p2;
-  const opponent = isP1 ? session.p2 : session.p1;
+  const qIdx = Number(questionIndex);
 
-  const currentQ = session.questions[questionIndex];
-  if (!currentQ) return;
+  if (!Number.isInteger(qIdx) || qIdx < 0 || qIdx >= session.questions.length) {
+    socket.emit('battle:error', { code: 'INVALID_QUESTION_INDEX', message: 'Invalid question index' });
+    return;
+  }
 
-  // Server-measured elapsed time
+  if (player.answeredIndices.has(qIdx)) {
+    socket.emit('battle:error', { code: 'DUPLICATE_ANSWER', message: 'Question already answered' });
+    return;
+  }
+
+  if (qIdx !== player.currentQuestionIndex) {
+    socket.emit('battle:error', { code: 'OUT_OF_ORDER_ANSWER', message: 'Answer questions in order' });
+    return;
+  }
+
+  const currentQ = session.questions[qIdx];
   const serverReceivedTime = Date.now();
-  const timeSpentMs = Math.max(100, serverReceivedTime - session.questionStartTime);
+  const timeSpentMs = Math.max(100, serverReceivedTime - (player.currentQuestionStartedAt || session.createdAt));
 
-  const isCorrect = String(answer).trim() === String(currentQ.correctAnswer).trim();
-
-  // Speed-weighted points: 100 base + remaining time bonus
+  const isCorrect = scoreAnswer(currentQ, answer).correct;
   const points = isCorrect ? Math.round(100 + Math.max(0, 30000 - timeSpentMs) / 300) : 0;
-  player.score += points;
 
+  player.answeredIndices.add(qIdx);
+  player.score += points;
   player.answers.push({
-    questionIndex,
+    questionIndex: qIdx,
     answer,
     isCorrect,
     timeSpentMs,
     points,
   });
 
-  player.currentQuestionIndex = questionIndex + 1;
+  player.currentQuestionIndex = qIdx + 1;
+  player.currentQuestionStartedAt = serverReceivedTime;
 
-  // Notify both players of live score update
-  ioInstance.to(battleId).emit('battle:score_update', {
+  ioInstance?.to(battleId).emit('battle:score_update', {
     battleId,
     p1Score: session.p1.score,
     p2Score: session.p2.score,
@@ -297,112 +346,124 @@ async function handleAnswerSubmit(socket, data) {
     p2Progress: session.p2.currentQuestionIndex,
   });
 
-  // Check if battle is complete
   const totalQ = session.questions.length;
   if (session.p1.currentQuestionIndex >= totalQ && session.p2.currentQuestionIndex >= totalQ) {
     await concludeBattle(session);
   }
 }
 
-/**
- * Conclude 1v1 battle, assign gem rewards, and update dual ELO symmetrically
- */
-async function concludeBattle(session, forfeitWinnerId = null) {
-  session.status = 'COMPLETED';
-  const battleId = session.battleId;
+function clearForfeitTimers(session) {
+  if (!session?.forfeitTimers) return;
+  for (const key of Object.keys(session.forfeitTimers)) {
+    clearTimeout(session.forfeitTimers[key]);
+    delete session.forfeitTimers[key];
+  }
+}
 
+function computeSymmetricalDelta(p1Elo, p2Elo, p1Actual) {
+  const expected = 1 / (1 + Math.pow(10, (p2Elo - p1Elo) / 400));
+  return Math.round(32 * (p1Actual - expected));
+}
+
+async function computeBattleRatings(session, winner, isDraw) {
+  const p1Actual = isDraw ? 0.5 : winner === session.p1 ? 1.0 : 0.0;
+  let p1Delta = computeSymmetricalDelta(session.p1.elo, session.p2.elo, p1Actual);
+  let p2Delta = -p1Delta;
+
+  try {
+    const engineRes = await engineClient.updateRating(
+      session.p1.userId,
+      [{ skill: 'quantitative', questionDifficulty: session.p2.elo, correct: p1Actual === 1, timeMs: 15000 }],
+      { verbal: session.p1.elo, quantitative: session.p1.elo, logical: session.p1.elo, spatial: session.p1.elo },
+      0,
+      32
+    );
+    const rated = engineRes?.newRatings?.quantitative ?? engineRes?.newRatings?.ratings?.quantitative;
+    if (!engineRes?.fallback && Number.isFinite(Number(rated)) && !isDraw) {
+      p1Delta = Math.round(Number(rated) - session.p1.elo);
+      p2Delta = -p1Delta;
+    }
+  } catch {
+    // Fallback to deterministic K=32 symmetrical calculation above
+  }
+
+  return {
+    p1EloDelta: p1Delta,
+    p2EloDelta: p2Delta,
+    p1NewElo: clampElo(session.p1.elo + p1Delta),
+    p2NewElo: clampElo(session.p2.elo + p2Delta),
+  };
+}
+
+function applyClampedEloDelta(userDoc, totalDelta) {
+  const perSkill = Math.round(totalDelta / SKILL_KEYS.length);
+  for (const skill of SKILL_KEYS) {
+    userDoc.elo[skill] = clampElo((Number(userDoc.elo?.[skill]) || 1000) + perSkill);
+  }
+}
+
+async function concludeBattle(session, forfeitWinnerId = null) {
+  if (!session || session.status !== 'ACTIVE') return null;
+  session.status = 'COMPLETED';
+  clearForfeitTimers(session);
+
+  const battleId = session.battleId;
   let winner = null;
-  let loser = null;
   let isDraw = false;
 
   if (forfeitWinnerId) {
-    if (session.p1.userId === forfeitWinnerId) {
-      winner = session.p1;
-      loser = session.p2;
-    } else {
-      winner = session.p2;
-      loser = session.p1;
-    }
+    winner = session.p1.userId === forfeitWinnerId ? session.p1 : session.p2;
   } else if (session.p1.score > session.p2.score) {
     winner = session.p1;
-    loser = session.p2;
   } else if (session.p2.score > session.p1.score) {
     winner = session.p2;
-    loser = session.p1;
   } else {
     isDraw = true;
   }
 
-  // Symmetrical ELO calculation (K=32 for battles)
-  const p1Expected = 1 / (1 + Math.pow(10, (session.p2.elo - session.p1.elo) / 400));
-  const p1Actual = isDraw ? 0.5 : winner === session.p1 ? 1.0 : 0.0;
-  const p1EloDelta = Math.round(32 * (p1Actual - p1Expected));
-  const p2EloDelta = -p1EloDelta;
+  const { p1EloDelta, p2EloDelta, p1NewElo, p2NewElo } = await computeBattleRatings(session, winner, isDraw);
 
-  const p1NewElo = session.p1.elo + p1EloDelta;
-  const p2NewElo = session.p2.elo + p2EloDelta;
-
-  // Update DB for both users
   try {
-    const u1 = await User.findById(session.p1.userId);
-    const u2 = await User.findById(session.p2.userId);
+    const [u1, u2] = await Promise.all([
+      User.findById(session.p1.userId),
+      User.findById(session.p2.userId),
+    ]);
 
-    if (u1) {
-      if (winner === session.p1) {
-        u1.battleStats.wins += 1;
-        u1.gems += 25; // 25 Gem reward for winning 1v1 battle
+    for (const [userDoc, player, delta] of [
+      [u1, session.p1, p1EloDelta],
+      [u2, session.p2, p2EloDelta],
+    ]) {
+      if (!userDoc) continue;
+      if (winner === player) {
+        userDoc.battleStats.wins = (userDoc.battleStats.wins || 0) + 1;
+        userDoc.gems = (userDoc.gems || 0) + BATTLE_WIN_GEMS;
         await GemTransaction.create({
-          userId: u1._id,
-          delta: 25,
+          userId: userDoc._id,
+          delta: BATTLE_WIN_GEMS,
           reason: 'BATTLE_WIN',
           refId: battleId,
-          balanceAfter: u1.gems,
+          balanceAfter: userDoc.gems,
         });
-      } else if (!isDraw) {
-        u1.battleStats.losses += 1;
+      } else if (isDraw) {
+        userDoc.battleStats.draws = (userDoc.battleStats.draws || 0) + 1;
+      } else {
+        userDoc.battleStats.losses = (userDoc.battleStats.losses || 0) + 1;
       }
-      u1.battleStats.totalBattles += 1;
-      // Spread ELO delta evenly across skills
-      const deltaPerSkill = Math.round(p1EloDelta / 4);
-      u1.elo.verbal += deltaPerSkill;
-      u1.elo.quantitative += deltaPerSkill;
-      u1.elo.logical += deltaPerSkill;
-      u1.elo.spatial += deltaPerSkill;
-      await u1.save();
+      userDoc.battleStats.totalBattles = (userDoc.battleStats.totalBattles || 0) + 1;
+      applyClampedEloDelta(userDoc, delta);
+      await userDoc.save();
 
-      // Trigger async achievement check
-      enqueueJob(JOB_TYPES.ACHIEVEMENT_EVAL, { userId: u1._id.toString() });
-    }
-
-    if (u2) {
-      if (winner === session.p2) {
-        u2.battleStats.wins += 1;
-        u2.gems += 25;
-        await GemTransaction.create({
-          userId: u2._id,
-          delta: 25,
-          reason: 'BATTLE_WIN',
-          refId: battleId,
-          balanceAfter: u2.gems,
-        });
-      } else if (!isDraw) {
-        u2.battleStats.losses += 1;
-      }
-      u2.battleStats.totalBattles += 1;
-      const deltaPerSkill = Math.round(p2EloDelta / 4);
-      u2.elo.verbal += deltaPerSkill;
-      u2.elo.quantitative += deltaPerSkill;
-      u2.elo.logical += deltaPerSkill;
-      u2.elo.spatial += deltaPerSkill;
-      await u2.save();
-
-      enqueueJob(JOB_TYPES.ACHIEVEMENT_EVAL, { userId: u2._id.toString() });
+      enqueueJob(
+        JOB_TYPES.ACHIEVEMENT_EVAL,
+        { userId: userDoc._id.toString(), context: { sprintId: battleId } },
+        { idempotencyKey: `achievement_eval:${battleId}:${userDoc._id}` }
+      );
     }
   } catch (err) {
     console.error('[BattleEngine] Error updating user ratings:', err);
   }
 
-  ioInstance.to(battleId).emit('battle:game_over', {
+  const payload = {
     battleId,
     isDraw,
     winnerId: winner?.userId || null,
@@ -412,7 +473,7 @@ async function concludeBattle(session, forfeitWinnerId = null) {
       score: session.p1.score,
       eloDelta: p1EloDelta,
       newElo: p1NewElo,
-      gemsEarned: winner === session.p1 ? 25 : 0,
+      gemsEarned: winner === session.p1 ? BATTLE_WIN_GEMS : 0,
     },
     p2: {
       userId: session.p2.userId,
@@ -420,46 +481,119 @@ async function concludeBattle(session, forfeitWinnerId = null) {
       score: session.p2.score,
       eloDelta: p2EloDelta,
       newElo: p2NewElo,
-      gemsEarned: winner === session.p2 ? 25 : 0,
+      gemsEarned: winner === session.p2 ? BATTLE_WIN_GEMS : 0,
     },
-  });
+  };
 
+  ioInstance?.to(battleId).emit('battle:game_over', payload);
   activeBattles.delete(battleId);
+  return payload;
 }
 
-/**
- * Handle user disconnection with 15s forfeit grace period
- */
+function handleRejoin(socket, data = {}) {
+  const userId = socket.userId;
+  if (!userId) {
+    socket.emit('battle:error', { code: 'UNAUTHORIZED', message: 'Authentication required' });
+    return false;
+  }
+
+  const battleId = data?.battleId;
+  let session = battleId ? activeBattles.get(battleId) : null;
+  if (!session) {
+    for (const active of activeBattles.values()) {
+      if (active.status === 'ACTIVE' && (active.p1.userId === userId || active.p2.userId === userId)) {
+        session = active;
+        break;
+      }
+    }
+  }
+
+  if (!session || session.status !== 'ACTIVE') {
+    socket.emit('battle:error', { code: 'BATTLE_NOT_FOUND', message: 'Active battle not found' });
+    return false;
+  }
+
+  const isP1 = session.p1.userId === userId;
+  const isP2 = session.p2.userId === userId;
+  if (!isP1 && !isP2) {
+    socket.emit('battle:error', { code: 'FORBIDDEN', message: 'Not a participant in this battle' });
+    return false;
+  }
+
+  const player = isP1 ? session.p1 : session.p2;
+  const opponent = isP1 ? session.p2 : session.p1;
+
+  player.socketId = socket.id;
+  player.connected = true;
+
+  if (session.forfeitTimers?.[player.userId]) {
+    clearTimeout(session.forfeitTimers[player.userId]);
+    delete session.forfeitTimers[player.userId];
+  }
+
+  if (typeof socket.join === 'function') socket.join(session.battleId);
+
+  socket.emit('battle:state', {
+    battleId: session.battleId,
+    status: session.status,
+    currentQuestionIndex: player.currentQuestionIndex,
+    currentQuestionStartedAt: player.currentQuestionStartedAt,
+    myScore: player.score,
+    opponentScore: opponent.score,
+    myProgress: player.currentQuestionIndex,
+    opponentProgress: opponent.currentQuestionIndex,
+    opponent: {
+      userId: opponent.userId,
+      displayName: opponent.displayName,
+      elo: opponent.elo,
+      costume: opponent.costume,
+      connected: opponent.connected,
+    },
+    questions: sanitizeClientQuestions(session.questions),
+  });
+
+  ioInstance?.to(session.battleId).emit('battle:player_reconnected', {
+    battleId: session.battleId,
+    userId: player.userId,
+    displayName: player.displayName,
+  });
+
+  return true;
+}
+
 function handleDisconnect(socket) {
   matchmakingPool.delete(socket.id);
 
-  // Search active battles
   for (const session of activeBattles.values()) {
     if (session.status !== 'ACTIVE') continue;
 
     const isP1 = session.p1.socketId === socket.id;
     const isP2 = session.p2.socketId === socket.id;
+    if (!isP1 && !isP2) continue;
 
-    if (isP1 || isP2) {
-      const disconnectedPlayer = isP1 ? session.p1 : session.p2;
-      const remainingPlayer = isP1 ? session.p2 : session.p1;
-      disconnectedPlayer.connected = false;
+    const disconnectedPlayer = isP1 ? session.p1 : session.p2;
+    const remainingPlayer = isP1 ? session.p2 : session.p1;
+    disconnectedPlayer.connected = false;
 
-      ioInstance.to(session.battleId).emit('battle:player_disconnected', {
-        message: `${disconnectedPlayer.displayName} disconnected. Forfeit timer started (15s).`,
-        forfeitTimeoutSeconds: 15,
-      });
+    ioInstance?.to(session.battleId).emit('battle:player_disconnected', {
+      battleId: session.battleId,
+      userId: disconnectedPlayer.userId,
+      message: `${disconnectedPlayer.displayName} disconnected. Forfeit timer started (15s).`,
+      forfeitTimeoutSeconds: 15,
+    });
 
-      // 15-second forfeit timer
-      setTimeout(async () => {
-        const liveSession = activeBattles.get(session.battleId);
-        if (liveSession && liveSession.status === 'ACTIVE' && !disconnectedPlayer.connected) {
-          console.log(`[BattleEngine] Player ${disconnectedPlayer.displayName} forfeited due to disconnect timeout.`);
-          await concludeBattle(liveSession, remainingPlayer.userId);
-        }
-      }, FORFEIT_TIMEOUT_MS);
-      break;
+    if (session.forfeitTimers[disconnectedPlayer.userId]) {
+      clearTimeout(session.forfeitTimers[disconnectedPlayer.userId]);
     }
+    const timer = setTimeout(async () => {
+      const liveSession = activeBattles.get(session.battleId);
+      if (liveSession && liveSession.status === 'ACTIVE' && !disconnectedPlayer.connected) {
+        await concludeBattle(liveSession, remainingPlayer.userId);
+      }
+    }, FORFEIT_TIMEOUT_MS);
+    if (timer.unref) timer.unref();
+    session.forfeitTimers[disconnectedPlayer.userId] = timer;
+    break;
   }
 }
 
@@ -468,6 +602,15 @@ module.exports = {
   handleJoinQueue,
   handleLeaveQueue,
   processMatchmaking,
+  createBattleSession,
+  handleAnswerSubmit,
+  handleRejoin,
+  handleDisconnect,
+  concludeBattle,
+  computeBattleRatings,
+  sanitizeClientQuestions,
+  clampElo,
+  setIoForTest,
   activeBattles,
   matchmakingPool,
 };

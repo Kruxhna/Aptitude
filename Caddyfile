@@ -1,0 +1,6 @@
+{$APP_DOMAIN} {
+  encode zstd gzip
+  @api path /api/* /health /socket.io/* /spatial* /assets/spatial*
+  reverse_proxy @api api:3000
+  reverse_proxy engine:8000
+}

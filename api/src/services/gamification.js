@@ -1,4 +1,6 @@
-const redisClient = require('../config/redis');
+const User = require('../models/User');
+const leagueService = require('./leagueService');
+const { getUtcDayDiff } = require('../utils/utcDate');
 
 /**
  * Get ISO Year and Week string (e.g. "2026_30") for a given date in UTC.
@@ -11,15 +13,6 @@ function getUtcWeekKey(date = new Date()) {
   const yearStart = new Date(Date.UTC(d.getUTCFullYear(), 0, 1));
   const weekNo = Math.ceil((((d - yearStart) / 86400000) + 1) / 7);
   return `${d.getUTCFullYear()}_${weekNo}`;
-}
-
-/**
- * Calculate difference in days between two dates in UTC.
- */
-function getUtcDayDiff(date1, date2) {
-  const utc1 = Date.UTC(date1.getUTCFullYear(), date1.getUTCMonth(), date1.getUTCDate());
-  const utc2 = Date.UTC(date2.getUTCFullYear(), date2.getUTCMonth(), date2.getUTCDate());
-  return Math.floor((utc2 - utc1) / (1000 * 60 * 60 * 24));
 }
 
 /**
@@ -77,64 +70,36 @@ function calculateStreakUpdates(user, currentDate = new Date()) {
 }
 
 /**
- * Get or assign a league ID for a user.
+ * @deprecated Use user.currentLeague / leagueService directly.
+ * Resolves the user's current league tier without legacy Redis keys.
  */
 async function getOrAssignLeague(userId, existingLeagueId) {
-  if (existingLeagueId) return existingLeagueId;
-  const weekKey = getUtcWeekKey();
-  
-  // Find an active league with < 50 users or create a new league ID
-  const activeLeagueKey = `active_league:${weekKey}`;
-  let leagueId = await redisClient.get(activeLeagueKey);
-  
-  if (!leagueId) {
-    leagueId = `league_${weekKey}_1`;
-    await redisClient.set(activeLeagueKey, leagueId);
+  if (existingLeagueId && leagueService.TIER_ORDER.includes(existingLeagueId)) {
+    return existingLeagueId;
   }
-
-  const memberCount = await redisClient.zcard ? await redisClient.zcard(`leaderboard:${weekKey}:${leagueId}`) : 0;
-  if (memberCount >= 50) {
-    const leagueNum = parseInt(leagueId.split('_').pop() || '1', 10) + 1;
-    leagueId = `league_${weekKey}_${leagueNum}`;
-    await redisClient.set(activeLeagueKey, leagueId);
-  }
-
-  return leagueId;
+  const user = await User.findById(userId, 'currentLeague').lean();
+  return user?.currentLeague || 'Bronze';
 }
 
 /**
- * Update user score in Redis leaderboard.
+ * @deprecated Use leagueService.updateLeagueZSET() directly.
  */
 async function updateRedisLeaderboard(userId, leagueId, xpEarned) {
-  const weekKey = getUtcWeekKey();
-  const redisKey = `leaderboard:${weekKey}:${leagueId}`;
-  
-  if (redisClient.zincrby) {
-    await redisClient.zincrby(redisKey, xpEarned, userId.toString());
-  } else {
-    // Fallback if client is Mock client without zincrby
-    const currentScore = parseFloat(await redisClient.get(`${redisKey}:${userId}`) || '0');
-    const newScore = currentScore + xpEarned;
-    await redisClient.set(`${redisKey}:${userId}`, newScore.toString());
-  }
+  const tier = leagueService.TIER_ORDER.includes(leagueId) ? leagueId : 'Bronze';
+  await leagueService.updateLeagueZSET(userId, tier, xpEarned);
 }
 
 /**
- * Retrieve top 50 users from Redis leaderboard.
+ * @deprecated Use leagueService.getLeagueTierLeaderboard() directly.
  */
 async function getLeaderboard(leagueId) {
-  const weekKey = getUtcWeekKey();
-  const redisKey = `leaderboard:${weekKey}:${leagueId}`;
-  
-  if (redisClient.zrevrange) {
-    const raw = await redisClient.zrevrange(redisKey, 0, 49, 'WITHSCORES');
-    const results = [];
-    for (let i = 0; i < raw.length; i += 2) {
-      results.push({ userId: raw[i], totalXp: parseFloat(raw[i + 1]) });
-    }
-    return results;
-  }
-  return [];
+  const tier = leagueService.TIER_ORDER.includes(leagueId) ? leagueId : 'Bronze';
+  const entries = await leagueService.getLeagueTierLeaderboard(tier);
+  return entries.map((e) => ({
+    userId: e.userId,
+    totalXp: e.weeklyXP,
+    weeklyXP: e.weeklyXP,
+  }));
 }
 
 module.exports = {

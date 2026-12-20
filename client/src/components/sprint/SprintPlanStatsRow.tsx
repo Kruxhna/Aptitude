@@ -1,4 +1,5 @@
 import React from 'react';
+import { svgHiddenProps } from '../svgHiddenProps';
 import { StyleSheet, Text, View, useWindowDimensions } from 'react-native';
 import Svg, { Path } from 'react-native-svg';
 import { HomeButton } from '../home/HomeButton';
@@ -76,7 +77,7 @@ export function SprintPlanStatsRow({
             pointerEvents="none"
             accessibilityElementsHidden
           >
-            <Svg width={20} height={20} viewBox="0 0 24 24" accessibilityElementsHidden>
+            <Svg width={20} height={20} viewBox="0 0 24 24" {...svgHiddenProps}>
               <Path
                 d={item.glyph}
                 fill="none"

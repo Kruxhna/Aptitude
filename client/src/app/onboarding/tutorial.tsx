@@ -1,500 +1,230 @@
-import React, { useState, useRef, useCallback } from 'react';
-import {
-  View,
-  Text,
-  StyleSheet,
-  FlatList,
-  Dimensions,
-  TouchableOpacity,
-} from 'react-native';
-import { SafeAreaView } from 'react-native-safe-area-context';
+import React, { useCallback, useEffect, useState } from 'react';
+import { Pressable, StyleSheet, Text, View } from 'react-native';
 import Animated, {
-  useSharedValue,
+  Easing,
+  cancelAnimation,
   useAnimatedStyle,
-  withSpring,
+  useSharedValue,
   withRepeat,
   withSequence,
   withTiming,
-  withDelay,
-  Easing,
-  FadeInUp,
-  FadeInDown,
 } from 'react-native-reanimated';
 import { useRouter } from 'expo-router';
 import { api } from '../../api';
 import { SprintyMascot } from '../../components/SprintyMascot';
-import { colors, duo } from '../../theme';
+import { useAccessibility } from '../../services/AccessibilityProvider';
+import { useFeedback } from '../../services/FeedbackProvider';
+import { useHomeTypography } from '../../components/home/useHomeTypography';
+import { useUserStore } from '../../stores/useUserStore';
+import { OnboardingButton, OnboardingShell } from '../../components/onboarding/OnboardingShell';
+import { ONBOARDING_COLORS } from '../../components/onboarding/onboardingTheme';
 
-const { width: SCREEN_WIDTH } = Dimensions.get('window');
-
-interface TutorialStep {
+interface Slide {
   id: string;
+  badge: string;
   title: string;
   body: string;
-  emoji: string;
 }
 
-const TUTORIAL_STEPS: TutorialStep[] = [
+const SLIDES: ReadonlyArray<Slide> = [
   {
     id: 'intro',
-    title: "Hi! I'm SPRINTY! 🤖",
-    body: "I'll be your daily practice companion.\nLet's crack GATE Aptitude together!",
-    emoji: '👋',
+    badge: 'SPRINTY!',
+    title: "Hi! I'm SPRINTY! 👋",
+    body: "I'll be your daily practice companion. Let's crack GATE Aptitude together!",
   },
   {
-    id: 'features',
-    title: 'Your Daily Sprint',
-    body: 'Every day you get a personalized quiz sprint.\nI match questions to your skill level so you grow faster!',
-    emoji: '⚡',
+    id: 'elo',
+    badge: 'ADAPTIVE',
+    title: 'Personalized ELO Sprints',
+    body: 'Every sprint matches questions to your skill level so you grow without burning out.',
   },
   {
-    id: 'demo',
-    title: "Let's Try It!",
-    body: "Here's what a sprint question looks like.\nTap an option to see the magic!",
-    emoji: '🎯',
+    id: 'streaks',
+    badge: 'DAILY HABIT',
+    title: 'Build Your Daily Streak',
+    body: 'Follow your skill path, earn Gems in ranked sprints, and climb weekly leagues.',
   },
 ];
 
 export default function TutorialScreen() {
   const router = useRouter();
-  const flatListRef = useRef<FlatList>(null);
-  const [currentStep, setCurrentStep] = useState(0);
+  const { colors: themeColors, isDark, isReducedMotionActive, fontFamily } = useAccessibility();
+  const { feedback } = useFeedback();
+  const typography = useHomeTypography(fontFamily);
+
+  const [activeSlide, setActiveSlide] = useState(0);
   const [completing, setCompleting] = useState(false);
-  const [demoTapped, setDemoTapped] = useState(false);
 
-  // ── Ghost finger animation for step 3 ──────────────────────
-  const fingerY = useSharedValue(0);
-  const fingerOpacity = useSharedValue(1);
+  const floatY = useSharedValue(0);
 
-  React.useEffect(() => {
-    if (currentStep === 2 && !demoTapped) {
-      // Bounce finger up and down to hint at tapping
-      fingerY.value = withRepeat(
-        withSequence(
-          withTiming(-10, { duration: 500, easing: Easing.inOut(Easing.sin) }),
-          withTiming(0, { duration: 500, easing: Easing.inOut(Easing.sin) })
-        ),
-        -1,
-        false
-      );
+  useEffect(() => {
+    if (isReducedMotionActive) {
+      floatY.value = 0;
+      return;
     }
-  }, [currentStep, demoTapped]);
+    floatY.value = withRepeat(
+      withSequence(
+        withTiming(-8, { duration: 1400, easing: Easing.inOut(Easing.sin) }),
+        withTiming(0, { duration: 1400, easing: Easing.inOut(Easing.sin) })
+      ),
+      -1,
+      false
+    );
+    return () => cancelAnimation(floatY);
+  }, [isReducedMotionActive]);
 
-  const fingerAnimStyle = useAnimatedStyle(() => ({
-    transform: [{ translateY: fingerY.value }],
-    opacity: fingerOpacity.value,
+  const floatStyle = useAnimatedStyle(() => ({
+    transform: [{ translateY: floatY.value }],
   }));
 
-  // ── Navigation ──────────────────────────────────────────────
-  const goNext = useCallback(() => {
-    if (currentStep < TUTORIAL_STEPS.length - 1) {
-      const nextStep = currentStep + 1;
-      setCurrentStep(nextStep);
-      flatListRef.current?.scrollToIndex({ index: nextStep, animated: true });
-    }
-  }, [currentStep]);
-
-  const handleSkip = useCallback(async () => {
-    await finishOnboarding();
-  }, []);
-
   const handleStartSprint = useCallback(async () => {
-    await finishOnboarding();
-  }, []);
-
-  const finishOnboarding = async () => {
+    if (completing) return;
     setCompleting(true);
     try {
       await api.completeOnboarding();
+      useUserStore.getState().setUserFromResponse({ onboardingCompleted: true } as any);
+      feedback?.haptics?.successNotification?.();
+      feedback?.audio?.levelUp?.();
     } catch (err) {
       console.error('Failed to complete onboarding:', err);
+    } finally {
+      setCompleting(false);
     }
     router.replace('/(tabs)');
-  };
+  }, [completing, feedback, router]);
 
-  const handleDemoTap = () => {
-    if (demoTapped) return;
-    setDemoTapped(true);
-    fingerOpacity.value = withTiming(0, { duration: 300 });
-  };
-
-  // ── Render steps ────────────────────────────────────────────
-  const renderStep = ({ item, index }: { item: TutorialStep; index: number }) => {
-    return (
-      <View style={styles.stepContainer}>
-        {/* Step 1: Mascot intro */}
-        {index === 0 && (
-          <View style={styles.stepContent}>
-            <Animated.View entering={FadeInUp.delay(200).springify()}>
-              <SprintyMascot size="lg" overrideEmotion="EXCITED_JUMP" />
-            </Animated.View>
-            <Animated.Text entering={FadeInUp.delay(500).springify()} style={styles.stepTitle}>
-              {item.title}
-            </Animated.Text>
-            <Animated.Text entering={FadeInUp.delay(700).springify()} style={styles.stepBody}>
-              {item.body}
-            </Animated.Text>
-          </View>
-        )}
-
-        {/* Step 2: Feature highlights */}
-        {index === 1 && (
-          <View style={styles.stepContent}>
-            <Animated.View entering={FadeInUp.delay(150).springify()} style={{ marginBottom: 12 }}>
-              <SprintyMascot size="md" overrideEmotion="IDLE_HOVER" />
-            </Animated.View>
-            <View style={styles.featureCards}>
-              {[
-                { icon: '🎯', label: 'Adaptive ELO', desc: 'Questions match your level' },
-                { icon: '🔥', label: 'Streaks', desc: 'Stay consistent, earn rewards' },
-                { icon: '🏆', label: 'Leaderboard', desc: 'Compete with other aspirants' },
-              ].map((feature, fi) => (
-                <Animated.View
-                  key={feature.label}
-                  entering={FadeInDown.delay(300 + fi * 200).springify()}
-                  style={styles.featureCard}
-                >
-                  <Text style={styles.featureIcon}>{feature.icon}</Text>
-                  <View style={styles.featureInfo}>
-                    <Text style={styles.featureLabel}>{feature.label}</Text>
-                    <Text style={styles.featureDesc}>{feature.desc}</Text>
-                  </View>
-                </Animated.View>
-              ))}
-            </View>
-            <Text style={styles.stepTitle}>{item.title}</Text>
-            <Text style={styles.stepBody}>{item.body}</Text>
-          </View>
-        )}
-
-        {/* Step 3: Demo question */}
-        {index === 2 && (
-          <View style={styles.stepContent}>
-            <Text style={styles.stepTitle}>{item.title}</Text>
-            <Text style={styles.stepBody}>{item.body}</Text>
-
-            {/* Mock question card */}
-            <View style={styles.demoCard}>
-              <View style={styles.demoSkillTag}>
-                <Text style={styles.demoSkillTagText}>QUANTITATIVE</Text>
-              </View>
-              <Text style={styles.demoPrompt}>
-                If 3 taps fill a tank in 6 hours, how long do 2 taps take?
-              </Text>
-              <View style={styles.demoOptions}>
-                {['6 hours', '9 hours', '4 hours', '12 hours'].map((opt, oi) => {
-                  const isCorrect = oi === 1;
-                  const isActive = demoTapped && isCorrect;
-                  return (
-                    <TouchableOpacity
-                      key={oi}
-                      style={[
-                        styles.demoOption,
-                        isActive && styles.demoOptionCorrect,
-                        demoTapped && !isCorrect && oi !== 1 && styles.demoOptionDimmed,
-                      ]}
-                      onPress={handleDemoTap}
-                      activeOpacity={0.7}
-                    >
-                      <Text style={[styles.demoOptionText, isActive && { color: '#58CC02', fontWeight: '700' }]}>
-                        {opt}
-                      </Text>
-                      {isActive && <Text style={styles.demoCheckmark}>✓</Text>}
-                    </TouchableOpacity>
-                  );
-                })}
-              </View>
-
-              {/* Ghost finger */}
-              {!demoTapped && (
-                <Animated.View style={[styles.ghostFinger, fingerAnimStyle]}>
-                  <Text style={styles.ghostFingerEmoji}>👆</Text>
-                </Animated.View>
-              )}
-
-              {demoTapped && (
-                <Animated.View entering={FadeInUp.springify()} style={styles.demoBanner}>
-                  <Text style={styles.demoBannerText}>Correct! 🎉</Text>
-                </Animated.View>
-              )}
-            </View>
-          </View>
-        )}
-      </View>
-    );
-  };
-
-  const isLastStep = currentStep === TUTORIAL_STEPS.length - 1;
+  const slide = SLIDES[activeSlide] || SLIDES[0];
+  const textPrimary = isDark ? themeColors.textDark : ONBOARDING_COLORS.textPrimary;
+  const textSecondary = isDark ? themeColors.textMuted : ONBOARDING_COLORS.textSecondary;
+  const pillBg = isDark ? themeColors.backgroundSoft : ONBOARDING_COLORS.cardBg;
+  const pillBorder = isDark ? themeColors.border : ONBOARDING_COLORS.borderSubtle;
 
   return (
-    <SafeAreaView style={styles.container}>
-      <FlatList
-        ref={flatListRef}
-        data={TUTORIAL_STEPS}
-        renderItem={renderStep}
-        keyExtractor={item => item.id}
-        horizontal
-        pagingEnabled
-        scrollEnabled={false}
-        showsHorizontalScrollIndicator={false}
-        getItemLayout={(_, index) => ({
-          length: SCREEN_WIDTH,
-          offset: SCREEN_WIDTH * index,
-          index,
-        })}
-      />
-
-      {/* ── Bottom Bar ── */}
-      <View style={styles.bottomBar}>
-        {/* Dots */}
-        <View style={styles.dots}>
-          {TUTORIAL_STEPS.map((_, i) => (
-            <View
-              key={i}
-              style={[styles.dot, i === currentStep && styles.dotActive]}
+    <OnboardingShell currentStep={5} tintTop>
+      <View style={styles.root}>
+        <View style={styles.mascotStage}>
+          <View
+            style={[
+              styles.speechPill,
+              { backgroundColor: pillBg, borderColor: pillBorder },
+            ]}
+          >
+            <Text style={[styles.speechPillText, typography.label, { color: textPrimary }]}>
+              {slide.badge}
+            </Text>
+          </View>
+          <Animated.View style={[styles.mascotScale, floatStyle]}>
+            <SprintyMascot
+              size="lg"
+              overrideEmotion={activeSlide === 0 ? 'IDLE_HOVER' : 'EXCITED_JUMP'}
             />
-          ))}
+          </Animated.View>
         </View>
 
-        {/* Buttons */}
-        <View style={styles.buttonRow}>
-          <TouchableOpacity style={styles.skipButton} onPress={handleSkip}>
-            <Text style={styles.skipButtonText}>Skip</Text>
-          </TouchableOpacity>
+        <Text style={[styles.title, typography.heading, { color: textPrimary }]}>
+          {slide.title}
+        </Text>
+        <Text style={[styles.body, typography.body, { color: textSecondary }]}>
+          {slide.body}
+        </Text>
 
-          {isLastStep ? (
-            <TouchableOpacity
-              style={[styles.primaryButton, completing && { opacity: 0.6 }]}
-              activeOpacity={0.8}
-              onPress={handleStartSprint}
-              disabled={completing}
-            >
-              <Text style={styles.primaryButtonText}>
-                {completing ? 'LOADING...' : 'START SPRINT 🚀'}
-              </Text>
-            </TouchableOpacity>
-          ) : (
-            <TouchableOpacity
-              style={styles.primaryButton}
-              activeOpacity={0.8}
-              onPress={goNext}
-            >
-              <Text style={styles.primaryButtonText}>NEXT</Text>
-            </TouchableOpacity>
-          )}
+        <View style={styles.dotsRow} accessibilityRole="tablist">
+          {SLIDES.map((s, idx) => {
+            const active = idx === activeSlide;
+            return (
+              <Pressable
+                key={s.id}
+                testID={`tutorial-dot-${idx}`}
+                accessibilityRole="tab"
+                accessibilityLabel={`Slide ${idx + 1}: ${s.title}`}
+                accessibilityState={{ selected: active }}
+                hitSlop={10}
+                onPress={() => setActiveSlide(idx)}
+                style={[
+                  styles.dot,
+                  active
+                    ? styles.dotActive
+                    : { backgroundColor: isDark ? themeColors.border : ONBOARDING_COLORS.dotInactive },
+                ]}
+              />
+            );
+          })}
         </View>
+
+        <OnboardingButton
+          label="START SPRINT 🚀"
+          variant="teal"
+          loading={completing}
+          disabled={completing}
+          onPress={handleStartSprint}
+          testID="tutorial-start-sprint"
+        />
       </View>
-    </SafeAreaView>
+    </OnboardingShell>
   );
 }
 
 const styles = StyleSheet.create({
-  container: {
-    flex: 1,
-    backgroundColor: '#FFFFFF',
-  },
-  // ── Steps ──────────────────────
-  stepContainer: {
-    width: SCREEN_WIDTH,
-    flex: 1,
-    justifyContent: 'center',
-  },
-  stepContent: {
-    flex: 1,
-    justifyContent: 'center',
+  root: {
     alignItems: 'center',
-    paddingHorizontal: 28,
+    paddingTop: 18,
   },
-  largeMascot: {
-    width: 120,
-    height: 120,
-    marginBottom: 24,
-  },
-  stepTitle: {
-    fontSize: 26,
-    fontWeight: '700',
-    color: '#3C3C3C',
-    textAlign: 'center',
-    marginBottom: 10,
-  },
-  stepBody: {
-    fontSize: 16,
-    fontWeight: '500',
-    color: '#AFAFAF',
-    textAlign: 'center',
-    lineHeight: 24,
-  },
-  // ── Feature cards (step 2) ─────
-  featureCards: {
+  mascotStage: {
+    height: 196,
     width: '100%',
-    gap: 12,
-    marginBottom: 28,
-  },
-  featureCard: {
-    flexDirection: 'row',
     alignItems: 'center',
-    padding: 16,
-    borderRadius: 14,
-    borderWidth: 2,
-    borderColor: '#E5E5E5',
-    borderBottomWidth: 4,
-    borderBottomColor: '#E5E5E5',
-    backgroundColor: '#FFFFFF',
+    justifyContent: 'center',
+    marginBottom: 14,
   },
-  featureIcon: {
-    fontSize: 28,
-    marginRight: 14,
+  mascotScale: {
+    transform: [{ scale: 1.25 }],
   },
-  featureInfo: {
-    flex: 1,
-  },
-  featureLabel: {
-    fontSize: 16,
-    fontWeight: '700',
-    color: '#3C3C3C',
-    marginBottom: 2,
-  },
-  featureDesc: {
-    fontSize: 13,
-    fontWeight: '500',
-    color: '#AFAFAF',
-  },
-  // ── Demo question (step 3) ─────
-  demoCard: {
-    width: '100%',
-    marginTop: 24,
-    borderRadius: 14,
-    borderWidth: 2,
-    borderColor: '#E5E5E5',
-    borderBottomWidth: 4,
-    borderBottomColor: '#E5E5E5',
-    padding: 18,
-    backgroundColor: '#FAFAFA',
-  },
-  demoSkillTag: {
-    alignSelf: 'flex-start',
-    backgroundColor: '#CE82FF',
-    paddingHorizontal: 10,
-    paddingVertical: 3,
-    borderRadius: 10,
-    marginBottom: 12,
-  },
-  demoSkillTagText: {
-    fontSize: 10,
-    fontWeight: '700',
-    color: '#FFF',
-    letterSpacing: 1,
-  },
-  demoPrompt: {
-    fontSize: 16,
-    fontWeight: '700',
-    color: '#3C3C3C',
-    marginBottom: 16,
-    lineHeight: 22,
-  },
-  demoOptions: {
-    gap: 8,
-  },
-  demoOption: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'space-between',
-    padding: 12,
-    borderRadius: 10,
-    borderWidth: 2,
-    borderColor: '#E5E5E5',
-    backgroundColor: '#FFFFFF',
-  },
-  demoOptionCorrect: {
-    borderColor: '#58CC02',
-    backgroundColor: '#D7FFB8',
-  },
-  demoOptionDimmed: {
-    opacity: 0.5,
-  },
-  demoOptionText: {
-    fontSize: 15,
-    fontWeight: '500',
-    color: '#3C3C3C',
-  },
-  demoCheckmark: {
-    fontSize: 16,
-    fontWeight: '700',
-    color: '#58CC02',
-  },
-  ghostFinger: {
+  speechPill: {
     position: 'absolute',
-    bottom: 85,
-    right: 60,
+    top: 12,
+    right: '14%',
+    paddingHorizontal: 10,
+    paddingVertical: 5,
+    borderRadius: 999,
+    borderWidth: 1,
+    zIndex: 2,
+    shadowColor: '#0F172A',
+    shadowOffset: { width: 0, height: 2 },
+    shadowOpacity: 0.06,
+    shadowRadius: 6,
+    elevation: 2,
   },
-  ghostFingerEmoji: {
-    fontSize: 32,
+  speechPillText: {
+    fontSize: 11,
+    letterSpacing: 0.6,
   },
-  demoBanner: {
-    marginTop: 12,
-    padding: 12,
-    borderRadius: 10,
-    backgroundColor: '#D7FFB8',
-    alignItems: 'center',
+  title: {
+    fontSize: 22,
+    textAlign: 'center',
+    marginBottom: 8,
   },
-  demoBannerText: {
-    fontSize: 16,
-    fontWeight: '700',
-    color: '#58CC02',
+  body: {
+    fontSize: 14,
+    lineHeight: 20,
+    textAlign: 'center',
+    maxWidth: 300,
+    marginBottom: 32,
   },
-  // ── Bottom Bar ─────────────────
-  bottomBar: {
-    paddingHorizontal: 20,
-    paddingBottom: 28,
-    paddingTop: 12,
-    borderTopWidth: 1,
-    borderTopColor: '#F0F0F0',
-  },
-  dots: {
+  dotsRow: {
     flexDirection: 'row',
+    alignItems: 'center',
     justifyContent: 'center',
     gap: 8,
-    marginBottom: 16,
+    marginBottom: 20,
   },
   dot: {
     width: 8,
     height: 8,
     borderRadius: 4,
-    backgroundColor: '#E5E5E5',
   },
   dotActive: {
-    backgroundColor: colors.primary || '#00C4B4',
-    width: 24,
-  },
-  buttonRow: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 12,
-  },
-  skipButton: {
-    paddingVertical: 14,
-    paddingHorizontal: 24,
-    borderRadius: 16,
-    backgroundColor: '#F0F0F0',
-  },
-  skipButtonText: {
-    fontSize: 15,
-    fontWeight: '700',
-    color: '#AFAFAF',
-  },
-  primaryButton: {
-    flex: 1,
-    paddingVertical: 16,
-    borderRadius: 16,
-    backgroundColor: colors.primary || '#00C4B4',
-    borderBottomWidth: 4,
-    borderBottomColor: '#0F766E',
-    alignItems: 'center',
-  },
-  primaryButtonText: {
-    fontSize: 16,
-    fontWeight: '700',
-    color: '#FFFFFF',
-    letterSpacing: 0.5,
+    width: 18,
+    backgroundColor: ONBOARDING_COLORS.ctaTeal,
   },
 });
