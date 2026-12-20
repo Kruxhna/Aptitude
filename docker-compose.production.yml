@@ -1,0 +1,55 @@
+services:
+  api:
+    build:
+      context: ./api
+      dockerfile: Dockerfile.production
+    environment:
+      NODE_ENV: production
+      API_PORT: 3000
+      MONGO_URI: ${MONGO_URI:?Set MongoDB Atlas URI}
+      REDIS_URL: ${REDIS_URL:?Set managed Redis URL}
+      ENGINE_URL: http://engine:8000
+      JWT_ACCESS_SECRET: ${JWT_ACCESS_SECRET:?Set access signing secret}
+      JWT_REFRESH_SECRET: ${JWT_REFRESH_SECRET:?Set refresh signing secret}
+      CORS_ORIGINS: ${CORS_ORIGINS:?Set comma-separated app/web origins}
+      DEV_MOCK_AUTH: "false"
+    depends_on:
+      engine:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD", "node", "-e", "fetch('http://127.0.0.1:3000/health').then(r=>process.exit(r.ok?0:1)).catch(()=>process.exit(1))"]
+      interval: 20s
+      timeout: 5s
+      retries: 5
+    restart: unless-stopped
+  engine:
+    build:
+      context: ./engine
+      dockerfile: Dockerfile.production
+    environment:
+      MONGO_URI: ${MONGO_URI:?Set MongoDB Atlas URI}
+      ENGINE_PORT: 8000
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8000/health', timeout=3)"]
+      interval: 20s
+      timeout: 5s
+      retries: 5
+    restart: unless-stopped
+  caddy:
+    image: caddy:2-alpine
+    environment:
+      APP_DOMAIN: ${APP_DOMAIN:?Set a DNS name pointing at this host}
+    ports:
+      - "80:80"
+      - "443:443"
+    volumes:
+      - ./Caddyfile:/etc/caddy/Caddyfile:ro
+      - caddy_data:/data
+      - caddy_config:/config
+    depends_on:
+      api:
+        condition: service_healthy
+    restart: unless-stopped
+volumes:
+  caddy_data:
+  caddy_config:

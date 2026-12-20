@@ -5,6 +5,7 @@ const { User, Question, GemTransaction } = require('../models');
 const engineClient = require('./engineClient');
 const { enqueueJob, JOB_TYPES } = require('../config/queue');
 const { scoreAnswer } = require('../utils/scorer');
+const { verifyAccessToken } = require('../config/auth');
 
 // Active live battle sessions in memory
 const activeBattles = new Map();
@@ -22,11 +23,25 @@ let ioInstance = null;
 function initBattleEngine(httpServer) {
   ioInstance = new Server(httpServer, {
     cors: {
-      origin: '*',
+      origin: process.env.NODE_ENV === 'production' ? (process.env.CORS_ORIGINS || '').split(',').map((v) => v.trim()).filter(Boolean) : true,
       methods: ['GET', 'POST'],
     },
     pingInterval: 10000,
     pingTimeout: 5000,
+  });
+
+  ioInstance.use((socket, next) => {
+    if (process.env.DEV_MOCK_AUTH === 'true' && process.env.NODE_ENV !== 'production') {
+      socket.userId = process.env.MOCK_USER_ID || '000000000000000000000001';
+      return next();
+    }
+    try {
+      const claims = verifyAccessToken(socket.handshake.auth?.token || '');
+      socket.userId = claims.sub;
+      return next();
+    } catch (_) {
+      return next(new Error('Unauthorized'));
+    }
   });
 
   ioInstance.on('connection', (socket) => {
@@ -60,7 +75,7 @@ let matchmakingInterval = null;
  * Enqueue user into matchmaking pool
  */
 async function handleJoinQueue(socket, data = {}) {
-  const userId = data.userId || socket.handshake.query.userId;
+  const userId = socket.userId;
   if (!userId) return socket.emit('battle:error', { message: 'User ID required' });
 
   try {
@@ -469,6 +484,7 @@ function handleDisconnect(socket) {
 
 module.exports = {
   initBattleEngine,
+  handleJoinQueue,
   handleJoinQueue,
   handleLeaveQueue,
   processMatchmaking,

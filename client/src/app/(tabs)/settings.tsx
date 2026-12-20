@@ -1,5 +1,5 @@
 import React, { useEffect, useMemo, useState } from 'react';
-import { ScrollView, StyleSheet, Text, View } from 'react-native';
+import { Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
 import { SafeAreaView, useSafeAreaInsets } from 'react-native-safe-area-context';
 import Constants from 'expo-constants';
 import { useRouter } from 'expo-router';
@@ -392,6 +392,15 @@ export default function SettingsScreen() {
             Screen reader support (VoiceOver / TalkBack) is active. Dual-encoding (shape + color +
             text) ensures 100% accessible learning.
           </Text>
+          <Pressable
+            accessibilityRole="button"
+            onPress={async () => {
+              try { await api.logout(); } finally { useUserStore.getState().resetUser(); router.replace('/auth/login' as any); }
+            }}
+            style={{ marginTop: 24, padding: 16, borderRadius: 14, alignItems: 'center', backgroundColor: settingsTheme.card }}
+          >
+            <Text style={[typography.body, { color: settingsTheme.ink, fontWeight: '700' }]}>Sign out</Text>
+          </Pressable>
         </View>
       </ScrollView>
     </SafeAreaView>

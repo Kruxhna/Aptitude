@@ -1,0 +1,19 @@
+const { verifyAccessToken } = require('../config/auth');
+const { MOCK_USER_ID } = require('./mockUser');
+
+module.exports = function authMiddleware(req, res, next) {
+  if (req.path.startsWith('/api/auth/') || req.path === '/health' || req.path === '/api/health' || req.method === 'OPTIONS') return next();
+  if (process.env.DEV_MOCK_AUTH === 'true' && process.env.NODE_ENV !== 'production') {
+    req.userId = MOCK_USER_ID;
+    return next();
+  }
+  const match = /^Bearer\s+(.+)$/i.exec(req.get('authorization') || '');
+  if (!match) return res.status(401).json({ error: 'Authentication required' });
+  try {
+    const claims = verifyAccessToken(match[1]);
+    req.userId = claims.sub;
+    return next();
+  } catch (_) {
+    return res.status(401).json({ error: 'Invalid or expired access token' });
+  }
+};

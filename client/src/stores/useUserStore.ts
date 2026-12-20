@@ -1,7 +1,7 @@
 import { create } from 'zustand';
 import { persist, createJSONStorage } from 'zustand/middleware';
 import AsyncStorage from '@react-native-async-storage/async-storage';
-import { api, UserMeResponse } from '../api';
+import { api, setAuthFailureHandler, UserMeResponse } from '../api';
 import { normalizeCostumeId } from '../mascot/types';
 
 export type CostumeId =
@@ -245,3 +245,5 @@ export const useUserStore = create<UserState>()(
     }
   )
 );
+
+setAuthFailureHandler(() => useUserStore.getState().resetUser());

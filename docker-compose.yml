@@ -15,11 +15,21 @@ services:
       - ENGINE_URL=http://engine:8000
       - API_PORT=3000
       - OPENROUTER_API_KEY=${OPENROUTER_API_KEY}
+      - NODE_ENV=development
+      - DEV_MOCK_AUTH=${DEV_MOCK_AUTH:-true}
+      - JWT_ACCESS_SECRET=${JWT_ACCESS_SECRET:-local-development-access-secret}
+      - JWT_REFRESH_SECRET=${JWT_REFRESH_SECRET:-local-development-refresh-secret}
+      - CORS_ORIGINS=${CORS_ORIGINS:-http://localhost:8081,http://localhost:19006}
     depends_on:
       mongo:
         condition: service_healthy
       redis:
         condition: service_healthy
+    healthcheck:
+      test: ["CMD", "node", "-e", "fetch('http://127.0.0.1:3000/health').then(r=>process.exit(r.ok?0:1)).catch(()=>process.exit(1))"]
+      interval: 20s
+      timeout: 5s
+      retries: 5
     restart: unless-stopped
 
   # --- Python/FastAPI Adaptive Engine ---
@@ -37,6 +47,11 @@ services:
     depends_on:
       mongo:
         condition: service_healthy
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8000/health', timeout=3)"]
+      interval: 20s
+      timeout: 5s
+      retries: 5
     restart: unless-stopped
 
   # --- MongoDB ---

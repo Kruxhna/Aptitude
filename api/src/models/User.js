@@ -5,6 +5,14 @@ const LEAGUE_TIERS = ['Bronze', 'Silver', 'Gold', 'Platinum', 'Diamond', 'Titan'
 
 const userSchema = new Schema({
   authId: { type: String, required: true, unique: true, index: true },
+  email: { type: String, trim: true, lowercase: true, sparse: true, unique: true },
+  passwordHash: { type: String, select: false },
+  refreshTokens: [{
+    tokenHash: { type: String, required: true },
+    familyId: { type: String, required: true },
+    expiresAt: { type: Date, required: true },
+    revokedAt: { type: Date, default: null },
+  }],
   displayName: { type: String, required: true, trim: true, maxlength: 50 },
   xpTotal: { type: Number, default: 0 },
   gems: { type: Number, default: 100, min: 0 },
@@ -102,6 +110,13 @@ const userSchema = new Schema({
 });
 
 userSchema.index({ currentLeague: 1, weeklyXP: -1 });
+userSchema.set('toJSON', {
+  transform(_doc, ret) {
+    delete ret.passwordHash;
+    delete ret.refreshTokens;
+    return ret;
+  },
+});
 
 const User = mongoose.model('User', userSchema);
 

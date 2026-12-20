@@ -1,6 +1,7 @@
 import axios from 'axios';
 import { Platform } from 'react-native';
 import Constants from 'expo-constants';
+import { clearTokens, getTokens, saveTokens } from './services/authStorage';
 
 /**
  * Dynamically resolves the API Base URL:
@@ -11,8 +12,12 @@ import Constants from 'expo-constants';
  */
 export function getApiBaseUrl(): string {
   if (process.env.EXPO_PUBLIC_API_URL) {
+    if (process.env.NODE_ENV === 'production' && !process.env.EXPO_PUBLIC_API_URL.startsWith('https://')) {
+      throw new Error('EXPO_PUBLIC_API_URL must use HTTPS in production builds');
+    }
     return process.env.EXPO_PUBLIC_API_URL;
   }
+  if (process.env.NODE_ENV === 'production') throw new Error('EXPO_PUBLIC_API_URL is required for production builds');
 
   const hostUri =
     Constants.expoConfig?.hostUri ||
@@ -53,6 +58,40 @@ export function resolveAssetUrl(path?: string | null): string | undefined {
 const apiClient = axios.create({
   baseURL: API_URL,
   timeout: 8000,
+});
+
+let refreshPromise: Promise<string> | null = null;
+let authFailureHandler: (() => void) | null = null;
+export function setAuthFailureHandler(handler: () => void) { authFailureHandler = handler; }
+
+apiClient.interceptors?.request?.use(async (config) => {
+  const { accessToken } = await getTokens();
+  if (accessToken) config.headers.Authorization = `Bearer ${accessToken}`;
+  return config;
+});
+
+apiClient.interceptors?.response?.use((response) => response, async (error) => {
+  const request = error.config;
+  if (error.response?.status !== 401 || !request || request._authRetried || request.url?.startsWith('/auth/')) throw error;
+  request._authRetried = true;
+  try {
+    if (!refreshPromise) {
+      refreshPromise = (async () => {
+        const { refreshToken } = await getTokens();
+        if (!refreshToken) throw new Error('No refresh token');
+        const response = await axios.post(`${API_URL}/auth/refresh`, { refreshToken }, { timeout: 8000 });
+        await saveTokens(response.data.accessToken, response.data.refreshToken);
+        return response.data.accessToken as string;
+      })().finally(() => { refreshPromise = null; });
+    }
+    const token = await refreshPromise;
+    request.headers = { ...request.headers, Authorization: `Bearer ${token}` };
+    return apiClient(request);
+  } catch (refreshError) {
+    await clearTokens();
+    authFailureHandler?.();
+    throw refreshError;
+  }
 });
 
 // ─── Interfaces & Types ──────────────────────────────────────────────────────
@@ -437,21 +476,24 @@ function createOfflineSprintFallback(type: string, mode: SprintMode = 'test'): S
 // ─── API Client Object ───────────────────────────────────────────────────────
 
 export const api = {
+  register: async (email: string, password: string, displayName: string) => {
+    const response = await apiClient.post('/auth/register', { email, password, displayName });
+    await saveTokens(response.data.accessToken, response.data.refreshToken);
+    return response.data;
+  },
+  login: async (email: string, password: string) => {
+    const response = await apiClient.post('/auth/login', { email, password });
+    await saveTokens(response.data.accessToken, response.data.refreshToken);
+    return response.data;
+  },
+  logout: async () => {
+    const { refreshToken } = await getTokens();
+    try { if (refreshToken) await axios.post(`${API_URL}/auth/logout`, { refreshToken }, { timeout: 8000 }); }
+    finally { await clearTokens(); }
+  },
   getUserMe: async (): Promise<UserMeResponse> => {
-    try {
-      const response = await apiClient.get('/users/me');
-      return response.data;
-    } catch {
-      return {
-        id: 'offline_user_01',
-        displayName: 'GATE Aspirant',
-        currentStreak: 5,
-        totalXp: 2450,
-        currentLeague: 'Bronze',
-        elo: { verbal: 1050, quantitative: 1100, logical: 1080, spatial: 1040 },
-        mascot: { activeCostume: 'DEFAULT', unlockedCostumes: ['DEFAULT'] },
-      };
-    }
+    const response = await apiClient.get('/users/me');
+    return response.data;
   },
 
   updateUserProfile: async (patch: UserProfilePatch): Promise<UserProfileResponse> => {

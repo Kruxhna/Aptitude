@@ -12,7 +12,7 @@ const redis = require('./config/redis');
 const { initQueue, registerRepeatableJobs, closeQueue } = require('./config/queue');
 const { initWorkerHandlers } = require('./services/workerHandlers');
 const { initBattleEngine } = require('./services/battleEngine');
-const mockUserMiddleware = require('./middleware/mockUser');
+const authMiddleware = require('./middleware/auth');
 
 // Route imports
 const healthRoutes = require('./routes/health');
@@ -27,15 +27,17 @@ const pathRoutes = require('./routes/path');
 const mascotRoutes = require('./routes/mascot');
 const shopRoutes = require('./routes/shop');
 const notificationRoutes = require('./routes/notifications');
+const authRoutes = require('./routes/auth');
 
 const app = express();
 const PORT = process.env.API_PORT || 3000;
 
 // --- Middleware ---
 app.use(helmet({ crossOriginResourcePolicy: { policy: 'cross-origin' } }));
-app.use(cors());
+const corsOrigins = (process.env.CORS_ORIGINS || '').split(',').map((origin) => origin.trim()).filter(Boolean);
+app.use(cors({ origin: process.env.NODE_ENV === 'production' ? corsOrigins : true }));
 app.use(express.json());
-app.use(mockUserMiddleware);
+app.use((req, res, next) => req.path.startsWith('/api/') ? authMiddleware(req, res, next) : next());
 
 // --- Static Assets (Spatial Images with 7-day immutable caching) ---
 const publicDir = fs.existsSync(path.join(__dirname, '../../public'))
@@ -53,6 +55,7 @@ app.use('/assets/spatial', express.static(path.join(publicDir, 'spatial'), stati
 
 // --- Routes ---
 app.use(healthRoutes);
+app.use(authRoutes);
 app.use(sprintRoutes);
 app.use(userRoutes);
 app.use(leaderboardRoutes);
@@ -78,6 +81,10 @@ const server = http.createServer(app);
 
 // --- Start Server ---
 async function start() {
+  if (process.env.NODE_ENV === 'production') {
+    require('./config/auth').signAccessToken('startup-validation');
+    if (!process.env.CORS_ORIGINS) throw new Error('CORS_ORIGINS is required in production');
+  }
   await connectDB();
 
   // Initialize BullMQ Queue & Worker Handlers
