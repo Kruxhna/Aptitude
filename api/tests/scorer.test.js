@@ -97,6 +97,15 @@ describe('Scorer Utility & Numerical Tolerance', () => {
       expect(scoreAnswer({ type: 'spatial', correctImageIndex: 3 }, '3').correct).toBe(true);
       expect(scoreAnswer({ type: 'spatial', correctImageIndex: 3 }, 0).correct).toBe(false);
     });
+
+    test('rejects malformed or fractional indices for MCQ and spatial questions', () => {
+      for (const bad of ['2abc', '2.5', 2.5, ' 2x', '', '   ', null, undefined, -1, 4, NaN, Infinity, true]) {
+        expect(scoreAnswer({ type: 'mcq', correctOptionIndex: 2 }, bad).correct).toBe(false);
+        expect(scoreAnswer({ type: 'spatial', correctImageIndex: 2 }, bad).correct).toBe(false);
+      }
+      expect(scoreAnswer({ type: 'mcq', correctOptionIndex: 2 }, ' 2 ').correct).toBe(true);
+      expect(scoreAnswer({ type: 'spatial', correctImageIndex: 2 }, ' 2 ').correct).toBe(true);
+    });
   });
 
   describe('End-to-End POST /api/sprint/submit numerical tolerance integration', () => {

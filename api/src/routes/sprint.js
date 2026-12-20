@@ -281,7 +281,7 @@ router.get('/api/sprint', async (req, res, next) => {
         : null;
     const nodeFilter = rawNodeId ? getNodeQuestionFilter(rawNodeId) : null;
     if (rawNodeId && !nodeFilter) {
-      console.warn(`[Sprint] Unknown nodeId "${rawNodeId}", falling back to general sprint`);
+      return res.status(400).json({ error: 'Unknown path node', code: 'UNKNOWN_PATH_NODE' });
     }
 
     let questionCount = 10;
@@ -289,8 +289,12 @@ router.get('/api/sprint', async (req, res, next) => {
     else if (type === 'deep') questionCount = 15;
 
     // 1. Fetch user (read-only elo snapshot) + per-user seen question history
-    const user = await User.findById(req.userId, 'elo').lean();
+    const user = await User.findById(req.userId, 'elo pathProgress').lean();
     if (!user) return res.status(404).json({ error: 'User not found' });
+
+    if (rawNodeId && !isNodeUnlocked(rawNodeId, user.pathProgress)) {
+      return res.status(403).json({ error: 'Path node is locked', code: 'PATH_NODE_LOCKED' });
+    }
 
     const recentSeenIds = await getSeenQuestionIds(req.userId, { limit: SEEN_LIMIT });
     let activeSprintIds = [];

@@ -47,9 +47,7 @@ export function ProgressRing({ score, skill, size = 120, strokeWidth = 12 }: Pro
           strokeDasharray={circumference}
           strokeDashoffset={strokeDashoffset}
           strokeLinecap="round"
-          originX={size / 2}
-          originY={size / 2}
-          rotation="-90"
+          transform={`rotate(-90 ${size / 2} ${size / 2})`}
         />
       </Svg>
       <View style={styles.textContainer}>

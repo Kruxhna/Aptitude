@@ -9,6 +9,16 @@
  * @param {string|number} userAnswer - The user's submitted answer
  * @returns {Object} { correct: boolean, correctAnswer: any }
  */
+function parseOptionIndex(userAnswer) {
+  if (typeof userAnswer === 'number') {
+    return Number.isInteger(userAnswer) ? userAnswer : NaN;
+  }
+  if (typeof userAnswer === 'string' && /^\s*\d+\s*$/.test(userAnswer)) {
+    return Number(userAnswer.trim());
+  }
+  return NaN;
+}
+
 function scoreAnswer(question, userAnswer) {
   if (!question || !question.type) {
     return { correct: false, correctAnswer: null };
@@ -18,13 +28,16 @@ function scoreAnswer(question, userAnswer) {
   let correctAnswer = null;
 
   switch (question.type) {
-    case 'mcq':
+    case 'mcq': {
       correctAnswer = question.correctOptionIndex;
-      if (userAnswer !== null && userAnswer !== undefined && userAnswer !== '') {
-        const userIndex = parseInt(userAnswer, 10);
-        correct = !isNaN(userIndex) && userIndex === question.correctOptionIndex;
-      }
+      const userIndex = parseOptionIndex(userAnswer);
+      correct =
+        Number.isInteger(userIndex) &&
+        userIndex >= 0 &&
+        userIndex <= 3 &&
+        userIndex === question.correctOptionIndex;
       break;
+    }
 
     case 'numerical': {
       correctAnswer = question.correctAnswer;
@@ -54,13 +67,16 @@ function scoreAnswer(question, userAnswer) {
       break;
     }
 
-    case 'spatial':
+    case 'spatial': {
       correctAnswer = question.correctImageIndex;
-      if (userAnswer !== null && userAnswer !== undefined && userAnswer !== '') {
-        const userIndex = parseInt(userAnswer, 10);
-        correct = !isNaN(userIndex) && userIndex === question.correctImageIndex;
-      }
+      const userIndex = parseOptionIndex(userAnswer);
+      correct =
+        Number.isInteger(userIndex) &&
+        userIndex >= 0 &&
+        userIndex <= 3 &&
+        userIndex === question.correctImageIndex;
       break;
+    }
 
     default:
       break;

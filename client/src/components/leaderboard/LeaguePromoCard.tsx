@@ -118,8 +118,7 @@ export function LeaguePromoCard({
                 animatedProps={animatedRingProps}
                 strokeLinecap="round"
                 fill="none"
-                rotation={-90}
-                origin={`${RING_SIZE / 2}, ${RING_SIZE / 2}`}
+                transform={`rotate(-90 ${RING_SIZE / 2} ${RING_SIZE / 2})`}
               />
             </Svg>
             <View style={styles.ringCenterIcon} pointerEvents="none">

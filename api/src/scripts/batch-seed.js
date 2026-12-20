@@ -77,6 +77,19 @@ function normalizeQuestionForSeed(q, hash) {
   return doc;
 }
 
+function isValidSpatialRecord(q) {
+  if (!q || q.type !== 'spatial') return true;
+  if (typeof q.imagePath !== 'string' || !q.imagePath.trim()) return false;
+  if (
+    !Array.isArray(q.imageOptions) ||
+    q.imageOptions.length !== 4 ||
+    q.imageOptions.some((opt) => typeof opt !== 'string' || !opt.trim())
+  ) {
+    return false;
+  }
+  return Number.isInteger(q.correctImageIndex) && q.correctImageIndex >= 0 && q.correctImageIndex <= 3;
+}
+
 function selectSeedFiles(inputDir) {
   const allJsonFiles = fs.readdirSync(inputDir).filter((f) => f.endsWith('.json'));
   // Prefer verified_* over source validated_*, validated_* over raw spatial_*, and include bank_* checkpoints.
@@ -128,7 +141,9 @@ async function seed(cliArgs) {
 
     let totalRead = 0;
     let totalInserted = 0;
+    let totalUpdated = 0;
     let totalSkipped = 0;
+    let totalRejected = 0;
     const stats = { verbal: 0, quantitative: 0, logical: 0, spatial: 0 };
     const seenInBatch = new Set();
 
@@ -141,6 +156,10 @@ async function seed(cliArgs) {
       const toUpsert = [];
 
       for (const q of questions) {
+        if (!isValidSpatialRecord(q)) {
+          totalRejected++;
+          continue;
+        }
         const hash = computeContentHash(q);
         if (seenInBatch.has(hash)) {
           totalSkipped++;
@@ -153,6 +172,7 @@ async function seed(cliArgs) {
           const exists = await Question.exists({ contentHash: hash });
           if (exists) {
             totalSkipped++;
+            totalUpdated++;
             // Update scaffolding metadata non-destructively in case batch was enriched
             toUpsert.push({ doc, isExisting: true });
             continue;
@@ -186,6 +206,8 @@ async function seed(cliArgs) {
     console.log('\nBatch Seeding Complete!');
     console.log(`Total questions read: ${totalRead}`);
     console.log(`Total skipped (duplicates): ${totalSkipped}`);
+    console.log(`Total updated (existing): ${totalUpdated}`);
+    console.log(`Total rejected (invalid): ${totalRejected}`);
     console.log(`Total new questions inserted: ${totalInserted}`);
     console.log('Breakdown:');
     console.log(`  Verbal:       ${stats.verbal}`);
@@ -200,7 +222,7 @@ async function seed(cliArgs) {
       process.exit(0);
     }
 
-    return { totalRead, totalInserted, totalSkipped, stats };
+    return { totalRead, totalInserted, totalUpdated, totalSkipped, totalRejected, stats };
   } catch (error) {
     console.error('Error in batch seeding:', error);
     if (shouldManageConnection && mongoose.connection.readyState !== 0) {
@@ -220,6 +242,7 @@ if (require.main === module) {
 module.exports = {
   seed,
   selectSeedFiles,
+  isValidSpatialRecord,
   computeContentHash,
   resolveInputPath,
   normalizeQuestionForSeed,

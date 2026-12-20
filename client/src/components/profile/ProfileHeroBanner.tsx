@@ -53,8 +53,7 @@ export function ProfileHeroBanner({
                 strokeDasharray={`${RING_CIRCUMFERENCE * 0.72} ${RING_CIRCUMFERENCE}`}
                 strokeLinecap="round"
                 fill="none"
-                rotation={-45}
-                origin={`${RING_SIZE / 2}, ${RING_SIZE / 2}`}
+                transform={`rotate(-45 ${RING_SIZE / 2} ${RING_SIZE / 2})`}
               />
             </Svg>
           </View>

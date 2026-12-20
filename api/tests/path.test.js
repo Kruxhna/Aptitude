@@ -318,6 +318,7 @@ describe('Path Topology, Topic-Matched Sprints & Idempotent Seeding', () => {
         _id: MOCK_USER_ID,
         authId: 'auth_sprint_topic',
         displayName: 'Topic Tester',
+        pathProgress: [{ nodeId: 'node-1', state: 'COMPLETED', accuracy: 1 }],
       });
       await seedMixedQuestions({ exactVerbalCount: 5, otherVerbalCount: 5 });
 
@@ -354,6 +355,7 @@ describe('Path Topology, Topic-Matched Sprints & Idempotent Seeding', () => {
         _id: MOCK_USER_ID,
         authId: 'auth_sprint_fallback',
         displayName: 'Fallback Tester',
+        pathProgress: [{ nodeId: 'node-1', state: 'COMPLETED', accuracy: 1 }],
       });
       // Only 2 exact-topic verbal questions, 5 other verbal questions, plus quant/logical distractors
       await seedMixedQuestions({ exactVerbalCount: 2, otherVerbalCount: 5 });
@@ -380,6 +382,7 @@ describe('Path Topology, Topic-Matched Sprints & Idempotent Seeding', () => {
         _id: MOCK_USER_ID,
         authId: 'auth_learn_topic',
         displayName: 'Learn Tester',
+        pathProgress: [{ nodeId: 'node-1', state: 'COMPLETED', accuracy: 1 }],
       });
       await seedMixedQuestions({ exactVerbalCount: 5, otherVerbalCount: 3 });
 
