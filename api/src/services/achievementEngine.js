@@ -1,4 +1,4 @@
-const { GemTransaction } = require('../models');
+const { User, GemTransaction } = require('../models');
 
 const BADGES = {
   NIGHT_OWL: {
@@ -125,39 +125,55 @@ function evaluateAchievements(user, sessionResult = {}, context = {}) {
 }
 
 /**
- * Apply newly earned achievements to the user and reward gems.
+ * Atomically apply newly earned achievements to the user and reward gems.
+ * Uses a conditional findOneAndUpdate per badge so concurrent calls or worker
+ * retries cannot unlock the same badge or credit gems twice.
  */
-async function awardAchievements(user, newBadges) {
-  if (!newBadges || newBadges.length === 0) return [];
+async function awardAchievements(user, newBadges, context = {}) {
+  if (!user?._id || !newBadges || newBadges.length === 0) return [];
 
-  let totalGemsEarned = 0;
+  const unlocked = [];
+  const refSuffix = context.sprintId || context.sessionId || context.jobId || null;
 
   for (const badge of newBadges) {
-    user.achievements.push({
+    const reward = Math.max(0, Math.floor(Number(badge.gemReward) || 0));
+    const entry = {
       id: badge.id,
       unlockedAt: new Date(),
       title: badge.title,
       description: badge.description,
       icon: badge.icon,
-      gemReward: badge.gemReward,
-    });
+      gemReward: reward,
+    };
 
-    totalGemsEarned += badge.gemReward || 0;
+    const update = { $push: { achievements: entry } };
+    if (reward > 0) update.$inc = { gems: reward };
+
+    const updatedUser = await User.findOneAndUpdate(
+      { _id: user._id, 'achievements.id': { $ne: badge.id } },
+      update,
+      { new: true }
+    );
+
+    if (!updatedUser) continue;
+
+    if (reward > 0) {
+      await GemTransaction.create({
+        userId: updatedUser._id,
+        delta: reward,
+        reason: 'ACHIEVEMENT',
+        refId: refSuffix ? `${badge.id}:${refSuffix}` : badge.id,
+        balanceAfter: updatedUser.gems,
+        metadata: { badgeId: badge.id, sprintId: refSuffix },
+      });
+    }
+
+    user.achievements = updatedUser.achievements;
+    user.gems = updatedUser.gems;
+    unlocked.push(badge);
   }
 
-  if (totalGemsEarned > 0) {
-    user.gems = (user.gems || 0) + totalGemsEarned;
-    await GemTransaction.create({
-      userId: user._id,
-      delta: totalGemsEarned,
-      reason: 'ACHIEVEMENT',
-      refId: newBadges.map((b) => b.id).join(','),
-      balanceAfter: user.gems,
-    });
-  }
-
-  await user.save();
-  return newBadges;
+  return unlocked;
 }
 
 module.exports = {

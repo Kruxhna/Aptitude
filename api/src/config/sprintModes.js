@@ -9,6 +9,7 @@ const SPRINT_MODE_CONFIG = {
     displayName: 'Learn & Practice',
     includeScaffolding: true, // Strategy tips, hint levels, wrong-answer explanations
     includeHints: true,
+    chargeHintPack: false,
     bonusHints: 3,
     timerEnabled: false,
     updateElo: false, // Learn mode NEVER calls ELO service or touches rating history
@@ -23,6 +24,7 @@ const SPRINT_MODE_CONFIG = {
     displayName: 'Ranked Sprint',
     includeScaffolding: false,
     includeHints: true,
+    chargeHintPack: true,
     bonusHints: 0,
     timerEnabled: true,
     updateElo: true, // ELO ratings updated dynamically
@@ -38,6 +40,7 @@ const SPRINT_MODE_CONFIG = {
     displayName: '1v1 Battle Arena',
     includeScaffolding: false,
     includeHints: false,
+    chargeHintPack: false,
     bonusHints: 0,
     timerEnabled: true,
     updateElo: true, // Symmetrical ELO rating updates for both players

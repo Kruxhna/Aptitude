@@ -1,4 +1,4 @@
-import React, { useEffect, useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import { Stack, useRouter, useSegments } from 'expo-router';
 import { StatusBar } from 'expo-status-bar';
 import { View, ActivityIndicator, StyleSheet } from 'react-native';
@@ -9,6 +9,9 @@ import { AccessibilityProvider, useAccessibility } from '../services/Accessibili
 import { FeedbackProvider } from '../services/FeedbackProvider';
 import { MascotProvider } from '../mascot/MascotContext';
 import { initSyncQueueListener } from '../services/syncQueue';
+import { requestAndRegisterPushToken } from '../services/localNotifications';
+import { initQuestionCache } from '../services/questionCache';
+import { detectDeviceTimezone, runStartupLifecycle } from '../services/startupLifecycle';
 import { useUserStore } from '../stores/useUserStore';
 
 function AppNavigation() {
@@ -37,6 +40,18 @@ function AppNavigation() {
           options={{ title: 'SPRINTY Wardrobe', presentation: 'modal', headerShown: false }}
         />
         <Stack.Screen
+          name="shop"
+          options={{ title: 'Shop & Boosts', headerShown: false }}
+        />
+        <Stack.Screen
+          name="achievements"
+          options={{ title: 'Achievements', headerShown: false }}
+        />
+        <Stack.Screen
+          name="friends"
+          options={{ title: 'Friends', headerShown: false }}
+        />
+        <Stack.Screen
           name="sprint/[type]"
           options={{ title: 'Daily Sprint', headerBackTitle: 'Cancel' }}
         />
@@ -54,6 +69,7 @@ export default function RootLayout() {
   const segments = useSegments();
   const userId = useUserStore((state) => state.userId);
   const [checkingOnboarding, setCheckingOnboarding] = useState(true);
+  const lifecycleSyncedForRef = useRef<string | null>(null);
 
   useEffect(() => {
     // 1. Initialize background offline sync queue listener
@@ -98,6 +114,23 @@ export default function RootLayout() {
   useEffect(() => {
     if (!checkingOnboarding && !userId && (segments[0] as string) !== 'auth') router.replace('/auth/login' as any);
   }, [checkingOnboarding, userId, segments[0]]);
+
+  useEffect(() => {
+    if (checkingOnboarding || !userId) return;
+    const storedTimezone = useUserStore.getState().timezone;
+    runStartupLifecycle({
+      userId,
+      storedTimezone,
+      detectedTimezone: detectDeviceTimezone(),
+      syncedForUserRef: lifecycleSyncedForRef,
+      updateProfile: async (patch) => {
+        const updated = await api.updateUserProfile(patch);
+        useUserStore.getState().setUserFromResponse({ timezone: updated.timezone });
+      },
+      registerNotifications: requestAndRegisterPushToken,
+      initCache: initQuestionCache,
+    }).catch(() => {});
+  }, [checkingOnboarding, userId]);
 
   if (checkingOnboarding) {
     return (

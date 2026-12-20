@@ -400,6 +400,88 @@ export interface PurchaseCostumeResponse {
   gems: number;
 }
 
+export interface ShopItem {
+  id: string;
+  name: string;
+  description: string;
+  priceGems: number;
+  category: 'STREAK' | 'BOOST' | 'CONSUMABLE' | 'COSMETIC' | string;
+  icon?: string;
+  slot?: string;
+  durationMs?: number;
+  effect?: {
+    type: string;
+    amount?: number;
+    boostType?: string;
+    durationMinutes?: number;
+    multiplier?: number;
+    costumeId?: string;
+  };
+}
+
+export interface ShopInventoryEntry {
+  itemId: string;
+  quantity: number;
+}
+
+export interface ActiveBoost {
+  boostType: string;
+  expiresAt: string;
+  multiplier: number;
+}
+
+export interface ShopCatalogResponse {
+  gems: number;
+  items: ShopItem[];
+  inventory: ShopInventoryEntry[];
+  activeBoosts: ActiveBoost[];
+  freezesAvailable: number;
+  unlockedCostumes: string[];
+}
+
+export interface ShopMutationResponse {
+  success: boolean;
+  message?: string;
+  item?: ShopItem;
+  itemId?: string;
+  gems: number;
+  inventory: ShopInventoryEntry[];
+  activeBoosts: ActiveBoost[];
+  freezesAvailable?: number;
+  unlockedCostumes?: string[];
+  activeCostume?: string;
+}
+
+export interface SprintHintResponse {
+  sprintId: string;
+  questionId: string;
+  mode: SprintMode;
+  level: 1 | 2 | 3;
+  hint: string;
+  charged: boolean;
+  hintsRemaining: number | null;
+  eliminatedOptionIndexes: number[];
+  eliminatedOptions: string[];
+}
+
+export interface FriendListItem {
+  userId: string;
+  displayName: string;
+  xpTotal: number;
+  weeklyXP: number;
+  streak: number;
+  currentLeague: string;
+  optedOut?: boolean;
+}
+
+export interface FriendRequestItem {
+  id: string;
+  userId: string;
+  displayName: string;
+  currentLeague: string;
+  createdAt?: string;
+}
+
 export interface EquipCostumeResponse {
   success: boolean;
   activeCostume: string;
@@ -585,6 +667,19 @@ export const api = {
     return response.data;
   },
 
+  requestHint: async (
+    payload: { sprintId: string; questionId: string; level: 1 | 2 | 3 },
+    idempotencyKey?: string
+  ): Promise<SprintHintResponse> => {
+    const headers = idempotencyKey ? { 'Idempotency-Key': idempotencyKey } : undefined;
+    try {
+      const response = await apiClient.post('/sprint/hint', payload, { headers });
+      return response.data;
+    } catch (err) {
+      throw toApiError(err, 'Could not load hint right now.');
+    }
+  },
+
   getProgress: async () => {
     const response = await apiClient.get('/analytics/progress');
     return response.data;
@@ -729,30 +824,81 @@ export const api = {
   },
 
   // ─── Shop & Boosts ──────────────────────────────────────────
-  getShopCatalog: async (): Promise<{
-    gems: number;
-    items: any[];
-    inventory: any[];
-    activeBoosts: any[];
-    freezesAvailable: number;
-    unlockedCostumes: string[];
-  }> => {
-    const response = await apiClient.get('/shop/catalog');
-    return response.data;
+  getShopCatalog: async (): Promise<ShopCatalogResponse> => {
+    try {
+      const response = await apiClient.get('/shop/catalog');
+      return response.data;
+    } catch (err) {
+      throw toApiError(err, 'Could not load shop catalog.');
+    }
   },
 
-  buyShopItem: async (itemId: string, idempotencyKey?: string): Promise<any> => {
+  buyShopItem: async (itemId: string, idempotencyKey?: string): Promise<ShopMutationResponse> => {
     const headers: Record<string, string> = {};
     if (idempotencyKey) headers['Idempotency-Key'] = idempotencyKey;
-    const response = await apiClient.post('/shop/buy-item', { itemId }, { headers });
-    return response.data;
+    try {
+      const response = await apiClient.post('/shop/buy-item', { itemId }, { headers });
+      return response.data;
+    } catch (err) {
+      throw toApiError(err, 'Could not complete purchase.');
+    }
   },
 
-  activateBoost: async (itemId: string, idempotencyKey?: string): Promise<any> => {
+  activateBoost: async (itemId: string, idempotencyKey?: string): Promise<ShopMutationResponse> => {
     const headers: Record<string, string> = {};
     if (idempotencyKey) headers['Idempotency-Key'] = idempotencyKey;
-    const response = await apiClient.post('/shop/activate-boost', { itemId }, { headers });
-    return response.data;
+    try {
+      const response = await apiClient.post('/shop/activate-boost', { itemId }, { headers });
+      return response.data;
+    } catch (err) {
+      throw toApiError(err, 'Could not activate boost.');
+    }
+  },
+
+  // ─── Friends & Social ──────────────────────────────────────
+  getFriendsList: async (): Promise<{ friends: FriendListItem[] }> => {
+    try {
+      const response = await apiClient.get('/friends/list');
+      return response.data;
+    } catch (err) {
+      throw toApiError(err, 'Could not load friends.');
+    }
+  },
+
+  getFriendRequests: async (): Promise<{ requests: FriendRequestItem[] }> => {
+    try {
+      const response = await apiClient.get('/friends/requests');
+      return response.data;
+    } catch (err) {
+      throw toApiError(err, 'Could not load friend requests.');
+    }
+  },
+
+  addFriend: async (identifier: string): Promise<{ message: string; friendRequest?: any }> => {
+    try {
+      const response = await apiClient.post('/friends/add', { identifier });
+      return response.data;
+    } catch (err) {
+      throw toApiError(err, 'Could not send friend request.');
+    }
+  },
+
+  acceptFriendRequest: async (friendRequestId: string): Promise<{ message: string; status: string }> => {
+    try {
+      const response = await apiClient.post('/friends/accept', { friendRequestId });
+      return response.data;
+    } catch (err) {
+      throw toApiError(err, 'Could not accept friend request.');
+    }
+  },
+
+  removeFriend: async (friendId: string): Promise<{ message: string }> => {
+    try {
+      const response = await apiClient.delete(`/friends/${friendId}`);
+      return response.data;
+    } catch (err) {
+      throw toApiError(err, 'Could not remove friend.');
+    }
   },
 
   // ─── Push Notifications ────────────────────────────────────

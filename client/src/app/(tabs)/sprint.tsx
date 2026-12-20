@@ -212,8 +212,8 @@ export default function SprintLauncherScreen() {
   );
 
   const handleTooltipStartSprint = useCallback(
-    (node: PathNode) => {
-      launchSprint(durationType, mode, node.id);
+    (node: PathNode, selectedMode?: SprintMode) => {
+      launchSprint(durationType, selectedMode ?? mode, node.id);
     },
     [durationType, mode, launchSprint]
   );
@@ -431,6 +431,7 @@ export default function SprintLauncherScreen() {
         node={selectedNode}
         anchorLayout={null}
         visible={tooltipVisible}
+        defaultMode={mode}
         onDismiss={() => setTooltipVisible(false)}
         onStartSprint={handleTooltipStartSprint}
         typography={typography}

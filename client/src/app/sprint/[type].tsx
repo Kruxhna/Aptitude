@@ -15,7 +15,7 @@ import Animated, {
   withSequence,
   Easing,
 } from 'react-native-reanimated';
-import { api, Question, SprintMode, SprintSession, SprintSubmissionResponse } from '../../api';
+import { api, ApiError, Question, SprintMode, SprintSession, SprintSubmissionResponse } from '../../api';
 import { useQuizStore, QuizResponseRecord } from '../../stores/useQuizStore';
 import { useUserStore } from '../../stores/useUserStore';
 import { usePathStore } from '../../stores/usePathStore';
@@ -63,6 +63,52 @@ export function isLocalFallbackSession(
   if (session.isOfflineFallback) return true;
   const sid = session.sprintId || session.id || '';
   return sid.startsWith('offline_sprint_');
+}
+
+export type RequestSprintHintResult =
+  | { ok: true; hint: string; eliminated: string[]; hintsRemaining: number | null; charged: boolean }
+  | { ok: false; code?: string; message: string };
+
+export async function requestSprintHint(params: {
+  sprintId: string;
+  questionId: string;
+  question: Question;
+  level: 1 | 2 | 3;
+  isOffline: boolean;
+}): Promise<RequestSprintHintResult> {
+  const { sprintId, questionId, question, level, isOffline } = params;
+  if (isOffline) {
+    const fallbackHint =
+      question.hintLevels?.[`level${level}` as 'level1' | 'level2' | 'level3'] ||
+      question.strategyTip ||
+      'Eliminate clearly impossible distractors first.';
+    let eliminated: string[] = [];
+    if (level === 3 && question.options && question.options.length >= 3 && question.correctAnswer !== undefined) {
+      eliminated = question.options.filter((opt) => opt !== question.correctAnswer).slice(0, 2);
+    }
+    return { ok: true, hint: fallbackHint, eliminated, hintsRemaining: null, charged: false };
+  }
+
+  try {
+    const idempotencyKey = `hint_${sprintId}_${questionId}_${level}_${Date.now()}`;
+    const res = await api.requestHint({ sprintId, questionId, level }, idempotencyKey);
+    const eliminated =
+      question.type === 'spatial' && question.imageOptions?.length
+        ? (res.eliminatedOptionIndexes || []).map((idx) => String.fromCharCode(65 + idx))
+        : res.eliminatedOptions || [];
+    return {
+      ok: true,
+      hint: res.hint,
+      eliminated,
+      hintsRemaining: res.hintsRemaining,
+      charged: res.charged,
+    };
+  } catch (err) {
+    if (err instanceof ApiError) {
+      return { ok: false, code: err.code, message: err.message };
+    }
+    return { ok: false, message: 'Could not load hint right now.' };
+  }
 }
 
 function buildLocalSprintResult(
@@ -201,6 +247,13 @@ export default function ActiveSprintScreen() {
 
   const [loading, setLoading] = useState(true);
   const [offlineToastVisible, setOfflineToastVisible] = useState(false);
+  const [hintLevel, setHintLevel] = useState<0 | 1 | 2 | 3>(0);
+  const [hintLoading, setHintLoading] = useState(false);
+  const [hintError, setHintError] = useState<{ code?: string; message: string } | null>(null);
+  const [rankedHintBalance, setRankedHintBalance] = useState<number>(() => {
+    const entry = (useUserStore.getState().inventory || []).find((i) => i.itemId === 'hint_pack_5');
+    return Math.max(0, Number(entry?.quantity) || 0);
+  });
 
   // Granular atomic Zustand selectors
   const session = useQuizStore((s) => s.session);
@@ -224,6 +277,7 @@ export default function ActiveSprintScreen() {
   const useHint = useQuizStore((s) => s.useHint);
   const skipQuestion = useQuizStore((s) => s.skipQuestion);
   const advanceToNextQuestion = useQuizStore((s) => s.advanceToNextQuestion);
+  const applyServerHint = useQuizStore((s) => s.applyServerHint);
   const setShowConfetti = useQuizStore((s) => s.setShowConfetti);
   const setSubmitting = useQuizStore((s) => s.setSubmitting);
   const setSubmissionResult = useQuizStore((s) => s.setSubmissionResult);
@@ -289,11 +343,34 @@ export default function ActiveSprintScreen() {
     feedback.haptics.failureDoubleTap();
   };
 
-  const handleUseHint = () => {
-    if (hintsRemaining <= 0 || selectedAnswer !== null || showFeedback) return;
+  const handleUseHint = async () => {
+    if (!session || !currentQuestion || hintLoading || hintLevel >= 3 || selectedAnswer !== null || showFeedback) return;
     feedback.haptics.lightTap();
     feedback.audio.buttonTap();
-    useHint();
+    setHintError(null);
+    setHintLoading(true);
+    const nextLevel = (hintLevel + 1) as 1 | 2 | 3;
+    const isOffline = isLocalFallbackSession(session);
+    const res = await requestSprintHint({
+      sprintId: session.sprintId || session.id || '',
+      questionId: currentQuestion._id || currentQuestion.id,
+      question: currentQuestion,
+      level: nextLevel,
+      isOffline,
+    });
+    setHintLoading(false);
+
+    if (!res.ok) {
+      setHintError({ code: res.code, message: res.message });
+      if (res.code === 'NO_HINT_PACKS') setRankedHintBalance(0);
+      return;
+    }
+
+    setHintLevel(nextLevel);
+    if (typeof res.hintsRemaining === 'number') {
+      setRankedHintBalance(res.hintsRemaining);
+    }
+    applyServerHint(res.hint, res.eliminated, res.hintsRemaining);
   };
 
   const handleSkipQuestion = () => {
@@ -308,6 +385,8 @@ export default function ActiveSprintScreen() {
 
   const handleAdvance = () => {
     mascot.setEmotion('IDLE_HOVER');
+    setHintLevel(0);
+    setHintError(null);
     const { isFinished } = advanceToNextQuestion();
 
     if (isFinished) {
@@ -448,7 +527,7 @@ export default function ActiveSprintScreen() {
         </View>
       </View>
 
-      {/* ── Top Auxiliary Actions: 50/50 Hint & Skip ── */}
+      {/* ── Top Auxiliary Actions: Progressive 3-Level Hint & Skip ── */}
       <View style={styles.actionRow}>
         <TouchableOpacity
           style={[
@@ -457,16 +536,26 @@ export default function ActiveSprintScreen() {
               backgroundColor: theme.card,
               borderColor: theme.cardBorder,
             },
-            hintsRemaining <= 0 && { opacity: 0.4 },
+            (hintLoading || hintLevel >= 3 || (session.mode !== 'learn' && rankedHintBalance <= 0 && !isLocalFallbackSession(session))) && { opacity: 0.5 },
           ]}
           onPress={handleUseHint}
-          disabled={hintsRemaining <= 0 || selectedAnswer !== null || showFeedback}
+          disabled={hintLoading || hintLevel >= 3 || selectedAnswer !== null || showFeedback}
           accessible={true}
-          accessibilityLabel={`Use 50/50 hint. ${hintsRemaining} remaining.`}
+          accessibilityLabel={
+            session.mode === 'learn'
+              ? `Use free hint level ${Math.min(3, hintLevel + 1)} of 3`
+              : `Use Ranked hint level ${Math.min(3, hintLevel + 1)} of 3. ${rankedHintBalance} hint tokens remaining.`
+          }
           accessibilityRole="button"
         >
           <Text style={styles.hintBtnIcon}>💡</Text>
-          <Text style={[styles.hintBtnText, { color: theme.text }]}>50/50 ({hintsRemaining})</Text>
+          <Text style={[styles.hintBtnText, { color: theme.text }]}>
+            {hintLevel >= 3
+              ? 'Hints 3/3'
+              : session.mode === 'learn'
+                ? `Hint ${hintLevel + 1}/3 (Free)`
+                : `Hint ${hintLevel + 1}/3 (${rankedHintBalance})`}
+          </Text>
         </TouchableOpacity>
 
         <TouchableOpacity
@@ -484,6 +573,17 @@ export default function ActiveSprintScreen() {
           <Text style={[styles.skipBtnText, { color: theme.textMuted }]}>Skip ↷</Text>
         </TouchableOpacity>
       </View>
+
+      {hintError ? (
+        <View style={[styles.actionRow, { justifyContent: 'space-between', paddingHorizontal: 16, marginBottom: 6 }]}>
+          <Text style={{ color: '#DC2626', fontSize: 12, flex: 1 }}>{hintError.message}</Text>
+          {hintError.code === 'NO_HINT_PACKS' ? (
+            <TouchableOpacity onPress={() => router.push('/shop' as any)}>
+              <Text style={{ color: colors.primary, fontSize: 12, fontWeight: '700' }}>Shop →</Text>
+            </TouchableOpacity>
+          ) : null}
+        </View>
+      ) : null}
 
       {/* ── Main Content Area ── */}
       <View style={styles.content}>

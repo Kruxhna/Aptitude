@@ -229,9 +229,16 @@ function initWorkerHandlers() {
 
     const newBadges = evaluateAchievements(user, sessionResult || {}, context || {});
     if (newBadges.length > 0) {
-      await awardAchievements(user, newBadges);
-      console.log(`✓ [Worker] Awarded ${newBadges.length} achievements to user ${user.displayName}:`, newBadges.map((b) => b.title));
+      const unlocked = await awardAchievements(user, newBadges, {
+        ...(context || {}),
+        jobId: meta?.jobId,
+      });
+      if (unlocked.length > 0) {
+        console.log(`✓ [Worker] Awarded ${unlocked.length} achievements to user ${user.displayName}:`, unlocked.map((b) => b.title));
+      }
+      return { awarded: unlocked.map((b) => b.id) };
     }
+    return { awarded: [] };
   });
 
   // 2. Scheduled Decay Scan Worker

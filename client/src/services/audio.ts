@@ -19,23 +19,29 @@
  *   audioService.unloadAll();           // cleanup on unmount
  */
 
-// Load expo-av lazily so static web rendering never evaluates it at module load.
-// expo-av provides native (iOS/Android) and web implementations of Audio.Sound.
-type ExpoAudio = typeof import('expo-av').Audio;
-let Audio: ExpoAudio | null = null;
+// Load expo-audio lazily so static web rendering never evaluates it at module load.
+// expo-audio replaces expo-av (removed in Expo SDK 55+).
+type ExpoAudioModule = typeof import('expo-audio');
+type AudioPlayerInstance = import('expo-audio').AudioPlayer;
+let audioModule: ExpoAudioModule | null = null;
 let audioModuleResolved = false;
 
-function getAudioModule(): ExpoAudio | null {
-  if (audioModuleResolved) return Audio;
+function getAudioModule(): ExpoAudioModule | null {
+  if (audioModuleResolved) return audioModule;
   audioModuleResolved = true;
   try {
-    const av = require('expo-av');
-    Audio = av?.Audio || av?.default?.Audio || av;
+    const mod = require('expo-audio');
+    audioModule =
+      typeof mod?.createAudioPlayer === 'function'
+        ? mod
+        : typeof mod?.default?.createAudioPlayer === 'function'
+          ? mod.default
+          : null;
   } catch {
-    // expo-av not available — all sounds become safe no-ops
-    Audio = null;
+    // expo-audio not available — all sounds become safe no-ops
+    audioModule = null;
   }
-  return Audio;
+  return audioModule;
 }
 
 // ─── Sound file registry ─────────────────────────────────────────────────────
@@ -73,7 +79,7 @@ const DEFAULT_SOUND_VOLUME = 0.5;
 // ─── AudioService ─────────────────────────────────────────────────────────────
 
 class AudioService {
-  private sounds: Map<string, any> = new Map();
+  private sounds: Map<string, AudioPlayerInstance> = new Map();
   private soundVolumes: Map<string, number> = new Map();
   private _enabled = true;
   private _masterVolume = 70; // 0–100
@@ -86,12 +92,12 @@ class AudioService {
   /** Set master volume (0–100). Applied multiplicatively with per-sound volume. */
   setVolume(volume: number): void {
     this._masterVolume = Math.max(0, Math.min(100, volume));
-    // Propagate the new master volume to every loaded sound object.
-    for (const [name, sound] of this.sounds.entries()) {
+    // Propagate the new master volume to every loaded player instance.
+    for (const [name, player] of this.sounds.entries()) {
       try {
-        Promise.resolve(sound.setVolumeAsync(this.resolveVolume(name))).catch(() => {});
+        player.volume = this.resolveVolume(name);
       } catch {
-        // Ignore unloaded sound objects
+        // Ignore released player objects
       }
     }
   }
@@ -116,16 +122,16 @@ class AudioService {
    */
   async loadSounds(): Promise<void> {
     const audio = getAudioModule();
-    if (!audio) return; // expo-av unavailable
+    if (!audio) return; // expo-audio unavailable
 
     try {
       // Configure audio session for low-latency playback mixed with system audio
       await audio.setAudioModeAsync({
-        allowsRecordingIOS: false,
-        staysActiveInBackground: false,
-        playsInSilentModeIOS: false,
-        shouldDuckAndroid: true,
-        playThroughEarpieceAndroid: false,
+        allowsRecording: false,
+        shouldPlayInBackground: false,
+        playsInSilentMode: false,
+        interruptionMode: 'duckOthers',
+        shouldRouteThroughEarpiece: false,
       });
     } catch (err) {
       console.warn('[AudioService] setAudioModeAsync failed:', err);
@@ -135,11 +141,9 @@ class AudioService {
     await Promise.all(
       entries.map(async ([name, source]) => {
         try {
-          const { sound } = await audio.Sound.createAsync(source, {
-            shouldPlay: false,
-            volume: this.resolveVolume(name),
-          });
-          this.sounds.set(name, sound);
+          const player = audio.createAudioPlayer(source, { keepAudioSessionActive: true });
+          player.volume = this.resolveVolume(name);
+          this.sounds.set(name, player);
         } catch (err) {
           // Gracefully skip a corrupt or unavailable asset
           console.warn(`[AudioService] Could not load sound "${name}":`, err);
@@ -151,18 +155,17 @@ class AudioService {
   /** Play a registered sound by name with an optional per-sound volume (0.0–1.0). */
   async playSound(name: string, perSoundVolume?: number): Promise<void> {
     if (!this._enabled) return;
-    const sound = this.sounds.get(name);
-    if (!sound) return; // Not loaded or skipped during load
+    const player = this.sounds.get(name);
+    if (!player) return; // Not loaded or skipped during load
 
     const baseVolume = perSoundVolume ?? SOUND_VOLUMES[name] ?? DEFAULT_SOUND_VOLUME;
     this.soundVolumes.set(name, baseVolume);
 
     try {
-      const finalVolume = this.resolveVolume(name, baseVolume);
-      await sound.setVolumeAsync(finalVolume);
-      // replayAsync resets position to 0 and starts playback, so rapid
-      // consecutive triggers restart the cue cleanly instead of failing.
-      await sound.replayAsync();
+      player.volume = this.resolveVolume(name, baseVolume);
+      // expo-audio does not rewind on finish; seekTo(0) restarts rapid cues cleanly.
+      await player.seekTo(0);
+      player.play();
     } catch (err) {
       console.warn(`[AudioService] Failed to play "${name}":`, err);
     }
@@ -206,10 +209,9 @@ class AudioService {
    * Call in root layout cleanup (useEffect return) or on logout.
    */
   async unloadAll(): Promise<void> {
-    const unloads = Array.from(this.sounds.values()).map(async (sound) => {
-      try { await sound.unloadAsync(); } catch { /* ignore */ }
-    });
-    await Promise.all(unloads);
+    for (const player of this.sounds.values()) {
+      try { player.remove(); } catch { /* ignore */ }
+    }
     this.sounds.clear();
   }
 }

@@ -211,4 +211,64 @@ describe('Sprint Gem Rewards (Ranked test vs Learn)', () => {
     expect(updated.xpTotal).toBe(submitRes.data.xpTotal);
     expect(await GemTransaction.countDocuments({ userId: user._id })).toBe(0);
   });
+
+  test('learn mode returns pre-question strategyTip/hintLevels but withholds wrongAnswerExplanations until submit', async () => {
+    const user = await User.create({
+      authId: 'auth_scaffolding',
+      displayName: 'Scaffold Tester',
+      gems: 10,
+    });
+    const q = await Question.create({
+      text: 'Antonym of Lucid',
+      type: 'mcq',
+      skill: 'verbal',
+      difficulty: 1000,
+      explanation: 'Obscure is the opposite of lucid.',
+      options: ['Clear', 'Obscure', 'Bright', 'Plain'],
+      correctOptionIndex: 1,
+      strategyTip: 'Lucid means clear.',
+      hintLevels: {
+        level1: 'Think of brightness vs confusion.',
+        level2: 'Eliminate synonyms of clear.',
+        level3: 'Pick the word meaning hard to understand.',
+      },
+      wrongAnswerExplanations: {
+        A: 'Clear is a synonym, not an antonym.',
+        C: 'Bright is a synonym.',
+        D: 'Plain is a synonym.',
+      },
+      active: true,
+    });
+
+    const headers = { 'x-test-user-id': user._id.toString() };
+    const learnStart = await axios.get(`${baseUrl}/api/sprint`, {
+      params: { type: 'quick', mode: 'learn' },
+      headers,
+    });
+    const learnQ = learnStart.data.questions.find((item) => String(item._id) === q._id.toString());
+    expect(learnQ.strategyTip).toBe('Lucid means clear.');
+    expect(learnQ.hintLevels.level1).toBe('Think of brightness vs confusion.');
+    expect(learnQ.wrongAnswerExplanations).toBeUndefined();
+    expect(learnQ.correctAnswer).toBeUndefined();
+    expect(learnQ.correctOptionIndex).toBeUndefined();
+
+    const wrongSubmit = await axios.post(
+      `${baseUrl}/api/sprint/submit`,
+      {
+        sprintId: learnStart.data.sprintId,
+        responses: [{ questionId: q._id.toString(), answer: 0, timeMs: 3000 }],
+      },
+      { headers: { ...headers, 'Idempotency-Key': 'scaffold-submit-1' } }
+    );
+    expect(wrongSubmit.data.results[0].wrongAnswerExplanations.A).toContain('synonym');
+
+    const testStart = await axios.get(`${baseUrl}/api/sprint`, {
+      params: { type: 'quick', mode: 'test' },
+      headers,
+    });
+    const testQ = testStart.data.questions.find((item) => String(item._id) === q._id.toString());
+    expect(testQ.strategyTip).toBeUndefined();
+    expect(testQ.hintLevels).toBeUndefined();
+    expect(testQ.wrongAnswerExplanations).toBeUndefined();
+  });
 });

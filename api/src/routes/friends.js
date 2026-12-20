@@ -17,10 +17,14 @@ router.post('/api/friends/add', validateBody(friendIdentifierSchema), async (req
       return res.status(400).json({ error: 'identifier (email or username) is required' });
     }
 
-    // Find the target user by displayName (case-insensitive)
+    // Find the target user by displayName (case-insensitive) or email
+    const normalizedEmail = identifier.trim().toLowerCase();
     const targetUser = await User.findOne({
-      displayName: { $regex: new RegExp(`^${identifier.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}$`, 'i') },
       _id: { $ne: req.userId },
+      $or: [
+        { displayName: { $regex: new RegExp(`^${identifier.trim().replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}$`, 'i') } },
+        { email: normalizedEmail },
+      ],
     });
 
     if (!targetUser) {

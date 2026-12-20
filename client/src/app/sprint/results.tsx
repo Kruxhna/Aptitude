@@ -1,4 +1,4 @@
-import React from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import {
   View,
   Text,
@@ -8,7 +8,12 @@ import {
   Image,
 } from 'react-native';
 import { useLocalSearchParams, useRouter } from 'expo-router';
-import { SprintSubmissionResponse } from '../../api';
+import { api, SprintSubmissionResponse } from '../../api';
+import { useUserStore } from '../../stores/useUserStore';
+import {
+  AchievementUnlockModal,
+  type UnlockedBadgeSummary,
+} from '../../components/achievements/AchievementUnlockModal';
 import { SkillBadge } from '../../components/SkillBadge';
 import { SprintyMascot } from '../../components/SprintyMascot';
 import { colors, duo } from '../../theme';
@@ -16,6 +21,12 @@ import { colors, duo } from '../../theme';
 export default function SprintResultsScreen() {
   const { data } = useLocalSearchParams<{ data: string }>();
   const router = useRouter();
+
+  const [newBadges, setNewBadges] = useState<UnlockedBadgeSummary[]>([]);
+  const shownUnlockRef = useRef(false);
+  const priorIdsRef = useRef<Set<string>>(
+    new Set((useUserStore.getState().achievements || []).map((a) => a.id))
+  );
 
   let resultsData: SprintSubmissionResponse | null = null;
   try {
@@ -25,6 +36,31 @@ export default function SprintResultsScreen() {
   } catch (e) {
     console.error('Failed to parse results data:', e);
   }
+
+  useEffect(() => {
+    if (!resultsData) return;
+    let active = true;
+    const timer = setTimeout(async () => {
+      if (!active || shownUnlockRef.current) return;
+      try {
+        const me = await api.getUserMe();
+        if (!active || shownUnlockRef.current) return;
+        const latest = Array.isArray(me.achievements) ? me.achievements : [];
+        const unlocked = latest.filter((a) => a?.id && !priorIdsRef.current.has(a.id));
+        useUserStore.getState().setUserFromResponse(me);
+        if (unlocked.length > 0) {
+          shownUnlockRef.current = true;
+          setNewBadges(unlocked);
+        }
+      } catch {
+        // Ignore offline/network failures on badge refresh
+      }
+    }, 800);
+    return () => {
+      active = false;
+      clearTimeout(timer);
+    };
+  }, [Boolean(resultsData)]);
 
   if (!resultsData) {
     return (
@@ -206,7 +242,12 @@ export default function SprintResultsScreen() {
       >
         <Text style={styles.doneBtnText}>CONTINUE</Text>
       </TouchableOpacity>
-    </ScrollView>
+      <AchievementUnlockModal
+    visible={newBadges.length > 0}
+    badges={newBadges}
+    onClose={() => setNewBadges([])}
+  />
+</ScrollView>
   );
 }
 

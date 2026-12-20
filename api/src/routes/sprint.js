@@ -14,7 +14,7 @@ const { enqueueJob, JOB_TYPES } = require('../config/queue');
 const { sprintSubmitLimiter } = require('../middleware/rateLimiter');
 const { requireIdempotency } = require('../middleware/idempotency');
 const { validateBody } = require('../middleware/validate');
-const { sprintSubmitSchema } = require('../validation/schemas');
+const { sprintSubmitSchema, sprintHintSchema } = require('../validation/schemas');
 const { getSeenQuestionIds, recordSeenQuestions } = require('../services/seenQuestions');
 const { isNodeUnlocked } = require('../services/pathProgressService');
 
@@ -370,7 +370,6 @@ router.get('/api/sprint', async (req, res, next) => {
         base.tipDuration = q.tipDuration || 3;
         base.tipAnimation = q.tipAnimation || 'springIn';
         base.hintLevels = q.hintLevels || null;
-        base.wrongAnswerExplanations = toPlainExplanations(q.wrongAnswerExplanations);
         base.conceptId = q.conceptId || null;
       }
 
@@ -662,19 +661,24 @@ router.post(
       }
 
       // 7. Async Evaluation Pipeline via BullMQ Queue (Phase 0/2 Architecture)
-      enqueueJob(JOB_TYPES.ACHIEVEMENT_EVAL, {
-        userId: user._id.toString(),
-        sessionResult: {
-          accuracy,
-          totalQuestions,
-          totalCorrect,
-          results,
-        },
+      enqueueJob(
+        JOB_TYPES.ACHIEVEMENT_EVAL,
+        {
+          userId: user._id.toString(),
+          sessionResult: {
+            accuracy,
+            totalQuestions,
+            totalCorrect,
+            results,
+          },
           context: {
             timestamp: new Date(),
             timingFlagged: timing.timingFlagged,
+            sprintId,
           },
-      });
+        },
+        { idempotencyKey: `achievement_eval:${sprintId}` }
+      );
 
       // Save Quiz Session Document
       const quizSession = await QuizSession.create({
@@ -747,6 +751,131 @@ router.post(
         eloDeltas,
         ratingDeltas: eloDeltas,
         results,
+      });
+    } catch (err) {
+      next(err);
+    }
+  }
+);
+
+function pickEliminatedOptions(question) {
+  if (!question || (question.type !== 'mcq' && question.type !== 'spatial')) {
+    return { eliminatedOptionIndexes: [], eliminatedOptions: [] };
+  }
+  const list = question.type === 'spatial' ? question.imageOptions : question.options;
+  if (!Array.isArray(list) || list.length < 3) {
+    return { eliminatedOptionIndexes: [], eliminatedOptions: [] };
+  }
+  const correctIdx =
+    question.type === 'spatial'
+      ? Number(question.correctImageIndex)
+      : Number(question.correctOptionIndex);
+  const wrongIndexes = [];
+  for (let i = 0; i < list.length; i += 1) {
+    if (Number.isInteger(correctIdx) ? i !== correctIdx : list[i] !== question.correctAnswer) {
+      wrongIndexes.push(i);
+    }
+  }
+  const eliminatedOptionIndexes = wrongIndexes.slice(0, 2);
+  const eliminatedOptions = eliminatedOptionIndexes.map((idx) => list[idx]);
+  return { eliminatedOptionIndexes, eliminatedOptions };
+}
+
+/**
+ * POST /api/sprint/hint
+ * Returns progressive hint text (levels 1-3) and safe 50/50 eliminations
+ * for a question belonging to an active sprint session.
+ * - Ranked (test) mode atomically consumes 1 hint_pack_5 unit per request.
+ * - Learn mode is free and never mutates inventory or gems.
+ * - Never returns correctAnswer / correctOptionIndex / correctImageIndex.
+ */
+router.post(
+  '/api/sprint/hint',
+  validateBody(sprintHintSchema),
+  requireIdempotency(86400),
+  async (req, res, next) => {
+    try {
+      const { sprintId, questionId, level } = req.body;
+
+      const sessionDataStr = await redisClient.get(`sprint:${sprintId}`);
+      if (!sessionDataStr) {
+        return res.status(409).json({ error: 'Sprint session expired or already submitted' });
+      }
+      const sessionData = JSON.parse(sessionDataStr);
+      if (sessionData.userId !== req.userId.toString()) {
+        return res.status(403).json({ error: 'Unauthorized sprint session' });
+      }
+
+      const sessionQuestionIds = new Set(sessionData.questionIds || []);
+      if (!sessionQuestionIds.has(questionId)) {
+        return res.status(400).json({ error: 'Question does not belong to this sprint session' });
+      }
+
+      const question = await Question.findById(questionId).lean();
+      if (!question) {
+        return res.status(404).json({ error: 'Question not found' });
+      }
+
+      const mode = VALID_MODES.has(sessionData.mode) ? sessionData.mode : 'test';
+      const modeConfig = getSprintModeConfig(mode);
+      if (!modeConfig.includeHints) {
+        return res.status(403).json({ error: 'Hints are disabled in this mode', code: 'HINTS_DISABLED' });
+      }
+
+      let charged = false;
+      let hintsRemaining = null;
+
+      if (modeConfig.chargeHintPack) {
+        const updatedUser = await User.findOneAndUpdate(
+          {
+            _id: req.userId,
+            inventory: { $elemMatch: { itemId: 'hint_pack_5', quantity: { $gte: 1 } } },
+          },
+          { $inc: { 'inventory.$.quantity': -1 } },
+          { new: true }
+        );
+
+        if (!updatedUser) {
+          const exists = await User.exists({ _id: req.userId });
+          if (!exists) return res.status(404).json({ error: 'User not found' });
+          return res.status(400).json({
+            error: 'No hint packs remaining. Purchase a Hint Pack in the Shop.',
+            code: 'NO_HINT_PACKS',
+            hintsRemaining: 0,
+          });
+        }
+
+        charged = true;
+        const packEntry = (updatedUser.inventory || []).find((i) => i.itemId === 'hint_pack_5');
+        hintsRemaining = Math.max(0, Number(packEntry?.quantity) || 0);
+      } else {
+        const user = await User.findById(req.userId, 'inventory').lean();
+        const packEntry = (user?.inventory || []).find((i) => i.itemId === 'hint_pack_5');
+        hintsRemaining = Math.max(0, Number(packEntry?.quantity) || 0);
+      }
+
+      const levelKey = `level${level}`;
+      const hint =
+        question.hintLevels?.[levelKey] ||
+        (level === 1 ? question.strategyTip : null) ||
+        'Eliminate distractors that contradict the core premise.';
+      const {
+        eliminatedOptionIndexes,
+        eliminatedOptions,
+      } = level === 3
+        ? pickEliminatedOptions(question)
+        : { eliminatedOptionIndexes: [], eliminatedOptions: [] };
+
+      res.json({
+        sprintId,
+        questionId,
+        mode,
+        level,
+        hint,
+        charged,
+        hintsRemaining,
+        eliminatedOptionIndexes,
+        eliminatedOptions,
       });
     } catch (err) {
       next(err);

@@ -35,6 +35,12 @@ const sprintSubmitSchema = z.object({
   timeTotalMs: z.number().finite().min(0).max(3600000).optional(),
 });
 
+const sprintHintSchema = z.object({
+  sprintId: nonEmptyString(200),
+  questionId: nonEmptyString(100),
+  level: z.union([z.literal(1), z.literal(2), z.literal(3)]),
+});
+
 const shopItemSchema = z.object({
   itemId: nonEmptyString(64),
   quantity: z.number().int().min(1).max(20).optional(),
@@ -134,6 +140,7 @@ module.exports = {
   objectIdSchema,
   ianaTimezoneSchema,
   sprintSubmitSchema,
+  sprintHintSchema,
   shopItemSchema,
   placementSubmitSchema,
   goalsSchema,

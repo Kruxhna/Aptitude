@@ -391,18 +391,44 @@ export default function DashboardScreen() {
                 {totalXp.toLocaleString()} XP earned · {freezesAvailable} freeze ready
               </Text>
             </View>
-            <HomeButton
-              reducedMotion={reducedMotion}
-              onPress={() => {
-                feedback.haptics?.lightTap?.();
-                router.push('/wardrobe' as any);
-              }}
-              accessibilityLabel="Open SPRINTY Wardrobe"
-              testID="profile-wardrobe-cta"
-              style={styles.wardrobeBtn}
-            >
-              <Text style={[styles.wardrobeBtnText, typography.label]}>Wardrobe</Text>
-            </HomeButton>
+            <View style={styles.quickButtons}>
+              <HomeButton
+                reducedMotion={reducedMotion}
+                onPress={() => {
+                  feedback.haptics?.lightTap?.();
+                  router.push('/shop' as any);
+                }}
+                accessibilityLabel="Open Gem Shop and Boosts"
+                testID="profile-shop-cta"
+                style={styles.secondaryQuickBtn}
+              >
+                <Text style={[styles.secondaryQuickText, typography.label]}>Shop</Text>
+              </HomeButton>
+              <HomeButton
+                reducedMotion={reducedMotion}
+                onPress={() => {
+                  feedback.haptics?.lightTap?.();
+                  router.push('/achievements' as any);
+                }}
+                accessibilityLabel="Open Achievements and Badges"
+                testID="profile-achievements-cta"
+                style={styles.secondaryQuickBtn}
+              >
+                <Text style={[styles.secondaryQuickText, typography.label]}>Badges</Text>
+              </HomeButton>
+              <HomeButton
+                reducedMotion={reducedMotion}
+                onPress={() => {
+                  feedback.haptics?.lightTap?.();
+                  router.push('/wardrobe' as any);
+                }}
+                accessibilityLabel="Open SPRINTY Wardrobe"
+                testID="profile-wardrobe-cta"
+                style={styles.wardrobeBtn}
+              >
+                <Text style={[styles.wardrobeBtnText, typography.label]}>Wardrobe</Text>
+              </HomeButton>
+            </View>
           </View>
         </View>
       </ScrollView>
@@ -608,6 +634,23 @@ const styles = StyleSheet.create({
   quickSummarySub: {
     color: HOME_COLORS.inkMuted,
     fontSize: 12,
+  },
+  quickButtons: {
+    flexDirection: 'row',
+    flexWrap: 'wrap',
+    gap: 8,
+    justifyContent: 'flex-end',
+  },
+  secondaryQuickBtn: {
+    backgroundColor: HOME_COLORS.white,
+    paddingHorizontal: 12,
+    borderRadius: 999,
+    borderWidth: 1,
+    borderColor: HOME_COLORS.profileBellBorder,
+  },
+  secondaryQuickText: {
+    color: HOME_COLORS.inkPrimary,
+    fontSize: 13,
   },
   wardrobeBtn: {
     backgroundColor: HOME_COLORS.olympiadBg,

@@ -1,7 +1,7 @@
 import { useEffect, useState } from 'react';
 import { Modal, Pressable, ScrollView, StyleSheet, Text, useWindowDimensions, View } from 'react-native';
 import Animated, { cancelAnimation, useAnimatedStyle, useSharedValue, withTiming } from 'react-native-reanimated';
-import type { NodeState, PathNode, SkillCategory } from '../api';
+import type { NodeState, PathNode, SkillCategory, SprintMode } from '../api';
 import haptics from '../services/haptics';
 import { HomeButton } from './home/HomeButton';
 import { HOME_COLORS, HOME_SYSTEM_TYPE, type HomeTypography } from './home/homeTheme';
@@ -11,7 +11,8 @@ interface NodePreviewTooltipProps {
   anchorLayout: { x: number; y: number; width: number; height: number; pageX: number; pageY: number } | null;
   visible: boolean;
   onDismiss: () => void;
-  onStartSprint: (node: PathNode) => void;
+  onStartSprint: (node: PathNode, mode?: SprintMode) => void;
+  defaultMode?: SprintMode;
   typography?: HomeTypography;
   reducedMotion?: boolean;
 }
@@ -46,11 +47,13 @@ export function NodePreviewTooltip({
   visible,
   onDismiss,
   onStartSprint,
+  defaultMode = 'test',
   typography = HOME_SYSTEM_TYPE,
   reducedMotion = false,
 }: NodePreviewTooltipProps) {
   const { width, height } = useWindowDimensions();
   const [measuredHeight, setMeasuredHeight] = useState(0);
+  const [selectedMode, setSelectedMode] = useState<SprintMode>(defaultMode);
   const opacity = useSharedValue(0);
   const motion = useAnimatedStyle(() => ({ opacity: opacity.value }));
 
@@ -60,8 +63,11 @@ export function NodePreviewTooltip({
   }, [visible, reducedMotion, opacity]);
 
   useEffect(() => {
-    if (visible && node) haptics.modalOpen();
-  }, [visible, node]);
+    if (visible && node) {
+      setSelectedMode(defaultMode);
+      haptics.modalOpen();
+    }
+  }, [visible, node, defaultMode]);
 
   if (!visible || !node) return null;
 
@@ -84,7 +90,7 @@ export function NodePreviewTooltip({
   const startSprint = () => {
     haptics.buttonPress();
     onDismiss();
-    onStartSprint(node);
+    onStartSprint(node, selectedMode);
   };
 
   const metadata = [
@@ -138,11 +144,41 @@ export function NodePreviewTooltip({
               </Text>
             )}
 
+            {!locked && (
+              <View style={styles.modeRow} accessibilityRole="tablist">
+                <HomeButton
+                  reducedMotion={reducedMotion}
+                  onPress={() => setSelectedMode('test')}
+                  accessibilityRole="tab"
+                  accessibilityState={{ selected: selectedMode === 'test' }}
+                  testID="tooltip-mode-test"
+                  style={[styles.modePill, selectedMode === 'test' && styles.modePillActive]}
+                >
+                  <Text style={[styles.modeText, typography.label, selectedMode === 'test' && styles.modeTextActive]}>
+                    Ranked Test
+                  </Text>
+                </HomeButton>
+                <HomeButton
+                  reducedMotion={reducedMotion}
+                  onPress={() => setSelectedMode('learn')}
+                  accessibilityRole="tab"
+                  accessibilityState={{ selected: selectedMode === 'learn' }}
+                  testID="tooltip-mode-learn"
+                  style={[styles.modePill, selectedMode === 'learn' && styles.modePillActive]}
+                >
+                  <Text style={[styles.modeText, typography.label, selectedMode === 'learn' && styles.modeTextActive]}>
+                    Learn Mode
+                  </Text>
+                </HomeButton>
+              </View>
+            )}
+
             <HomeButton
               disabled={locked}
               accessibilityState={{ disabled: locked }}
               onPress={startSprint}
               reducedMotion={reducedMotion}
+              testID="tooltip-start-sprint"
               style={[styles.action, locked && styles.lockedAction]}
             >
               <Text style={[styles.actionLabel, typography.label, locked && styles.lockedLabel]}>
@@ -202,6 +238,18 @@ const styles = StyleSheet.create({
   },
   accuracy: { color: HOME_COLORS.deepTeal, backgroundColor: HOME_COLORS.tealSoft },
   lockedNote: { color: HOME_COLORS.inkMuted, backgroundColor: HOME_COLORS.creamMuted },
+  modeRow: { flexDirection: 'row', gap: 8 },
+  modePill: {
+    flex: 1,
+    paddingVertical: 8,
+    paddingHorizontal: 10,
+    borderRadius: 14,
+    backgroundColor: HOME_COLORS.creamMuted,
+    alignItems: 'center',
+  },
+  modePillActive: { backgroundColor: HOME_COLORS.tealDome },
+  modeText: { color: HOME_COLORS.inkPrimary, fontSize: 12 },
+  modeTextActive: { color: HOME_COLORS.white },
   action: { backgroundColor: HOME_COLORS.ink, borderRadius: 999, paddingVertical: 10, paddingHorizontal: 12 },
   lockedAction: { backgroundColor: HOME_COLORS.creamMuted },
   actionLabel: { color: HOME_COLORS.cream, fontSize: 14, textAlign: 'center' },

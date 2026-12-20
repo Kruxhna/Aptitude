@@ -355,11 +355,11 @@ export default function HomeScreen() {
   );
 
   const navigateToSprint = useCallback(
-    (nodeId?: string) => {
+    (nodeId?: string, mode: 'learn' | 'test' = 'test') => {
       setTooltipVisible(false);
       router.push({
         pathname: '/sprint/[type]',
-        params: nodeId ? { type: 'standard', nodeId } : { type: 'standard' },
+        params: nodeId ? { type: 'standard', mode, nodeId } : { type: 'standard', mode },
       } as any);
     },
     [router]
@@ -375,8 +375,8 @@ export default function HomeScreen() {
   );
 
   const handleTooltipStartSprint = useCallback(
-    (node: PathNode) => {
-      navigateToSprint(node.id);
+    (node: PathNode, mode?: 'learn' | 'test') => {
+      navigateToSprint(node.id, mode ?? 'test');
     },
     [navigateToSprint]
   );
