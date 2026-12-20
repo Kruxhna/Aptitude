@@ -1,4 +1,5 @@
 import React, { useEffect, useState } from 'react';
+import { svgHiddenProps } from '../svgHiddenProps';
 import { StyleSheet, Text, View, useWindowDimensions } from 'react-native';
 import Animated, {
   cancelAnimation,
@@ -92,8 +93,13 @@ export function LeaderboardRankBar({
           if (nativeEvent.layout.width > 0) setTrackWidth(nativeEvent.layout.width);
         }}
       >
-        <View pointerEvents="none" style={StyleSheet.absoluteFill}>
-          <Svg width="100%" height="100%" accessibilityElementsHidden importantForAccessibility="no-hide-descendants">
+        <View
+          pointerEvents="none"
+          style={StyleSheet.absoluteFill}
+          accessibilityElementsHidden
+          importantForAccessibility="no-hide-descendants"
+        >
+          <Svg width="100%" height="100%">
             <Defs>
               <Pattern id="lb-stripes" width="12" height="12" patternUnits="userSpaceOnUse" patternTransform="rotate(45)">
                 <Rect width="12" height="12" fill={HOME_COLORS.lbStripeBase} />
@@ -113,7 +119,7 @@ export function LeaderboardRankBar({
             ]}
           >
             <View style={[styles.trophyTile, { backgroundColor: visuals.tileFill }]}>
-              <Svg width={20} height={20} viewBox="0 0 24 24" accessibilityElementsHidden>
+              <Svg width={20} height={20} viewBox="0 0 24 24" {...svgHiddenProps}>
                 <Path
                   d={entry.rank <= 3 ? TROPHY_PATH : STAR_PATH}
                   stroke={HOME_COLORS.inkPrimary}

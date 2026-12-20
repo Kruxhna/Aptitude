@@ -19,6 +19,10 @@ export function getApiBaseUrl(): string {
   }
   if (process.env.NODE_ENV === 'production') throw new Error('EXPO_PUBLIC_API_URL is required for production builds');
 
+  if (Platform.OS === 'web') {
+    return 'http://localhost:3000/api';
+  }
+
   const hostUri =
     Constants.expoConfig?.hostUri ||
     (Constants as any).manifest?.debuggerHost ||
@@ -475,14 +479,66 @@ function createOfflineSprintFallback(type: string, mode: SprintMode = 'test'): S
 
 // ─── API Client Object ───────────────────────────────────────────────────────
 
+export class ApiError extends Error {
+  status: number;
+  code?: string;
+  details?: Array<{ path?: string; message: string }>;
+
+  constructor(
+    message: string,
+    status: number,
+    code?: string,
+    details?: Array<{ path?: string; message: string }>
+  ) {
+    super(message);
+    this.name = 'ApiError';
+    this.status = status;
+    this.code = code;
+    this.details = details;
+  }
+}
+
+export function toApiError(error: any, fallbackMessage: string): ApiError {
+  if (error instanceof ApiError) return error;
+  const response = error?.response;
+  if (!response) {
+    const isNetwork =
+      error?.code === 'ERR_NETWORK' ||
+      error?.code === 'ECONNABORTED' ||
+      error?.name === 'TypeError' ||
+      /network error|failed to fetch/i.test(String(error?.message || ''));
+    if (isNetwork) {
+      return new ApiError('Cannot reach the server. Make sure the API is running.', 0, 'NETWORK_ERROR');
+    }
+    return new ApiError(error?.message || fallbackMessage, 0);
+  }
+  const body = response.data || {};
+  const details = Array.isArray(body.details) ? body.details : undefined;
+  const message =
+    body.error === 'Validation failed' && details?.[0]?.message
+      ? details[0].message
+      : body.error || fallbackMessage;
+  return new ApiError(message, response.status || 0, body.code, details);
+}
+
 export const api = {
   register: async (email: string, password: string, displayName: string) => {
-    const response = await apiClient.post('/auth/register', { email, password, displayName });
+    let response;
+    try {
+      response = await apiClient.post('/auth/register', { email, password, displayName });
+    } catch (err) {
+      throw toApiError(err, 'Unable to create the account. Check your details and try again.');
+    }
     await saveTokens(response.data.accessToken, response.data.refreshToken);
     return response.data;
   },
   login: async (email: string, password: string) => {
-    const response = await apiClient.post('/auth/login', { email, password });
+    let response;
+    try {
+      response = await apiClient.post('/auth/login', { email, password });
+    } catch (err) {
+      throw toApiError(err, 'Unable to sign in. Check your details and try again.');
+    }
     await saveTokens(response.data.accessToken, response.data.refreshToken);
     return response.data;
   },

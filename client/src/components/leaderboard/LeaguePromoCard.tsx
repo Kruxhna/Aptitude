@@ -1,4 +1,5 @@
 import React, { useEffect } from 'react';
+import { svgHiddenProps } from '../svgHiddenProps';
 import { StyleSheet, Text, View } from 'react-native';
 import Animated, {
   cancelAnimation,
@@ -97,7 +98,7 @@ export function LeaguePromoCard({
             aria-valuemax={100}
             style={styles.ringBox}
           >
-            <Svg width={RING_SIZE} height={RING_SIZE} accessibilityElementsHidden>
+            <Svg width={RING_SIZE} height={RING_SIZE} {...svgHiddenProps}>
               <Circle
                 cx={RING_SIZE / 2}
                 cy={RING_SIZE / 2}
@@ -122,7 +123,7 @@ export function LeaguePromoCard({
               />
             </Svg>
             <View style={styles.ringCenterIcon} pointerEvents="none">
-              <Svg width={20} height={20} viewBox="0 0 24 24" accessibilityElementsHidden>
+              <Svg width={20} height={20} viewBox="0 0 24 24" {...svgHiddenProps}>
                 <Path
                   d="m13 2-9 12h7l-1 8 10-12h-7l1-8Z"
                   fill={HOME_COLORS.inkPrimary}
@@ -150,7 +151,7 @@ export function LeaguePromoCard({
           accessibilityLabel="Learn more about leagues"
           style={styles.learnMoreBtn}
         >
-          <Svg width={16} height={16} viewBox="0 0 24 24" accessibilityElementsHidden>
+          <Svg width={16} height={16} viewBox="0 0 24 24" {...svgHiddenProps}>
             <Path
               d="M14 4h6v6m0-6-9 9m-1-8H7c-2 0-3 1-3 3v9c0 2 1 3 3 3h9c2 0 3-1 3-3v-3"
               fill="none"

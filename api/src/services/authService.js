@@ -2,6 +2,7 @@ const crypto = require('crypto');
 const bcrypt = require('bcryptjs');
 const User = require('../models/User');
 const { REFRESH_TOKEN_TTL_MS, signAccessToken, signRefreshToken, verifyRefreshToken } = require('../config/auth');
+const { registerSchema } = require('../validation/schemas');
 
 const hashToken = (token) => crypto.createHash('sha256').update(token).digest('hex');
 const safeUser = (user) => ({ id: user._id.toString(), displayName: user.displayName, email: user.email });
@@ -18,14 +19,55 @@ async function issueTokenPair(user, familyId = crypto.randomUUID()) {
   return { accessToken: signAccessToken(user._id), refreshToken, user: safeUser(user) };
 }
 
-async function registerUser({ email, password, displayName }) {
-  const normalizedEmail = String(email || '').trim().toLowerCase();
-  if (!/^\S+@\S+\.\S+$/.test(normalizedEmail) || typeof password !== 'string' || password.length < 10 || password.length > 72) {
-    const error = new Error('Email or password does not meet requirements'); error.status = 400; throw error;
+async function registerUser(input = {}) {
+  const parsed = registerSchema.safeParse(input);
+  if (!parsed.success) {
+    const error = new Error('Validation failed');
+    error.status = 400;
+    error.details = parsed.error.issues.map((issue) => ({
+      path: issue.path.join('.'),
+      message: issue.message,
+    }));
+    throw error;
   }
-  const user = new User({ authId: normalizedEmail, email: normalizedEmail, displayName: String(displayName || '').trim().slice(0, 50) || normalizedEmail.split('@')[0], passwordHash: await bcrypt.hash(password, 12) });
-  try { await user.save(); } catch (error) {
-    if (error.code === 11000) { const duplicate = new Error('Unable to register with those details'); duplicate.status = 409; throw duplicate; }
+
+  const { email: normalizedEmail, password, displayName } = parsed.data;
+  const existing = await User.exists({
+    $or: [{ email: normalizedEmail }, { authId: normalizedEmail }],
+  });
+  if (existing) {
+    const duplicate = new Error('An account with this email already exists');
+    duplicate.status = 409;
+    duplicate.code = 'EMAIL_ALREADY_EXISTS';
+    throw duplicate;
+  }
+
+  const user = new User({
+    authId: normalizedEmail,
+    email: normalizedEmail,
+    displayName,
+    passwordHash: await bcrypt.hash(password, 12),
+  });
+  try {
+    await user.save();
+  } catch (error) {
+    if (error.code === 11000) {
+      const keyPattern = error.keyPattern || {};
+      const isEmailConflict = keyPattern.email || keyPattern.authId || String(error.message).includes('email');
+      if (isEmailConflict) {
+        const duplicate = new Error('An account with this email already exists');
+        duplicate.status = 409;
+        duplicate.code = 'EMAIL_ALREADY_EXISTS';
+        throw duplicate;
+      }
+      if (process.env.NODE_ENV !== 'production') {
+        console.error('[Auth] Unexpected E11000 collision:', error.message);
+      }
+      const duplicate = new Error('An account with those details already exists');
+      duplicate.status = 409;
+      duplicate.code = 'DUPLICATE_KEY';
+      throw duplicate;
+    }
     throw error;
   }
   return issueTokenPair(user);

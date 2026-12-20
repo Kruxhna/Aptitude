@@ -10,6 +10,7 @@ import React, {
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import { MascotEmotion, CostumeId, MascotState, normalizeCostumeId } from './types';
 import { api } from '../api';
+import { getTokens } from '../services/authStorage';
 import { useUserStore } from '../stores/useUserStore';
 
 const MASCOT_STORAGE_KEY = '@gate_aptitude_mascot_prefs_v1';
@@ -45,6 +46,7 @@ export function MascotProvider({ children }: { children: ReactNode }) {
   const [activeCostume, setActiveCostume] = useState<CostumeId>('DEFAULT');
   const [unlockedCostumes, setUnlockedCostumes] = useState<CostumeId[]>(['DEFAULT']);
   const [isSleeping, setIsSleeping] = useState<boolean>(false);
+  const userId = useUserStore((s) => s.userId);
 
   const revertTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
 
@@ -73,6 +75,8 @@ export function MascotProvider({ children }: { children: ReactNode }) {
   // ── Sync with API & Inactivity Evaluation ───────────────────
   const refreshMascotState = useCallback(async () => {
     try {
+      const { accessToken, refreshToken } = await getTokens();
+      if (!accessToken && !refreshToken) return;
       const user = await api.getUserMe();
       if (user) {
         // Sync costume data
@@ -112,7 +116,7 @@ export function MascotProvider({ children }: { children: ReactNode }) {
 
   useEffect(() => {
     refreshMascotState();
-  }, [refreshMascotState]);
+  }, [refreshMascotState, userId]);
 
   // ── Set Mascot Emotion with Optional Auto-Revert ────────────
   const setEmotion = useCallback(

@@ -174,14 +174,17 @@ export function HomeProgressDial({
   return (
     <View>
       <View style={{ height }}>
-        <View pointerEvents="none" style={StyleSheet.absoluteFill}>
+        <View
+          pointerEvents="none"
+          style={StyleSheet.absoluteFill}
+          accessibilityElementsHidden
+          importantForAccessibility="no-hide-descendants"
+        >
           <Svg
             width="100%"
             height="100%"
             viewBox={`0 0 ${VIEW_WIDTH} ${VIEW_HEIGHT}`}
             preserveAspectRatio="none"
-            accessibilityElementsHidden
-            importantForAccessibility="no-hide-descendants"
           >
             <Path
               testID="gauge-track-arc"

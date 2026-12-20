@@ -1,4 +1,5 @@
 import React, { useEffect, useState } from 'react';
+import { svgHiddenProps } from './svgHiddenProps';
 import { Platform, Pressable, StyleSheet, View, useWindowDimensions } from 'react-native';
 import { Tabs } from 'expo-router';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
@@ -134,7 +135,7 @@ export function FloatingTabBar({ state, descriptors, navigation }: FloatingTabBa
               testID={`floating-tab-${route.name}`}
               style={({ pressed }) => [styles.tabSlot, pressed && styles.tabPressed]}
             >
-              <Svg width={22} height={22} viewBox="0 0 24 24" accessibilityElementsHidden>
+              <Svg width={22} height={22} viewBox="0 0 24 24" {...svgHiddenProps}>
                 <Path
                   d={iconPath}
                   fill={tint}

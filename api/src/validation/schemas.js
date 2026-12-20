@@ -103,6 +103,32 @@ const pushTokenSchema = z.object({
   platform: z.enum(['ios', 'android', 'web']).optional(),
 });
 
+const registerSchema = z.object({
+  displayName: z
+    .string({ required_error: 'Display name is required' })
+    .trim()
+    .min(1, 'Display name is required')
+    .max(50, 'Display name must be 50 characters or fewer'),
+  email: z
+    .string({ required_error: 'Email is required' })
+    .trim()
+    .toLowerCase()
+    .email('Enter a valid email address'),
+  password: z
+    .string({ required_error: 'Password is required' })
+    .min(8, 'Password must be at least 8 characters')
+    .max(72, 'Password must be 72 characters or fewer'),
+});
+
+const loginSchema = z.object({
+  email: z
+    .string({ required_error: 'Email is required' })
+    .trim()
+    .toLowerCase()
+    .email('Enter a valid email address'),
+  password: z.string({ required_error: 'Password is required' }).min(1, 'Password is required').max(72),
+});
+
 module.exports = {
   z,
   objectIdSchema,
@@ -119,4 +145,6 @@ module.exports = {
   mascotCostumeSchema,
   mascotEquipSchema,
   pushTokenSchema,
+  registerSchema,
+  loginSchema,
 };

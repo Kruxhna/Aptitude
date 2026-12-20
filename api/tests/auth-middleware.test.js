@@ -21,6 +21,9 @@ test('permits only explicitly enabled development mock mode', () => {
   process.env.DEV_MOCK_AUTH = 'true';
   process.env.NODE_ENV = 'development';
   expect(runAuth().req.userId).toBe(require('../src/middleware/mockUser').MOCK_USER_ID);
+  const token = jwt.sign({}, process.env.JWT_ACCESS_SECRET, { subject: '507f1f77bcf86cd799439011', expiresIn: '5m' });
+  expect(runAuth({ authorization: `Bearer ${token}` }).req.userId).toBe('507f1f77bcf86cd799439011');
+  expect(runAuth({ authorization: 'Bearer invalid' }).res.statusCode).toBe(401);
   process.env.NODE_ENV = 'production';
   expect(runAuth().res.statusCode).toBe(401);
 });

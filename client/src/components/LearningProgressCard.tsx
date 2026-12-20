@@ -5,6 +5,7 @@
  */
 
 import React, { useMemo } from 'react';
+import { svgHiddenProps } from './svgHiddenProps';
 import {
   View,
   Text,
@@ -235,7 +236,7 @@ function ProgressMetric({
   const inner = (
     <>
       <View style={styles.metricDisc} aria-hidden>
-        <Svg width={24} height={24} viewBox="0 0 24 24" accessibilityElementsHidden>
+        <Svg width={24} height={24} viewBox="0 0 24 24" {...svgHiddenProps}>
           <Path d={glyph} fill="none" stroke={HOME_COLORS.inkMuted} strokeWidth={1.65} strokeLinecap="round" strokeLinejoin="round" />
         </Svg>
       </View>
@@ -325,7 +326,7 @@ export function LearningProgressCard({
               reducedMotion={reducedMotion}
               style={styles.search}
             >
-              <Svg width={22} height={22} viewBox="0 0 24 24" accessibilityElementsHidden>
+              <Svg width={22} height={22} viewBox="0 0 24 24" {...svgHiddenProps}>
                 <Path
                   d="M10.5 4a6.5 6.5 0 1 0 0 13 6.5 6.5 0 1 0 0-13Zm5 11.5L21 21"
                   stroke={HOME_COLORS.ink}
@@ -349,7 +350,7 @@ export function LearningProgressCard({
         <View style={styles.ctaRow}>
           <View style={styles.ctaRing}>
             <HomeButton onPress={pressChooseSprint} accessibilityLabel="Choose sprint" reducedMotion={reducedMotion} style={styles.primary}>
-              <Svg width={20} height={20} viewBox="0 0 24 24" accessibilityElementsHidden>
+              <Svg width={20} height={20} viewBox="0 0 24 24" {...svgHiddenProps}>
                 <Path d="m13 2-9 12h7l-1 8 10-12h-7l1-8Z" fill={HOME_COLORS.cream} />
               </Svg>
               <Text style={[styles.primaryLabel, typography.label]}>Choose sprint</Text>
@@ -362,7 +363,7 @@ export function LearningProgressCard({
             reducedMotion={reducedMotion}
             style={styles.link}
           >
-            <Svg width={19} height={19} viewBox="0 0 24 24" accessibilityElementsHidden>
+            <Svg width={19} height={19} viewBox="0 0 24 24" {...svgHiddenProps}>
               <Path d="M14 4h6v6m0-6-9 9m-1-8H7c-2 0-3 1-3 3v9c0 2 1 3 3 3h9c2 0 3-1 3-3v-3" fill="none" stroke={HOME_COLORS.ink} strokeWidth={2} strokeLinecap="round" strokeLinejoin="round" />
             </Svg>
             <Text style={[styles.linkLabel, typography.label]}>View stats</Text>

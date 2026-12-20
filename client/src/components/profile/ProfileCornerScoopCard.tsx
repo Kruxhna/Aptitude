@@ -1,4 +1,5 @@
 import React from 'react';
+import { svgHiddenProps } from '../svgHiddenProps';
 import { StyleSheet, Text, View } from 'react-native';
 import Svg, { Path } from 'react-native-svg';
 import { HomeButton } from '../home/HomeButton';
@@ -46,14 +47,14 @@ export function ProfileCornerScoopCard({
         accessibilityElementsHidden
         importantForAccessibility="no-hide-descendants"
       >
-        <Svg width={82} height={76} viewBox="0 0 82 76" accessibilityElementsHidden>
+        <Svg width={82} height={76} viewBox="0 0 82 76" {...svgHiddenProps}>
           <Path
             d="M 0 0 L 82 0 Q 64 0 58 24 Q 52 52 24 56 Q 0 60 0 76 Z"
             fill={accentColor}
           />
         </Svg>
         <View style={styles.iconPos}>
-          <Svg width={22} height={22} viewBox="0 0 24 24" accessibilityElementsHidden>
+          <Svg width={22} height={22} viewBox="0 0 24 24" {...svgHiddenProps}>
             <Path
               d={GLYPHS[icon]}
               stroke={HOME_COLORS.white}

@@ -1,4 +1,5 @@
 import React, { useMemo } from 'react';
+import { svgHiddenProps } from './svgHiddenProps';
 import { View, StyleSheet, Dimensions } from 'react-native';
 import Svg, { Path as SvgPath } from 'react-native-svg';
 import { PathNode } from '../api';
@@ -138,7 +139,7 @@ export function PathCanvas({
 
   return (
     <View style={[styles.canvasContainer, { width, height: maxY }]}>
-      <Svg style={StyleSheet.absoluteFill} width={width} height={maxY} pointerEvents="none" accessibilityElementsHidden>
+      <Svg style={StyleSheet.absoluteFill} width={width} height={maxY} pointerEvents="none" {...svgHiddenProps}>
         {connectors.map((c) => {
           const pathD = buildBezierPath(c.from, c.to);
           const isFromCompleted =

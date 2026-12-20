@@ -1,4 +1,5 @@
 import React, { useCallback, useEffect, useMemo, useState } from 'react';
+import { svgHiddenProps } from '../../components/svgHiddenProps';
 import {
   Modal,
   Pressable,
@@ -258,7 +259,7 @@ export default function DashboardScreen() {
                 Hello, {metrics.firstName}
               </Text>
               <View style={styles.progressSubRow}>
-                <Svg width={14} height={14} viewBox="0 0 24 24" accessibilityElementsHidden>
+                <Svg width={14} height={14} viewBox="0 0 24 24" {...svgHiddenProps}>
                   <Path d="M13 2 4 14h7l-1 8 10-12h-7l1-8Z" fill={HOME_COLORS.olympiadBg} />
                 </Svg>
                 <Text style={[styles.progressSubText, typography.body]}>
@@ -277,7 +278,7 @@ export default function DashboardScreen() {
               testID="profile-bell-btn"
               style={styles.bellCircle}
             >
-              <Svg width={21} height={21} viewBox="0 0 24 24" accessibilityElementsHidden>
+              <Svg width={21} height={21} viewBox="0 0 24 24" {...svgHiddenProps}>
                 <Path
                   d="M15 17H5l1.4-1.4A2 2 0 0 0 7 14.2V10a5 5 0 0 1 10 0v4.2a2 2 0 0 0 .6 1.4L19 17h-4Zm-1 0a2 2 0 1 1-4 0"
                   stroke={HOME_COLORS.inkPrimary}

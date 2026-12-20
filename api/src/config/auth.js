@@ -2,15 +2,23 @@ const jwt = require('jsonwebtoken');
 
 const ACCESS_TOKEN_TTL = '15m';
 const REFRESH_TOKEN_TTL_MS = 30 * 24 * 60 * 60 * 1000;
+const DEV_ACCESS_SECRET = 'dev-only-jwt-access-secret-change-in-production';
+const DEV_REFRESH_SECRET = 'dev-only-jwt-refresh-secret-change-in-production';
+let warnedDevSecrets = false;
 
 function getSecrets() {
-  const accessSecret = process.env.JWT_ACCESS_SECRET;
-  const refreshSecret = process.env.JWT_REFRESH_SECRET || accessSecret;
-  if (process.env.NODE_ENV === 'production' && (!accessSecret || !process.env.JWT_REFRESH_SECRET)) {
+  const isProd = process.env.NODE_ENV === 'production';
+  const envAccess = process.env.JWT_ACCESS_SECRET;
+  const envRefresh = process.env.JWT_REFRESH_SECRET;
+  if (isProd && (!envAccess || !envRefresh)) {
     throw new Error('JWT_ACCESS_SECRET and JWT_REFRESH_SECRET are required in production');
   }
-  if (!accessSecret) throw new Error('JWT_ACCESS_SECRET is required');
-  if (!refreshSecret) throw new Error('JWT_REFRESH_SECRET is required');
+  const accessSecret = envAccess || DEV_ACCESS_SECRET;
+  const refreshSecret = envRefresh || envAccess || DEV_REFRESH_SECRET;
+  if ((!envAccess || !envRefresh) && !warnedDevSecrets) {
+    warnedDevSecrets = true;
+    console.warn('[Auth] JWT_ACCESS_SECRET/JWT_REFRESH_SECRET missing; using dev-only fallback secret.');
+  }
   return { accessSecret, refreshSecret };
 }
 

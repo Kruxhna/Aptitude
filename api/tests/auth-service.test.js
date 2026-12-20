@@ -46,3 +46,38 @@ test('concurrent refreshes consume the token once and revoke the family on repla
   const issued = outcomes.find((result) => result.status === 'fulfilled').value;
   await expect(rotateRefreshToken(issued.refreshToken)).rejects.toMatchObject({ status: 401 });
 });
+
+test('accepts 8-character password, rejects shorter passwords, and returns EMAIL_ALREADY_EXISTS on duplicate', async () => {
+  await registerUser({ email: 'eight@example.com', password: 'eightchr', displayName: 'Eight' });
+  await expect(
+    registerUser({ email: 'eight@example.com', password: 'eightchr', displayName: 'Eight' })
+  ).rejects.toMatchObject({ status: 409, code: 'EMAIL_ALREADY_EXISTS' });
+  await expect(
+    registerUser({ email: 'seven@example.com', password: 'sevench', displayName: 'Seven' })
+  ).rejects.toMatchObject({ status: 400, message: 'Validation failed' });
+});
+
+test('dev JWT fallback works without env secrets while production still throws', () => {
+  const prevNodeEnv = process.env.NODE_ENV;
+  const prevAccess = process.env.JWT_ACCESS_SECRET;
+  const prevRefresh = process.env.JWT_REFRESH_SECRET;
+  const warnSpy = jest.spyOn(console, 'warn').mockImplementation(() => {});
+  try {
+    delete process.env.JWT_ACCESS_SECRET;
+    delete process.env.JWT_REFRESH_SECRET;
+    process.env.NODE_ENV = 'development';
+    const { signAccessToken, verifyAccessToken } = require('../src/config/auth');
+    const token = signAccessToken('dev-user-id');
+    expect(verifyAccessToken(token).sub).toBe('dev-user-id');
+
+    process.env.NODE_ENV = 'production';
+    expect(() => signAccessToken('prod-user-id')).toThrow('JWT_ACCESS_SECRET and JWT_REFRESH_SECRET are required in production');
+  } finally {
+    warnSpy.mockRestore();
+    process.env.NODE_ENV = prevNodeEnv;
+    if (prevAccess === undefined) delete process.env.JWT_ACCESS_SECRET;
+    else process.env.JWT_ACCESS_SECRET = prevAccess;
+    if (prevRefresh === undefined) delete process.env.JWT_REFRESH_SECRET;
+    else process.env.JWT_REFRESH_SECRET = prevRefresh;
+  }
+});
