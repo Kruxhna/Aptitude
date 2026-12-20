@@ -52,6 +52,14 @@ function AppNavigation() {
           options={{ title: 'Friends', headerShown: false }}
         />
         <Stack.Screen
+          name="battle/index"
+          options={{ title: '1v1 Battle Arena', headerShown: false }}
+        />
+        <Stack.Screen
+          name="battle/[id]"
+          options={{ title: 'Live Battle', headerShown: false }}
+        />
+        <Stack.Screen
           name="sprint/[type]"
           options={{ title: 'Daily Sprint', headerBackTitle: 'Cancel' }}
         />

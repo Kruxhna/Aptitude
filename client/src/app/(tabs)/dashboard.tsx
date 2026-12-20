@@ -139,6 +139,7 @@ export default function DashboardScreen() {
   const freezesAvailable = useUserStore((s) => s.freezesAvailable);
   const achievements = useUserStore((s) => s.achievements);
   const currentLeague = useUserStore((s) => s.currentLeague);
+  const battlesOptedOut = useUserStore((s) => s.socialOptOut?.battles ?? false);
   const lastActiveAt = useUserStore((s) => s.lastActiveAt);
   const fetchUserProfile = useUserStore((s) => s.fetchUserProfile);
 
@@ -416,6 +417,20 @@ export default function DashboardScreen() {
               >
                 <Text style={[styles.secondaryQuickText, typography.label]}>Badges</Text>
               </HomeButton>
+              {!battlesOptedOut && (
+                <HomeButton
+                  reducedMotion={reducedMotion}
+                  onPress={() => {
+                    feedback.haptics?.lightTap?.();
+                    router.push('/battle' as any);
+                  }}
+                  accessibilityLabel="Open 1v1 Battle Arena"
+                  testID="profile-battle-cta"
+                  style={styles.secondaryQuickBtn}
+                >
+                  <Text style={[styles.secondaryQuickText, typography.label]}>Battles</Text>
+                </HomeButton>
+              )}
               <HomeButton
                 reducedMotion={reducedMotion}
                 onPress={() => {
