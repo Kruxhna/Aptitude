@@ -39,6 +39,8 @@ jest.mock('react-native', () => ({
   StyleSheet: { create: (s: any) => s, absoluteFill: {} },
   Platform: { OS: 'web' },
 }));
+jest.mock('expo-image', () => ({ Image: 'Image' }));
+jest.mock('../../../services/imagePrefetch', () => ({ prefetchQuestionImages: jest.fn().mockResolvedValue(true) }));
 
 jest.mock('react-native-reanimated', () => ({
   __esModule: true,

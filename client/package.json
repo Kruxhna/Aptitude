@@ -60,7 +60,7 @@
     "test": "jest",
     "android": "expo run:android",
     "ios": "expo run:ios",
-    "web": "expo start --web",
+    "web": "node ./scripts/start-web.mjs",
     "lint": "expo lint"
   },
   "private": true,

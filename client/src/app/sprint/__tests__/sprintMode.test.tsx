@@ -73,6 +73,7 @@ jest.mock('../../../services/syncQueue', () => ({
   enqueueOfflineSprint: jest.fn(),
   isNetworkOnline: jest.fn().mockResolvedValue(true),
 }));
+jest.mock('../../../services/imagePrefetch', () => ({ prefetchQuestionImages: jest.fn().mockResolvedValue(true) }));
 jest.mock('../../../components/home/HomeButton', () => ({ HomeButton: 'HomeButton' }));
 jest.mock('../../../components/QuestionCard', () => ({ QuestionCard: 'QuestionCard' }));
 jest.mock('../../../components/TimerBar', () => ({ TimerBar: 'TimerBar' }));

@@ -1,5 +1,6 @@
-import React, { useState } from 'react';
-import { View, Text, StyleSheet, TextInput, Pressable, Image } from 'react-native';
+import React, { useEffect, useState } from 'react';
+import { View, Text, StyleSheet, TextInput } from 'react-native';
+import { Image } from 'expo-image';
 import { SkillBadge } from './SkillBadge';
 import { ThemedText } from './themed-text';
 import { resolveAssetUrl } from '../api';
@@ -7,9 +8,12 @@ import { useFeedback } from '../services/FeedbackProvider';
 import { useAccessibility } from '../services/AccessibilityProvider';
 import { useTheme } from '../hooks/use-theme';
 import { duo } from '../theme';
+import { prefetchQuestionImages } from '../services/imagePrefetch';
+import { SpringPressable } from './SpringPressable';
 
 interface QuestionCardProps {
   question: any;
+  nextQuestion?: any;
   onAnswer: (answer: string) => void;
   selectedAnswer?: any;
   eliminatedOptions?: string[];
@@ -18,6 +22,7 @@ interface QuestionCardProps {
 
 export function QuestionCard({
   question,
+  nextQuestion,
   onAnswer,
   selectedAnswer,
   eliminatedOptions = [],
@@ -27,6 +32,10 @@ export function QuestionCard({
   const [hoveredOpt, setHoveredOpt] = useState<number | null>(null);
   const { feedback } = useFeedback();
   const theme = useTheme();
+
+  useEffect(() => {
+    void prefetchQuestionImages(nextQuestion);
+  }, [nextQuestion]);
 
   let isHighContrast = false;
   try {
@@ -98,7 +107,7 @@ export function QuestionCard({
         }
 
         return (
-          <Pressable
+          <SpringPressable
             key={index}
             disabled={isAnswered || isEliminated}
             accessible={true}
@@ -187,7 +196,7 @@ export function QuestionCard({
                 )}
               </View>
             </View>
-          </Pressable>
+          </SpringPressable>
         );
       })}
     </View>
@@ -215,7 +224,7 @@ export function QuestionCard({
         accessibilityLabel="Numerical answer input"
         accessibilityHint="Type a number and press CHECK to submit"
       />
-      <Pressable
+      <SpringPressable
         style={[
           styles.submitBtn,
           {
@@ -235,7 +244,7 @@ export function QuestionCard({
         accessibilityLabel="Check answer"
       >
         <Text style={styles.submitBtnText}>CHECK</Text>
-      </Pressable>
+      </SpringPressable>
     </View>
   );
 
@@ -260,7 +269,7 @@ export function QuestionCard({
             <Image
               source={{ uri: promptImageUri }}
               style={styles.spatialPromptImage}
-              resizeMode="contain"
+              contentFit="contain"
             />
           </View>
         )}
@@ -298,7 +307,7 @@ export function QuestionCard({
               }
 
               return (
-                <Pressable
+                <SpringPressable
                   key={index}
                   disabled={isAnswered || isEliminated}
                   accessible={true}
@@ -343,10 +352,10 @@ export function QuestionCard({
                     <Image
                       source={{ uri: optUri }}
                       style={styles.spatialOptionImage}
-                      resizeMode="contain"
+                      contentFit="contain"
                     />
                   )}
-                </Pressable>
+                </SpringPressable>
               );
             })}
           </View>
