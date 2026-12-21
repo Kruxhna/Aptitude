@@ -60,6 +60,7 @@ jest.mock('react-native', () => {
     },
     TouchableOpacity: ({ children }: any) => React.createElement('button', {}, children),
     RefreshControl: () => null,
+    Platform: { OS: 'web', select: (options: any) => options.web ?? options.default },
     StyleSheet: { create: (s: any) => s },
     Dimensions: { get: () => ({ width: 390, height: 844 }) },
     useWindowDimensions: () => ({ width: mockScreenWidth, height: 844, scale: 2, fontScale: 1 }),
@@ -255,7 +256,7 @@ describe('HomeScreen & LearningProgressCard integration', () => {
     expect(mockSprintStart).toHaveBeenCalledTimes(1);
     expect(mockPush).toHaveBeenCalledWith({
       pathname: '/sprint/[type]',
-      params: { type: 'standard', nodeId: 'node-2-branch-spatial' },
+      params: { type: 'standard', mode: 'test', nodeId: 'node-2-branch-spatial' },
     });
 
     mockCapturedProps.card.onPressChooseSprint();

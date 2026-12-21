@@ -8,7 +8,17 @@
     "lint": "concurrently \"cd api && npm run lint\" \"cd client && npm run lint\"",
     "seed": "cd api && npm run seed:all"
   },
+  "dependencies": {
+    "react": "19.2.3",
+    "react-dom": "19.2.3",
+    "react-test-renderer": "19.2.3"
+  },
   "devDependencies": {
     "concurrently": "^9.1.0"
+  },
+  "overrides": {
+    "react": "19.2.3",
+    "react-dom": "19.2.3",
+    "react-test-renderer": "19.2.3"
   }
 }
