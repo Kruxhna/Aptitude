@@ -1,5 +1,6 @@
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import NetInfo, { NetInfoState } from '@react-native-community/netinfo';
+import { AppState, AppStateStatus } from 'react-native';
 import { api, SprintSubmissionResponse } from '../api';
 import { useUserStore } from '../stores/useUserStore';
 import { usePathStore } from '../stores/usePathStore';
@@ -212,8 +213,19 @@ export function initSyncQueueListener(): () => void {
     }
   });
 
+  const appStateSubscription = AppState.addEventListener('change', (state: AppStateStatus) => {
+    if (state === 'active') {
+      flushOfflineQueue().catch((err) =>
+        console.warn('[SyncQueue] Foreground sync error:', err)
+      );
+    }
+  });
+
   // Also trigger an initial sync check on app launch
   flushOfflineQueue().catch(() => {});
 
-  return unsubscribe;
+  return () => {
+    unsubscribe();
+    appStateSubscription.remove();
+  };
 }

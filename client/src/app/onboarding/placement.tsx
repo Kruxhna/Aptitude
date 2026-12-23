@@ -1,13 +1,13 @@
 import React, { useState, useEffect, useCallback, useRef } from 'react';
 import {
   ActivityIndicator,
-  Image,
   Pressable,
   StyleSheet,
   Text,
   TextInput,
   View,
 } from 'react-native';
+import { Image } from 'expo-image';
 import Animated, {
   Easing,
   cancelAnimation,
@@ -23,6 +23,7 @@ import { useFeedback } from '../../services/FeedbackProvider';
 import { useHomeTypography } from '../../components/home/useHomeTypography';
 import { OnboardingButton, OnboardingShell } from '../../components/onboarding/OnboardingShell';
 import { DiagnosticResultsView } from '../../components/onboarding/DiagnosticResultsView';
+import { prefetchQuestionImages } from '../../services/imagePrefetch';
 import {
   ONBOARDING_COLORS,
   getSkillBadge,
@@ -57,6 +58,10 @@ export default function PlacementScreen() {
   const advanceTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
 
   const progressFraction = useSharedValue(0.2);
+
+  useEffect(() => {
+    void prefetchQuestionImages(questions[currentIndex + 1]);
+  }, [questions, currentIndex]);
 
   useEffect(() => {
     let active = true;
@@ -257,7 +262,7 @@ export default function PlacementScreen() {
           <Image
             source={{ uri: imageUri }}
             style={styles.spatialImage}
-            resizeMode="contain"
+            contentFit="contain"
             accessibilityLabel="Placement question figure"
           />
         ) : null}

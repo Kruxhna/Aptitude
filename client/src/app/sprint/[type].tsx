@@ -4,6 +4,7 @@ import {
   Text,
   StyleSheet,
   TouchableOpacity,
+  Platform,
 } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { useLocalSearchParams, useRouter } from 'expo-router';
@@ -20,6 +21,7 @@ import { useQuizStore, QuizResponseRecord } from '../../stores/useQuizStore';
 import { useUserStore } from '../../stores/useUserStore';
 import { usePathStore } from '../../stores/usePathStore';
 import { enqueueOfflineSprint, isNetworkOnline } from '../../services/syncQueue';
+import { prefetchQuestionImages } from '../../services/imagePrefetch';
 import { QuestionCard } from '../../components/QuestionCard';
 import { TimerBar } from '../../components/TimerBar';
 import { QuizFeedback } from '../../components/QuizFeedback';
@@ -314,6 +316,11 @@ export default function ActiveSprintScreen() {
   };
 
   const currentQuestion: Question | undefined = session?.questions[currentIndex];
+  const nextQuestion = session?.questions[currentIndex + 1];
+  useEffect(() => {
+    void prefetchQuestionImages(nextQuestion);
+  }, [nextQuestion]);
+
   const timerSeconds = currentQuestion
     ? PER_QUESTION_TIMERS[currentQuestion.skill] || 30
     : 30;
@@ -334,6 +341,27 @@ export default function ActiveSprintScreen() {
       mascot.setEmotion('SAD_HEADSHAKE', 2500);
     }
   };
+
+  useEffect(() => {
+    const options = currentQuestion?.options;
+    if (Platform.OS !== 'web' || !currentQuestion || !options?.length) return;
+    const handleShortcut = (event: KeyboardEvent) => {
+      const target = event.target as HTMLElement | null;
+      const tag = target?.tagName?.toLowerCase();
+      if (
+        tag === 'input' || tag === 'textarea' || target?.isContentEditable ||
+        target?.closest('[role="dialog"], [aria-modal="true"]') ||
+        !/^[1-4]$/.test(event.key) || selectedAnswer !== null || showFeedback || isAnswered
+      ) return;
+      const optionIndex = Number(event.key) - 1;
+      if (optionIndex < options.length) {
+        event.preventDefault();
+        handleAnswerSubmit(options[optionIndex]);
+      }
+    };
+    window.addEventListener('keydown', handleShortcut);
+    return () => window.removeEventListener('keydown', handleShortcut);
+  }, [currentQuestion, selectedAnswer, showFeedback, isAnswered, handleAnswerSubmit]);
 
   const handleTimeOut = () => {
     if (selectedAnswer !== null || showFeedback || isAnswered) return;

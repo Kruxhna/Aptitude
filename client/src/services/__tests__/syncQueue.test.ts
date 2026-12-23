@@ -8,6 +8,8 @@ const mockOptimisticIncrementStreak = jest.fn();
 const mockSetPendingSync = jest.fn();
 const mockSetUserFromResponse = jest.fn();
 const mockNetInfoFetch = jest.fn().mockResolvedValue({ isConnected: true, isInternetReachable: true });
+const mockAppStateListener = jest.fn();
+const mockAppStateRemove = jest.fn();
 
 jest.mock('@react-native-async-storage/async-storage', () => ({
   getItem: jest.fn((key: string) => Promise.resolve(mockStorageMap.get(key) ?? null)),
@@ -27,6 +29,11 @@ jest.mock('@react-native-community/netinfo', () => ({
     fetch: (...args: any[]) => mockNetInfoFetch(...args),
     addEventListener: jest.fn(() => jest.fn()),
   },
+}));
+
+jest.mock('react-native', () => ({
+  Platform: { OS: 'web', select: (options: any) => options.web ?? options.default },
+  AppState: { addEventListener: (...args: any[]) => { mockAppStateListener(...args); return { remove: mockAppStateRemove }; } },
 }));
 
 jest.mock('../../api', () => ({
@@ -56,7 +63,7 @@ jest.mock('../../stores/usePathStore', () => ({
   },
 }));
 
-import { enqueueOfflineSprint, flushOfflineQueue, getOfflineQueue } from '../syncQueue';
+import { enqueueOfflineSprint, flushOfflineQueue, getOfflineQueue, initSyncQueueListener } from '../syncQueue';
 
 describe('syncQueue path refresh and single completion write', () => {
   beforeEach(() => {
@@ -84,6 +91,16 @@ describe('syncQueue path refresh and single completion write', () => {
     expect(queue).toHaveLength(1);
     expect(queue[0].sprintId).toBe('sprint_user_123');
     expect(queue[0].nodeId).toBe('node-2-branch-spatial');
+  });
+
+  test('foreground activation retries pending offline submissions', async () => {
+    const unsubscribe = initSyncQueueListener();
+    const handler = mockAppStateListener.mock.calls[0][1];
+    handler('active');
+    await new Promise((resolve) => setImmediate(resolve));
+    expect(mockNetInfoFetch).toHaveBeenCalled();
+    unsubscribe();
+    expect(mockAppStateRemove).toHaveBeenCalledTimes(1);
   });
 
   test('flushOfflineQueue replays server sprintId without calling completePathNode and refreshes path once per batch', async () => {

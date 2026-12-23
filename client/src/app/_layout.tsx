@@ -13,9 +13,11 @@ import { requestAndRegisterPushToken } from '../services/localNotifications';
 import { initQuestionCache } from '../services/questionCache';
 import { detectDeviceTimezone, runStartupLifecycle } from '../services/startupLifecycle';
 import { useUserStore } from '../stores/useUserStore';
+import { ConnectivityPill } from '../components/ConnectivityPill';
 
 function AppNavigation() {
   const { colors: themeColors, isDark } = useAccessibility();
+  const userId = useUserStore((state) => state.userId);
 
   return (
     <>
@@ -68,6 +70,7 @@ function AppNavigation() {
           options={{ title: 'Sprint Results', headerLeft: () => null }}
         />
       </Stack>
+      {userId ? <ConnectivityPill /> : null}
     </>
   );
 }
