@@ -11,7 +11,7 @@ db = MongoDB()
 
 async def connect_to_mongo():
     """Create database connection."""
-    print(f"Connecting to MongoDB at {MONGO_URI}")
+    print("Connecting to MongoDB")
     db.client = AsyncIOMotorClient(MONGO_URI)
 
 async def close_mongo_connection():

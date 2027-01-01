@@ -18,6 +18,8 @@ class MockRedis {
     });
   }
 
+  get isMock() { return true; }
+
   async get(key) {
     const item = this.store.get(key);
     if (!item) return null;
@@ -307,7 +309,7 @@ if (process.env.MOCK_REDIS === 'true' || process.env.NODE_ENV === 'test') {
       return 0`,
   });
   redis.on('connect', () => {
-    console.log(`✓ Redis connected: ${redisUrl}`);
+    console.log('✓ Redis connected');
   });
 
   redis.on('error', (err) => {

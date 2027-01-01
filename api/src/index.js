@@ -5,7 +5,6 @@ const express = require('express');
 const cors = require('cors');
 const helmet = require('helmet');
 const path = require('path');
-const fs = require('fs');
 
 const { connectDB } = require('./config/db');
 const redis = require('./config/redis');
@@ -40,18 +39,18 @@ app.use(express.json());
 app.use((req, res, next) => req.path.startsWith('/api/') ? authMiddleware(req, res, next) : next());
 
 // --- Static Assets (Spatial Images with 7-day immutable caching) ---
-const publicDir = fs.existsSync(path.join(__dirname, '../../public'))
-  ? path.join(__dirname, '../../public')
-  : path.join(__dirname, '../public');
 const staticConfig = {
   maxAge: '7d',
   immutable: true,
   etag: true,
   lastModified: true,
 };
-app.use(express.static(publicDir, staticConfig));
-app.use('/spatial', express.static(path.join(publicDir, 'spatial'), staticConfig));
-app.use('/assets/spatial', express.static(path.join(publicDir, 'spatial'), staticConfig));
+const packaged = path.join(__dirname, '../content/spatial');
+app.use(['/spatial','/assets/spatial'], express.static(packaged, staticConfig));
+for (const publicDir of [path.join(__dirname,'../../public'),path.join(__dirname,'../public')]) {
+  app.use(express.static(publicDir, staticConfig));
+  app.use('/assets/spatial', express.static(path.join(publicDir,'spatial'),staticConfig));
+}
 
 // --- Routes ---
 app.use(healthRoutes);
