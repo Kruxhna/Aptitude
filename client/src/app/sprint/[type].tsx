@@ -22,6 +22,7 @@ import { useUserStore } from '../../stores/useUserStore';
 import { usePathStore } from '../../stores/usePathStore';
 import { enqueueOfflineSprint, isNetworkOnline } from '../../services/syncQueue';
 import { prefetchQuestionImages } from '../../services/imagePrefetch';
+import { mapShortcutKeyToIndex, type QuizAnswer } from '../../services/quizAnswer';
 import { QuestionCard } from '../../components/QuestionCard';
 import { TimerBar } from '../../components/TimerBar';
 import { QuizFeedback } from '../../components/QuizFeedback';
@@ -68,7 +69,7 @@ export function isLocalFallbackSession(
 }
 
 export type RequestSprintHintResult =
-  | { ok: true; hint: string; eliminated: string[]; hintsRemaining: number | null; charged: boolean }
+  | { ok: true; hint: string; eliminated: number[]; hintsRemaining: number | null; charged: boolean }
   | { ok: false; code?: string; message: string };
 
 export async function requestSprintHint(params: {
@@ -84,9 +85,12 @@ export async function requestSprintHint(params: {
       question.hintLevels?.[`level${level}` as 'level1' | 'level2' | 'level3'] ||
       question.strategyTip ||
       'Eliminate clearly impossible distractors first.';
-    let eliminated: string[] = [];
-    if (level === 3 && question.options && question.options.length >= 3 && question.correctAnswer !== undefined) {
-      eliminated = question.options.filter((opt) => opt !== question.correctAnswer).slice(0, 2);
+    let eliminated: number[] = [];
+    if (level === 3 && question.options && question.options.length >= 3 && typeof question.correctAnswer === 'number') {
+      eliminated = question.options
+        .map((_, idx) => idx)
+        .filter((idx) => idx !== question.correctAnswer)
+        .slice(0, 2);
     }
     return { ok: true, hint: fallbackHint, eliminated, hintsRemaining: null, charged: false };
   }
@@ -94,10 +98,9 @@ export async function requestSprintHint(params: {
   try {
     const idempotencyKey = `hint_${sprintId}_${questionId}_${level}_${Date.now()}`;
     const res = await api.requestHint({ sprintId, questionId, level }, idempotencyKey);
-    const eliminated =
-      question.type === 'spatial' && question.imageOptions?.length
-        ? (res.eliminatedOptionIndexes || []).map((idx) => String.fromCharCode(65 + idx))
-        : res.eliminatedOptions || [];
+    const eliminated = Array.isArray(res.eliminatedOptionIndexes)
+      ? res.eliminatedOptionIndexes.filter((idx) => Number.isInteger(idx))
+      : [];
     return {
       ok: true,
       hint: res.hint,
@@ -325,7 +328,7 @@ export default function ActiveSprintScreen() {
     ? PER_QUESTION_TIMERS[currentQuestion.skill] || 30
     : 30;
 
-  const handleAnswerSubmit = (answer: any) => {
+  const handleAnswerSubmit = (answer: QuizAnswer) => {
     if (selectedAnswer !== null || showFeedback || isAnswered) return;
 
     const timeSpent = Math.max(100, Date.now() - questionStartTime.current);
@@ -351,12 +354,12 @@ export default function ActiveSprintScreen() {
       if (
         tag === 'input' || tag === 'textarea' || target?.isContentEditable ||
         target?.closest('[role="dialog"], [aria-modal="true"]') ||
-        !/^[1-4]$/.test(event.key) || selectedAnswer !== null || showFeedback || isAnswered
+        selectedAnswer !== null || showFeedback || isAnswered
       ) return;
-      const optionIndex = Number(event.key) - 1;
-      if (optionIndex < options.length) {
+      const optionIndex = mapShortcutKeyToIndex(event.key, options.length);
+      if (optionIndex !== null) {
         event.preventDefault();
-        handleAnswerSubmit(options[optionIndex]);
+        handleAnswerSubmit(optionIndex);
       }
     };
     window.addEventListener('keydown', handleShortcut);

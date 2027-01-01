@@ -18,7 +18,7 @@ const ianaTimezoneSchema = z
 
 const nonEmptyString = (max = 200) => z.string().trim().min(1).max(max);
 const optionalEmptyBody = z.object({}).optional().default({});
-const answerSchema = z.union([z.string(), z.number(), z.null()]);
+const answerSchema = z.union([z.number().finite(), z.string(), z.null()]);
 
 const sprintResponseSchema = z.object({
   questionId: nonEmptyString(100),

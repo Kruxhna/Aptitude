@@ -2,6 +2,7 @@ import axios from 'axios';
 import { Platform } from 'react-native';
 import Constants from 'expo-constants';
 import { clearTokens, getTokens, saveTokens } from './services/authStorage';
+import type { QuizResponseRecord } from './services/quizAnswer';
 
 /**
  * Dynamically resolves the API Base URL:
@@ -658,7 +659,7 @@ export const api = {
   submitSprint: async (
     payload: {
       sprintId: string;
-      responses: any[];
+      responses: QuizResponseRecord[];
     },
     idempotencyKey?: string
   ): Promise<SprintSubmissionResponse> => {

@@ -5,24 +5,21 @@ import {
   SprintMode,
   SprintSubmissionResponse,
 } from '../api';
+import type { QuizAnswer, QuizResponseRecord } from '../services/quizAnswer';
 
-export interface QuizResponseRecord {
-  questionId: string;
-  answer: any;
-  timeMs: number;
-}
+export type { QuizAnswer, QuizResponseRecord };
 
 export interface QuizState {
   session: SprintSession | null;
   sprintType: string;
   sprintMode: SprintMode;
   currentIndex: number;
-  selectedAnswer: any | null;
+  selectedAnswer: QuizAnswer | 'TIMEOUT' | null;
   isAnswered: boolean;
   isLastAnswerCorrect: boolean | null;
   sessionStreak: number;
   hintsRemaining: number;
-  eliminatedOptions: string[];
+  eliminatedOptions: number[];
   activeHintText: string | null;
   responses: QuizResponseRecord[];
   showFeedback: boolean;
@@ -35,12 +32,12 @@ export interface QuizState {
   // Actions
   initSession: (session: SprintSession, sprintType?: string, mode?: SprintMode) => void;
   submitOptionAnswer: (
-    answer: any,
+    answer: QuizAnswer,
     timeSpentMs: number
   ) => { isCorrect: boolean; streakCount: number; isMilestone: boolean };
   timeOutQuestion: (timerDurationMs: number) => void;
-  useHint: () => { hintText: string | null; eliminated: string[] };
-  applyServerHint: (hint: string, eliminated?: string[], hintsRemaining?: number | null) => void;
+  useHint: () => { hintText: string | null; eliminated: number[] };
+  applyServerHint: (hint: string, eliminated?: number[], hintsRemaining?: number | null) => void;
   skipQuestion: (timeSpentMs: number) => void;
   advanceToNextQuestion: () => { isFinished: boolean; nextIndex: number };
   setShowFeedback: (show: boolean) => void;
@@ -98,7 +95,7 @@ export const useQuizStore = create<QuizState>((set, get) => ({
     });
   },
 
-  submitOptionAnswer: (answer: any, timeSpentMs: number) => {
+  submitOptionAnswer: (answer: QuizAnswer, timeSpentMs: number) => {
     const { session, currentIndex, selectedAnswer, showFeedback, sessionStreak, responses } =
       get();
 
@@ -110,7 +107,7 @@ export const useQuizStore = create<QuizState>((set, get) => ({
     const correct =
       currentQuestion?.correctAnswer !== undefined
         ? answer === currentQuestion.correctAnswer
-        : answer !== 'TIMEOUT' && answer !== 'SKIPPED';
+        : answer !== null && answer !== 'SKIPPED';
 
     const nextStreak = correct ? sessionStreak + 1 : 0;
     const isMilestone = correct && (nextStreak === 5 || (nextStreak > 5 && nextStreak % 5 === 0));
@@ -172,12 +169,14 @@ export const useQuizStore = create<QuizState>((set, get) => ({
 
     const allOptions = currentQuestion.options || [];
     const correct = currentQuestion.correctAnswer;
-    let newlyEliminated: string[] = [];
+    let newlyEliminated: number[] = [];
 
     // Local elimination is only safe for offline fallback questions carrying correctAnswer.
-    if (allOptions.length >= 3 && correct !== undefined) {
-      const wrongOptions = allOptions.filter((opt) => opt !== correct);
-      const shuffled = [...wrongOptions].sort(() => Math.random() - 0.5);
+    if (allOptions.length >= 3 && typeof correct === 'number') {
+      const wrongIndexes = allOptions
+        .map((_, idx) => idx)
+        .filter((idx) => idx !== correct);
+      const shuffled = [...wrongIndexes].sort(() => Math.random() - 0.5);
       newlyEliminated = shuffled.slice(0, 2);
     }
 
@@ -195,7 +194,7 @@ export const useQuizStore = create<QuizState>((set, get) => ({
     return { hintText: hintClue, eliminated: newlyEliminated };
   },
 
-  applyServerHint: (hint: string, eliminated: string[] = [], hintsRemaining = null) => {
+  applyServerHint: (hint: string, eliminated: number[] = [], hintsRemaining = null) => {
     set((state) => ({
       activeHintText: hint,
       eliminatedOptions: eliminated.length > 0 ? eliminated : state.eliminatedOptions,
@@ -212,7 +211,7 @@ export const useQuizStore = create<QuizState>((set, get) => ({
       ...responses,
       {
         questionId: currentQuestion?._id || currentQuestion?.id || `q_${currentIndex}`,
-        answer: 'SKIPPED',
+        answer: 'SKIPPED' as const,
         timeMs: Math.max(100, timeSpentMs),
       },
     ];

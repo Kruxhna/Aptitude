@@ -15,22 +15,6 @@ import { HomeButton } from '../../components/home/HomeButton';
 import { HOME_COLORS } from '../../components/home/homeTheme';
 import { useHomeTypography } from '../../components/home/useHomeTypography';
 
-function normalizeAnswerForServer(question: any, rawAnswer: string): string | number {
-  if (question.type === 'spatial' && question.imageOptions?.length) {
-    const idx = rawAnswer.charCodeAt(0) - 65;
-    if (idx >= 0 && idx < question.imageOptions.length) return idx;
-  }
-  if (question.type === 'mcq' && Array.isArray(question.options)) {
-    const idx = question.options.indexOf(rawAnswer);
-    if (idx >= 0) return idx;
-  }
-  if (question.type === 'numerical') {
-    const parsed = Number(rawAnswer);
-    if (Number.isFinite(parsed)) return parsed;
-  }
-  return rawAnswer;
-}
-
 export default function BattleArenaScreen() {
   const { id } = useLocalSearchParams<{ id: string }>();
   const router = useRouter();
@@ -73,11 +57,10 @@ export default function BattleArenaScreen() {
   const myPct = Math.min(100, Math.round((myProgress / totalQ) * 100));
   const oppPct = Math.min(100, Math.round((opponentProgress / totalQ) * 100));
 
-  const handleAnswer = (rawAnswer: string) => {
+  const handleAnswer = (answer: number) => {
     if (!currentQuestion || selectedAnswer !== null || status === 'GAME_OVER') return;
-    const normalized = normalizeAnswerForServer(currentQuestion, rawAnswer);
-    submitBattleAnswer(rawAnswer);
-    submitBattleAnswerEvent(battleId, currentQuestionIndex, normalized);
+    submitBattleAnswer(answer);
+    submitBattleAnswerEvent(battleId, currentQuestionIndex, answer);
   };
 
   const handleExit = () => {

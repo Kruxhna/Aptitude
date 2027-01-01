@@ -106,6 +106,29 @@ describe('Scorer Utility & Numerical Tolerance', () => {
       expect(scoreAnswer({ type: 'mcq', correctOptionIndex: 2 }, ' 2 ').correct).toBe(true);
       expect(scoreAnswer({ type: 'spatial', correctImageIndex: 2 }, ' 2 ').correct).toBe(true);
     });
+
+    test('numeric-looking choice labels are scored strictly as zero-based indexes', () => {
+      const q = {
+        type: 'mcq',
+        options: ['2', '105', '110', '115'],
+        correctOptionIndex: 0,
+      };
+      expect(scoreAnswer(q, 0).correct).toBe(true);
+      expect(scoreAnswer(q, 2).correct).toBe(false);
+      expect(scoreAnswer(q, '110').correct).toBe(false);
+      expect(scoreAnswer({ ...q, correctOptionIndex: 2 }, '110').correct).toBe(false);
+      expect(scoreAnswer({ ...q, correctOptionIndex: 2 }, 2).correct).toBe(true);
+    });
+
+    test('numerical tolerance handles zero, negative, decimal, and tight boundary values', () => {
+      expect(scoreAnswer({ type: 'numerical', correctAnswer: 0, tolerance: 0.05 }, -0.05).correct).toBe(true);
+      expect(scoreAnswer({ type: 'numerical', correctAnswer: 0, tolerance: 0.05 }, 0.05).correct).toBe(true);
+      expect(scoreAnswer({ type: 'numerical', correctAnswer: 0, tolerance: 0.05 }, 0.0501).correct).toBe(false);
+      expect(scoreAnswer({ type: 'numerical', correctAnswer: -12.5, tolerance: 0.1 }, -12.6).correct).toBe(true);
+      expect(scoreAnswer({ type: 'numerical', correctAnswer: -12.5, tolerance: 0.1 }, -12.601).correct).toBe(false);
+      expect(scoreAnswer({ type: 'numerical', correctAnswer: 3.33, tolerance: 0.01 }, 3.34).correct).toBe(true);
+      expect(scoreAnswer({ type: 'numerical', correctAnswer: 3.33, tolerance: 0.01 }, 3.3401).correct).toBe(false);
+    });
   });
 
   describe('End-to-End POST /api/sprint/submit numerical tolerance integration', () => {

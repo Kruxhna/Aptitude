@@ -9,14 +9,15 @@ import { useAccessibility } from '../services/AccessibilityProvider';
 import { useTheme } from '../hooks/use-theme';
 import { duo } from '../theme';
 import { prefetchQuestionImages } from '../services/imagePrefetch';
+import { parseNumericInput } from '../services/quizAnswer';
 import { SpringPressable } from './SpringPressable';
 
 interface QuestionCardProps {
   question: any;
   nextQuestion?: any;
-  onAnswer: (answer: string) => void;
+  onAnswer: (answer: number) => void;
   selectedAnswer?: any;
-  eliminatedOptions?: string[];
+  eliminatedOptions?: number[];
   activeHint?: string | null;
 }
 
@@ -37,6 +38,11 @@ export function QuestionCard({
     void prefetchQuestionImages(nextQuestion);
   }, [nextQuestion]);
 
+  const questionKey = question?._id ?? question?.id;
+  useEffect(() => {
+    setNumericalInput('');
+  }, [questionKey]);
+
   let isHighContrast = false;
   try {
     const acc = useAccessibility();
@@ -48,21 +54,22 @@ export function QuestionCard({
   const isAnswered = selectedAnswer !== null && selectedAnswer !== undefined;
   const correctAnswer = question.correctAnswer;
 
-  const getOptionState = (opt: string) => {
+  const getOptionState = (optionIndex: number) => {
     if (!isAnswered) return 'default';
     // User picked this option and it's right
-    if (opt === selectedAnswer && (opt === correctAnswer || correctAnswer === undefined)) return 'correct';
+    if (optionIndex === selectedAnswer && (optionIndex === correctAnswer || correctAnswer === undefined)) return 'correct';
     // User picked this option and it's wrong
-    if (opt === selectedAnswer && opt !== correctAnswer) return 'incorrect';
+    if (optionIndex === selectedAnswer && optionIndex !== correctAnswer) return 'incorrect';
     // User picked wrong, but this option is the actual correct answer -> reveal it
-    if (opt === correctAnswer) return 'revealed-correct';
+    if (optionIndex === correctAnswer) return 'revealed-correct';
     return 'dimmed';
   };
 
-  const handleOptionPress = (opt: string) => {
-    if (isAnswered || eliminatedOptions.includes(opt)) return;
+  const handleOptionPress = (answerValue: number) => {
+    if (isAnswered) return;
+    if (question.type !== 'numerical' && eliminatedOptions.includes(answerValue)) return;
 
-    const isCorrect = correctAnswer !== undefined ? opt === correctAnswer : true;
+    const isCorrect = correctAnswer !== undefined ? answerValue === correctAnswer : true;
     if (isCorrect) {
       feedback.haptics.correctAnswerCombo();
       feedback.audio.correct();
@@ -71,7 +78,7 @@ export function QuestionCard({
       feedback.audio.wrong();
     }
 
-    onAnswer(opt);
+    onAnswer(answerValue);
   };
 
   const renderMCQ = () => (
@@ -82,9 +89,9 @@ export function QuestionCard({
       accessibilityLabel="Answer options"
     >
       {question.options?.map((opt: string, index: number) => {
-        const state = getOptionState(opt);
-        const isSelected = selectedAnswer === opt;
-        const isEliminated = eliminatedOptions.includes(opt);
+        const state = getOptionState(index);
+        const isSelected = selectedAnswer === index;
+        const isEliminated = eliminatedOptions.includes(index);
         const label = String.fromCharCode(65 + index);
 
         // Option styles based on state
@@ -116,9 +123,13 @@ export function QuestionCard({
               isCorrect ? 'Correct answer.' : isIncorrect ? 'Incorrect answer.' : ''
             }`}
             accessibilityState={{ checked: isSelected, disabled: isAnswered || isEliminated }}
+            accessibilityActions={[{ name: 'activate' }]}
+            onAccessibilityAction={(event) => {
+              if (event.nativeEvent.actionName === 'activate') handleOptionPress(index);
+            }}
             onPressIn={() => setHoveredOpt(index)}
             onPressOut={() => setHoveredOpt(null)}
-            onPress={() => handleOptionPress(opt)}
+            onPress={() => handleOptionPress(index)}
             style={[
               styles.optionCard,
               {
@@ -234,8 +245,9 @@ export function QuestionCard({
           isAnswered && { opacity: 0.5 },
         ]}
         onPress={() => {
-          if (numericalInput.trim() && !isAnswered) {
-            handleOptionPress(numericalInput.trim());
+          const parsed = parseNumericInput(numericalInput);
+          if (parsed !== undefined && !isAnswered) {
+            handleOptionPress(parsed);
           }
         }}
         disabled={isAnswered}
@@ -284,9 +296,9 @@ export function QuestionCard({
           >
             {question.imageOptions.map((imgPath: string, index: number) => {
               const optKey = String.fromCharCode(65 + index);
-              const state = getOptionState(optKey);
-              const isSelected = selectedAnswer === optKey;
-              const isEliminated = eliminatedOptions.includes(optKey);
+              const state = getOptionState(index);
+              const isSelected = selectedAnswer === index;
+              const isEliminated = eliminatedOptions.includes(index);
               const isCorrect = state === 'correct' || state === 'revealed-correct';
               const isIncorrect = state === 'incorrect';
               const isDimmed = state === 'dimmed' || isEliminated;
@@ -314,7 +326,11 @@ export function QuestionCard({
                   accessibilityRole="radio"
                   accessibilityLabel={`Option ${optKey}`}
                   accessibilityState={{ checked: isSelected, disabled: isAnswered || isEliminated }}
-                  onPress={() => handleOptionPress(optKey)}
+                  accessibilityActions={[{ name: 'activate' }]}
+                  onAccessibilityAction={(event) => {
+                    if (event.nativeEvent.actionName === 'activate') handleOptionPress(index);
+                  }}
+                  onPress={() => handleOptionPress(index)}
                   style={[
                     styles.spatialCard,
                     {

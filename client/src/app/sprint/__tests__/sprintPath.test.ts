@@ -107,7 +107,7 @@ describe('completeSprintSubmission', () => {
     ],
   };
 
-  const sampleResponses = [{ questionId: 'q1', answer: 'A', timeMs: 3000 }];
+  const sampleResponses = [{ questionId: 'q1', answer: 0, timeMs: 3000 }];
 
   beforeEach(() => {
     jest.clearAllMocks();
