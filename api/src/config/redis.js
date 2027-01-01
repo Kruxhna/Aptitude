@@ -4,7 +4,12 @@ class MockRedis {
   constructor() {
     this.store = new Map();
     this.zsets = new Map();
+    this.isMock = true;
     console.log('✓ Redis: Using In-Memory Mock client');
+  }
+
+  async ping() {
+    return 'PONG';
   }
 
   _getSortedEntries(key) {
@@ -304,6 +309,10 @@ if (process.env.MOCK_REDIS === 'true' || process.env.NODE_ENV === 'test') {
 const redisProxy = new Proxy({}, {
   get(target, prop) {
     return redis[prop];
+  },
+  set(target, prop, value) {
+    redis[prop] = value;
+    return true;
   }
 });
 

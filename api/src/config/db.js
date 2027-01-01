@@ -15,4 +15,26 @@ async function connectDB() {
   }
 }
 
-module.exports = { connectDB };
+async function checkReplicaPrimary() {
+  if (mongoose.connection.readyState !== 1 || !mongoose.connection.db) {
+    return { ready: false, isWritablePrimary: false, setName: null, reason: 'disconnected' };
+  }
+  try {
+    const hello = await mongoose.connection.db.admin().command({ hello: 1 });
+    const isWritablePrimary = Boolean(hello.isWritablePrimary || hello.ismaster);
+    const setName = hello.setName || null;
+    if (!isWritablePrimary || !setName) {
+      return {
+        ready: false,
+        isWritablePrimary,
+        setName,
+        reason: !setName ? 'standalone_not_replica_set' : 'not_writable_primary',
+      };
+    }
+    return { ready: true, isWritablePrimary, setName };
+  } catch (err) {
+    return { ready: false, isWritablePrimary: false, setName: null, reason: err.message };
+  }
+}
+
+module.exports = { connectDB, checkReplicaPrimary };

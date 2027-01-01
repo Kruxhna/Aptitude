@@ -10,13 +10,13 @@ services:
       - ./api:/app
       - /app/node_modules  # Prevent host node_modules from overriding container's
     environment:
-      - MONGO_URI=mongodb://mongo:27017/aptitude
+      - MONGO_URI=mongodb://mongo:27017/aptitude_personal?replicaSet=rs0
       - REDIS_URL=redis://redis:6379
       - ENGINE_URL=http://engine:8000
       - API_PORT=3000
       - OPENROUTER_API_KEY=${OPENROUTER_API_KEY}
       - NODE_ENV=development
-      - DEV_MOCK_AUTH=${DEV_MOCK_AUTH:-true}
+      - DEV_MOCK_AUTH=${DEV_MOCK_AUTH:-false}
       - JWT_ACCESS_SECRET=${JWT_ACCESS_SECRET:-local-development-access-secret}
       - JWT_REFRESH_SECRET=${JWT_REFRESH_SECRET:-local-development-refresh-secret}
       - CORS_ORIGINS=${CORS_ORIGINS:-http://localhost:8081,http://localhost:19006}
@@ -42,7 +42,7 @@ services:
     volumes:
       - ./engine:/app
     environment:
-      - MONGO_URI=mongodb://mongo:27017/aptitude
+      - MONGO_URI=mongodb://mongo:27017/aptitude_personal?replicaSet=rs0
       - ENGINE_PORT=8000
     depends_on:
       mongo:
@@ -54,19 +54,20 @@ services:
       retries: 5
     restart: unless-stopped
 
-  # --- MongoDB ---
+  # --- MongoDB (single-node replica set rs0 for transactions) ---
   mongo:
     image: mongo:7
+    command: ["mongod", "--replSet", "rs0", "--bind_ip_all"]
     ports:
       - "27017:27017"
     volumes:
-      - mongodb_data:/data/db
+      - mongodb_personal_data:/data/db
     healthcheck:
-      test: ["CMD", "mongosh", "--eval", "db.adminCommand('ping')"]
+      test: ["CMD", "mongosh", "--quiet", "--eval", "try { const s = rs.status(); quit(s.myState === 1 ? 0 : 1); } catch (e) { rs.initiate({_id:'rs0',members:[{_id:0,host:'mongo:27017'}]}); quit(1); }"]
       interval: 10s
       timeout: 5s
-      retries: 5
-      start_period: 10s
+      retries: 10
+      start_period: 15s
     restart: unless-stopped
 
   # --- Redis ---
@@ -86,7 +87,10 @@ services:
     restart: unless-stopped
 
 volumes:
+  # Legacy standalone volume preserved intact; personal replica-set uses a fresh volume.
   mongodb_data:
     name: aptitude_mongodb_data
+  mongodb_personal_data:
+    name: aptitude_personal_mongodb_data
   redis_data:
     name: aptitude_redis_data

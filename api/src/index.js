@@ -49,6 +49,11 @@ const staticConfig = {
   etag: true,
   lastModified: true,
 };
+const contentSpatialDir = path.join(__dirname, '../content/spatial');
+if (fs.existsSync(contentSpatialDir)) {
+  app.use('/spatial', express.static(contentSpatialDir, staticConfig));
+  app.use('/assets/spatial', express.static(contentSpatialDir, staticConfig));
+}
 app.use(express.static(publicDir, staticConfig));
 app.use('/spatial', express.static(path.join(publicDir, 'spatial'), staticConfig));
 app.use('/assets/spatial', express.static(path.join(publicDir, 'spatial'), staticConfig));
