@@ -41,9 +41,16 @@ export const PathNodeItem = React.memo(function PathNodeItem({
   const anchor = useRef<View>(null);
   const halo = useSharedValue(1);
   const current = node.state === 'CURRENT';
-  const locked = node.state === 'LOCKED';
+  const locked = node.unlocked === undefined ? node.state === 'LOCKED' : !node.unlocked;
+  const unstocked = !locked && node.playable === false;
   const skill = skillThemes[node.skill] || skillThemes.QUANTITATIVE;
-  const state = states[node.state];
+  const state = unstocked
+    ? { label: 'Coming soon', badge: '…', badgeFill: HOME_COLORS.creamMuted }
+    : locked
+    ? states.LOCKED
+    : states[node.state] === states.LOCKED
+    ? { label: 'Available' }
+    : states[node.state];
 
   useEffect(() => {
     halo.value = 1;

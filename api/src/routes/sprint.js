@@ -17,7 +17,12 @@ const { requireIdempotency } = require('../middleware/idempotency');
 const { validateBody } = require('../middleware/validate');
 const { sprintSubmitSchema, sprintHintSchema, sprintCheckSchema } = require('../validation/schemas');
 const { getSeenQuestionIds, recordSeenQuestions } = require('../services/seenQuestions');
-const { isNodeUnlocked } = require('../services/pathProgressService');
+const {
+  ALL_SKILLS,
+  isNodeUnlocked,
+  loadActiveInventory,
+  getLessonAvailability,
+} = require('../services/pathProgressService');
 
 const VALID_SPRINT_TYPES = new Set(['quick', 'standard', 'deep']);
 const VALID_MODES = new Set(['learn', 'test', 'battle']);
@@ -167,7 +172,8 @@ async function fillQuestionsWithGracefulExhaustion({
   const currentSelectedIds = () => new Set(selected.map((q) => String(q._id)));
 
   let scopes;
-  if (nodeFilter) {
+  const isMixedNode = nodeFilter?.conceptId === 'gate-mastery-sprint';
+  if (nodeFilter && !isMixedNode) {
     const topicValues = [...new Set([nodeFilter.conceptId, nodeFilter.topic].filter(Boolean))];
     const rating = Number(userElo?.[nodeFilter.skill]) || 1000;
     scopes = [];
@@ -187,7 +193,6 @@ async function fillQuestionsWithGracefulExhaustion({
         ...topicOr,
       });
     }
-    scopes.push({ active: true, skill: nodeFilter.skill });
   } else {
     const ratings = SKILL_KEYS.map((s) => Number(userElo?.[s]) || 1000);
     const avgRating = ratings.reduce((a, b) => a + b, 0) / ratings.length;
@@ -199,24 +204,39 @@ async function fillQuestionsWithGracefulExhaustion({
 
   const orderedExcludes = [...new Set([...activeIds, ...seenIds].map(String).filter(Boolean))];
 
-  const appendFromScope = async (scope, excludeStringIds) => {
-    if (selected.length >= targetCount) return;
+  const appendFromScope = async (scope, excludeStringIds, maxAdd = targetCount - selected.length) => {
+    if (selected.length >= targetCount || maxAdd <= 0) return;
     const mergedExclude = [...new Set([...currentSelectedIds(), ...excludeStringIds])];
     const ninOids = toValidObjectIds(mergedExclude);
     const match = ninOids.length > 0 ? { ...scope, _id: { $nin: ninOids } } : { ...scope };
     const picked = await Question.aggregate([
       { $match: match },
-      { $sample: { size: targetCount - selected.length } },
+      { $sample: { size: maxAdd } },
     ]);
     selected.push(...picked);
   };
 
-  // Tiers 1-3: Exclude all seen/active IDs across ordered scopes
+  // For mixed sprints (free or final challenge), ensure at least one question from each of the 4 skills.
+  if (!nodeFilter || isMixedNode) {
+    const coveredSkills = new Set(selected.map((q) => q.skill));
+    for (const skill of ALL_SKILLS) {
+      if (selected.length >= targetCount || coveredSkills.has(skill)) continue;
+      await appendFromScope({ active: true, skill }, orderedExcludes, 1);
+      if (selected.some((q) => q.skill === skill)) {
+        coveredSkills.add(skill);
+      } else {
+        await appendFromScope({ active: true, skill }, activeIds, 1);
+        if (selected.some((q) => q.skill === skill)) coveredSkills.add(skill);
+      }
+    }
+  }
+
+  // Tiers 1-2: Exclude all seen/active IDs across ordered scopes
   for (const scope of scopes) {
     await appendFromScope(scope, orderedExcludes);
   }
 
-  // Tier 4: Recycle oldest-seen first strictly within each scope priority (exact topic before same skill)
+  // Tier 3: Recycle oldest-seen first strictly within the exact same scope priority
   if (selected.length < targetCount && orderedExcludes.length > 0) {
     const recentProtected = orderedExcludes.slice(0, RECENT_SEEN_PROTECT);
     const oldestFirstOids = toValidObjectIds([...orderedExcludes].reverse());
@@ -246,22 +266,11 @@ async function fillQuestionsWithGracefulExhaustion({
     }
   }
 
-  // Tier 5: Last resort fallback
-  if (selected.length < targetCount) {
-    await appendFromScope(scopes[scopes.length - 1], activeIds);
-  }
-  if (selected.length === 0 || (!nodeFilter && selected.length < targetCount)) {
-    await appendFromScope({ active: true }, activeIds);
-  }
-  if (selected.length === 0 && nodeFilter) {
-    console.warn(
-      `[Sprint] Zero active questions found for skill="${nodeFilter.skill}" (nodeId="${nodeFilter.nodeId}"); falling back to general pool.`
-    );
-    await appendFromScope({ active: true }, []);
-  } else if (nodeFilter && selected.length < targetCount) {
-    console.warn(
-      `[Sprint] Sparse pool for skill="${nodeFilter.skill}" (nodeId="${nodeFilter.nodeId}"): returned ${selected.length}/${targetCount} same-skill questions.`
-    );
+  // Never silently substitute a different topic/skill when a topic node was requested.
+  if (!nodeFilter || isMixedNode) {
+    if (selected.length < targetCount) {
+      await appendFromScope({ active: true }, activeIds);
+    }
   }
 
   return selected;
@@ -312,11 +321,12 @@ router.get('/api/sprint', async (req, res, next) => {
       ...new Set([...activeSprintIds, ...recentSeenIds].map(String).filter(Boolean)),
     ].slice(0, SEEN_LIMIT);
 
-    // 2. Call adaptive engine if in ELO-tracked mode, then run graceful fallback as needed
+    // 2. Call adaptive engine if in ELO-tracked mode, then run exact-scope fallback as needed
     let questions = [];
+    let hasEngineOverride = false;
 
     if (modeConfig.updateElo) {
-      const engineOptions = nodeFilter
+      const engineOptions = nodeFilter && nodeFilter.conceptId !== 'gate-mastery-sprint'
         ? {
             skillFilter: nodeFilter.skill,
             conceptId: nodeFilter.conceptId,
@@ -337,10 +347,11 @@ router.get('/api/sprint', async (req, res, next) => {
       if (engineResponse.questionIds && engineResponse.questionIds.length > 0) {
         const fetched = await Question.find({ _id: { $in: engineResponse.questionIds } }).lean();
         questions = orderByIds(fetched, engineResponse.questionIds);
+        hasEngineOverride = questions.length > 0;
       }
     }
 
-    if (questions.length < questionCount) {
+    if (questions.length < questionCount && !hasEngineOverride) {
       questions = await fillQuestionsWithGracefulExhaustion({
         targetCount: questionCount,
         existingQuestions: questions,
@@ -348,6 +359,18 @@ router.get('/api/sprint', async (req, res, next) => {
         activeIds: activeSprintIds,
         nodeFilter,
         userElo: user.elo,
+      });
+    }
+
+    if (nodeFilter && !hasEngineOverride && questions.length < questionCount) {
+      const inventory = await loadActiveInventory(Question);
+      const mixedPracticeAvailable = ALL_SKILLS.every((s) => (inventory.bySkill[s] || 0) >= 1);
+      const avail = getLessonAvailability(rawNodeId, user.pathProgress, inventory);
+      return res.status(409).json({
+        error: avail.reason || 'Not enough reviewed questions for this topic.',
+        code: 'TOPIC_UNSTOCKED',
+        availableCounts: avail.availableCounts,
+        mixedPracticeAvailable,
       });
     }
 

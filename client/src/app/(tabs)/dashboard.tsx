@@ -218,9 +218,9 @@ export default function DashboardScreen() {
     feedback.audio?.sprintStart?.();
     router.push({
       pathname: '/sprint/[type]',
-      params: activeNodeId ? { type: 'standard', nodeId: activeNodeId } : { type: 'standard' },
+      params: { type: 'standard' },
     } as any);
-  }, [feedback, router, activeNodeId]);
+  }, [feedback, router]);
 
   const contentWidth = Math.min(520, Math.max(280, windowWidth - 32));
 

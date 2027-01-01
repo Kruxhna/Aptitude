@@ -11,7 +11,7 @@ interface NodePreviewTooltipProps {
   anchorLayout: { x: number; y: number; width: number; height: number; pageX: number; pageY: number } | null;
   visible: boolean;
   onDismiss: () => void;
-  onStartSprint: (node: PathNode, mode?: SprintMode) => void;
+  onStartSprint: (node: PathNode, mode?: SprintMode, questionCount?: number) => void;
   defaultMode?: SprintMode;
   typography?: HomeTypography;
   reducedMotion?: boolean;
@@ -54,6 +54,15 @@ export function NodePreviewTooltip({
   const { width, height } = useWindowDimensions();
   const [measuredHeight, setMeasuredHeight] = useState(0);
   const [selectedMode, setSelectedMode] = useState<SprintMode>(defaultMode);
+  const hasStockList = Array.isArray(node?.availableCounts);
+  const stockedCounts = hasStockList ? node!.availableCounts! : [];
+  const defaultCount =
+    hasStockList && stockedCounts.length > 0
+      ? stockedCounts.includes(node!.questionCount)
+        ? node!.questionCount
+        : stockedCounts[0]
+      : node?.questionCount || 5;
+  const [selectedCount, setSelectedCount] = useState<number>(defaultCount);
   const opacity = useSharedValue(0);
   const motion = useAnimatedStyle(() => ({ opacity: opacity.value }));
 
@@ -65,14 +74,30 @@ export function NodePreviewTooltip({
   useEffect(() => {
     if (visible && node) {
       setSelectedMode(defaultMode);
+      const counts = Array.isArray(node.availableCounts) ? node.availableCounts : [];
+      setSelectedCount(
+        counts.length > 0
+          ? counts.includes(node.questionCount)
+            ? node.questionCount
+            : counts[0]
+          : node.questionCount || 5
+      );
       haptics.modalOpen();
     }
   }, [visible, node, defaultMode]);
 
   if (!visible || !node) return null;
 
-  const locked = node.state === 'LOCKED';
-  const state = stateLabels[node.state];
+  const locked = node.unlocked === undefined ? node.state === 'LOCKED' : !node.unlocked;
+  const unstocked = !locked && hasStockList && stockedCounts.length === 0;
+  const disabled = locked || unstocked;
+  const state = unstocked
+    ? { label: 'UNSTOCKED', fill: HOME_COLORS.creamMuted }
+    : locked
+    ? stateLabels.LOCKED
+    : stateLabels[node.state] === stateLabels.LOCKED
+    ? undefined
+    : stateLabels[node.state];
   const cardWidth = Math.min(width - EDGE * 2, 400);
   const maxHeight = height - EDGE * 2;
   const cardHeight = Math.min(measuredHeight || 310, maxHeight);
@@ -90,13 +115,23 @@ export function NodePreviewTooltip({
   const startSprint = () => {
     haptics.buttonPress();
     onDismiss();
-    onStartSprint(node, selectedMode);
+    if (hasStockList && stockedCounts.length > 0) {
+      onStartSprint(node, selectedMode, selectedCount);
+    } else {
+      onStartSprint(node, selectedMode);
+    }
   };
 
+  const activeCount = hasStockList && stockedCounts.length > 0 ? selectedCount : node.questionCount;
+  const baseXp = node.xpReward || 35;
+  const scaledXp =
+    node.questionCount > 0
+      ? Math.max(10, Math.round(baseXp * (activeCount / node.questionCount)))
+      : baseXp;
   const metadata = [
-    ['📝', `${node.questionCount} questions`],
+    ['📝', `${activeCount} questions`],
     ['⏱️', `~${node.estimatedMinutes} min`],
-    ['⚡', `+${node.xpReward || 35} XP`],
+    ['⚡', `+${scaledXp} XP`],
   ];
 
   return (
@@ -140,11 +175,52 @@ export function NodePreviewTooltip({
             )}
             {locked && (
               <Text style={[styles.note, styles.lockedNote, typography.body]}>
-                Complete previous lessons on the path to unlock this topic.
+                {node.reason || 'Complete previous lessons on the path to unlock this topic.'}
+              </Text>
+            )}
+            {unstocked && (
+              <Text style={[styles.note, styles.lockedNote, typography.body]}>
+                {node.reason || 'Not enough reviewed questions yet for this topic.'}
               </Text>
             )}
 
-            {!locked && (
+            {!disabled && hasStockList && stockedCounts.length > 0 && (
+              <View style={styles.modeRow} accessibilityRole="tablist">
+                {[5, 10, 15].map((cnt) => {
+                  const stocked = stockedCounts.includes(cnt);
+                  const active = selectedCount === cnt;
+                  return (
+                    <HomeButton
+                      key={cnt}
+                      disabled={!stocked}
+                      reducedMotion={reducedMotion}
+                      onPress={() => setSelectedCount(cnt)}
+                      accessibilityRole="tab"
+                      accessibilityState={{ selected: active, disabled: !stocked }}
+                      testID={`tooltip-count-${cnt}`}
+                      style={[
+                        styles.modePill,
+                        active && styles.modePillActive,
+                        !stocked && styles.lockedAction,
+                      ]}
+                    >
+                      <Text
+                        style={[
+                          styles.modeText,
+                          typography.label,
+                          active && styles.modeTextActive,
+                          !stocked && styles.lockedLabel,
+                        ]}
+                      >
+                        {cnt} Q
+                      </Text>
+                    </HomeButton>
+                  );
+                })}
+              </View>
+            )}
+
+            {!disabled && (
               <View style={styles.modeRow} accessibilityRole="tablist">
                 <HomeButton
                   reducedMotion={reducedMotion}
@@ -174,15 +250,21 @@ export function NodePreviewTooltip({
             )}
 
             <HomeButton
-              disabled={locked}
-              accessibilityState={{ disabled: locked }}
+              disabled={disabled}
+              accessibilityState={{ disabled }}
               onPress={startSprint}
               reducedMotion={reducedMotion}
               testID="tooltip-start-sprint"
-              style={[styles.action, locked && styles.lockedAction]}
+              style={[styles.action, disabled && styles.lockedAction]}
             >
-              <Text style={[styles.actionLabel, typography.label, locked && styles.lockedLabel]}>
-                {actionLabels[node.state]}
+              <Text style={[styles.actionLabel, typography.label, disabled && styles.lockedLabel]}>
+                {locked
+                  ? actionLabels.LOCKED
+                  : unstocked
+                  ? 'UNSTOCKED'
+                  : node.state === 'LOCKED'
+                  ? actionLabels.CURRENT
+                  : actionLabels[node.state]}
               </Text>
             </HomeButton>
           </ScrollView>

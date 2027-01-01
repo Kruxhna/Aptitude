@@ -254,6 +254,139 @@ describe('Path Topology, Topic-Matched Sprints & Idempotent Seeding', () => {
       expect(node2.state).toBe('CURRENT');
       expect(treeRes.data.stats.completedCount).toBe(1);
     });
+
+    test('branch is optional: after nodes 1-2 both spatial branch and node-3 are unlocked and preview count matches start count', async () => {
+      await User.create({
+        _id: MOCK_USER_ID,
+        authId: 'auth_optional_branch',
+        displayName: 'Branch Tester',
+        pathProgress: [
+          { nodeId: 'node-1', state: 'COMPLETED', accuracy: 0.8, completedAt: new Date() },
+          { nodeId: 'node-2', state: 'COMPLETED', accuracy: 0.9, completedAt: new Date() },
+        ],
+      });
+
+      const docs = [];
+      for (let i = 0; i < 5; i += 1) {
+        docs.push({
+          text: `Spatial Rotation Q${i}`,
+          type: 'mcq',
+          skill: 'spatial',
+          conceptId: '2d-rotations-mirrors',
+          topic: '2D Rotations & Mirrors',
+          difficulty: 1000,
+          options: ['A', 'B', 'C', 'D'],
+          correctOptionIndex: 0,
+          explanation: 'Rotation explanation.',
+          active: true,
+        });
+        docs.push({
+          text: `Syllogism Q${i}`,
+          type: 'mcq',
+          skill: 'logical',
+          conceptId: 'deductive-syllogisms',
+          topic: 'Deductive Syllogisms',
+          difficulty: 1000,
+          options: ['A', 'B', 'C', 'D'],
+          correctOptionIndex: 1,
+          explanation: 'Syllogism explanation.',
+          active: true,
+        });
+      }
+      await Question.insertMany(docs);
+
+      const treeRes = await axios.get(`${baseUrl}/api/path/tree`);
+      expect(treeRes.status).toBe(200);
+      const spatial = treeRes.data.nodes.find((n) => n.id === 'node-2-branch-spatial');
+      const node3 = treeRes.data.nodes.find((n) => n.id === 'node-3');
+      const node4 = treeRes.data.nodes.find((n) => n.id === 'node-4');
+
+      expect(spatial.unlocked).toBe(true);
+      expect(spatial.playable).toBe(true);
+      expect(node3.unlocked).toBe(true);
+      expect(node3.playable).toBe(true);
+      expect(node4.unlocked).toBe(false);
+
+      const preview = { count: node3.questionCount };
+      jest.spyOn(engineClient, 'calculateNext').mockResolvedValue({ questionIds: [], fallback: true });
+      const startRes = await axios.get(`${baseUrl}/api/sprint`, {
+        params: { type: 'quick', mode: 'test', nodeId: 'node-3' },
+      });
+      expect(startRes.status).toBe(200);
+      expect(preview.count).toBe(startRes.data.questionCount);
+    });
+
+    test('rated session count: call 11 passes 10 prior rated test receipts and Learn never increments it', async () => {
+      const { QuizSession } = require('../src/models');
+      await User.create({
+        _id: MOCK_USER_ID,
+        authId: 'auth_rated_count',
+        displayName: 'Elo Count Tester',
+        pathProgress: [],
+      });
+
+      const priors = [];
+      for (let i = 0; i < 10; i += 1) {
+        priors.push({
+          userId: MOCK_USER_ID,
+          sprintId: `prior_rated_${i}`,
+          sprintType: 'quick',
+          mode: 'test',
+          rated: true,
+          accuracy: 0.8,
+          xpEarned: 30,
+          responses: [],
+        });
+      }
+      for (let i = 0; i < 3; i += 1) {
+        priors.push({
+          userId: MOCK_USER_ID,
+          sprintId: `prior_learn_${i}`,
+          sprintType: 'quick',
+          mode: 'learn',
+          rated: false,
+          accuracy: 1,
+          xpEarned: 15,
+          responses: [],
+        });
+      }
+      await QuizSession.insertMany(priors);
+
+      const qs = await Question.insertMany(
+        Array.from({ length: 5 }, (_, i) => ({
+          text: `Rated Q${i}`,
+          type: 'numerical',
+          skill: 'quantitative',
+          conceptId: 'algebra-ratios',
+          topic: 'Algebra & Ratios',
+          difficulty: 1000,
+          correctAnswer: 4,
+          explanation: '4',
+          parTimeSeconds: 45,
+          active: true,
+        }))
+      );
+
+      jest.spyOn(engineClient, 'calculateNext').mockResolvedValue({
+        questionIds: qs.map((q) => q._id.toString()),
+      });
+      const updateSpy = jest.spyOn(engineClient, 'updateRating').mockResolvedValue({
+        newRatings: { verbal: 1000, quantitative: 1010, logical: 1000, spatial: 1000 },
+        xpEarned: 50,
+      });
+
+      const startRes = await axios.get(`${baseUrl}/api/sprint`, {
+        params: { type: 'quick', mode: 'test', nodeId: 'node-1' },
+      });
+      await axios.post(`${baseUrl}/api/sprint/submit`, {
+        sprintId: startRes.data.sprintId,
+        responses: qs.map((q) => ({ questionId: q._id.toString(), answer: 4, timeMs: 3000 })),
+      });
+
+      expect(updateSpy).toHaveBeenCalledTimes(1);
+      expect(updateSpy.mock.calls[0][3]).toBe(10);
+      expect(updateSpy.mock.calls[0][1][0].parTimeSeconds).toBe(45);
+    });
   });
 
   describe('Topic-Matched Sprint Questions (GET /api/sprint?nodeId=...)', () => {
@@ -350,7 +483,7 @@ describe('Path Topology, Topic-Matched Sprints & Idempotent Seeding', () => {
       }
     });
 
-    test('gracefully falls back to same-skill questions without leaking unrelated skills', async () => {
+    test('never silently substitutes a different topic when exact-topic stock is insufficient', async () => {
       await User.create({
         _id: MOCK_USER_ID,
         authId: 'auth_sprint_fallback',
@@ -362,19 +495,15 @@ describe('Path Topology, Topic-Matched Sprints & Idempotent Seeding', () => {
 
       jest.spyOn(engineClient, 'calculateNext').mockResolvedValue({ questionIds: [], fallback: true });
 
-      const res = await axios.get(`${baseUrl}/api/sprint`, {
-        params: { type: 'quick', mode: 'test', nodeId: 'node-2' },
-      });
+      const errRes = await axios
+        .get(`${baseUrl}/api/sprint`, {
+          params: { type: 'quick', mode: 'test', nodeId: 'node-2' },
+        })
+        .catch((err) => err.response);
 
-      expect(res.status).toBe(200);
-      expect(res.data.questions).toHaveLength(5);
-
-      // Exact-topic questions come first; remaining 3 come strictly from verbal skill
-      expect(res.data.questions[0].text).toContain('Exact Vocabulary Question');
-      expect(res.data.questions[1].text).toContain('Exact Vocabulary Question');
-      for (const q of res.data.questions) {
-        expect(q.skill).toBe('verbal');
-      }
+      expect(errRes.status).toBe(409);
+      expect(errRes.data.code).toBe('TOPIC_UNSTOCKED');
+      expect(errRes.data.mixedPracticeAvailable).toBe(false);
     });
 
     test('learn mode also returns topic-matched questions without invoking engineClient', async () => {

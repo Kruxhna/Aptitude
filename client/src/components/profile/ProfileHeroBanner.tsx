@@ -29,7 +29,7 @@ export function ProfileHeroBanner({
     <View style={styles.card} testID="profile-hero-banner">
       <View style={styles.leftCol}>
         <Text style={[styles.title, typography.heading]}>
-          {'GATE Aptitude\nOlympiad'}
+          {'GATE Aptitude\nMixed practice'}
         </Text>
         <Text style={[styles.subtitle, typography.body]}>
           Sharpen speed with{' '}

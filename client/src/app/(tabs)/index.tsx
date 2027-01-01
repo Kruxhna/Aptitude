@@ -355,11 +355,17 @@ export default function HomeScreen() {
   );
 
   const navigateToSprint = useCallback(
-    (nodeId?: string, mode: 'learn' | 'test' = 'test') => {
+    (nodeId?: string, mode: 'learn' | 'test' = 'test', questionCount?: number) => {
       setTooltipVisible(false);
+      const type =
+        questionCount === 5
+          ? 'quick'
+          : questionCount === 15
+          ? 'deep'
+          : 'standard';
       router.push({
         pathname: '/sprint/[type]',
-        params: nodeId ? { type: 'standard', mode, nodeId } : { type: 'standard', mode },
+        params: nodeId ? { type, mode, nodeId } : { type, mode },
       } as any);
     },
     [router]
@@ -375,8 +381,12 @@ export default function HomeScreen() {
   );
 
   const handleTooltipStartSprint = useCallback(
-    (node: PathNode, mode?: 'learn' | 'test') => {
-      navigateToSprint(node.id, mode ?? 'test');
+    (node: PathNode, mode?: 'learn' | 'test', questionCount?: number) => {
+      if (node.playable === false) {
+        navigateToSprint(undefined, mode ?? 'test', questionCount);
+        return;
+      }
+      navigateToSprint(node.id, mode ?? 'test', questionCount);
     },
     [navigateToSprint]
   );

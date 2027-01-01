@@ -421,17 +421,26 @@ export interface PathNode {
   branchParentId?: string;
   mergeTargetId?: string;
   position: { x: number; y: number };
+  unlocked?: boolean;
+  availableCounts?: number[];
+  playable?: boolean;
+  reason?: string | null;
   accuracy?: number | null;
   completedAt?: string | null;
 }
 
 export interface PathTreeResponse {
   nodes: PathNode[];
+  recommendedNodeId?: string | null;
+  recommendedReason?: 'next' | 'revision' | 'mixed' | 'available';
+  allCompleted?: boolean;
+  availableTopics?: Array<{ id: string; topic: string; skill: SkillCategory; availableCounts: number[] }>;
+  mixedPracticeAvailable?: boolean;
   stats: {
     totalNodes: number;
     completedCount: number;
     progressPercent: number;
-    currentNodeId: string;
+    currentNodeId: string | null;
     currentTopic: string;
   };
 }

@@ -47,6 +47,7 @@ class ResponseItem(BaseModel):
     answer: Optional[str | int | float] = None
     correct: bool
     timeMs: int = Field(ge=0)
+    parTimeSeconds: Optional[float] = Field(default=None, ge=1.0, le=300.0)
 
 
 class UpdateRatingRequest(BaseModel):
@@ -129,16 +130,17 @@ async def update_rating(request: UpdateRatingRequest):
         k_factor_override=request.kFactorOverride,
     )
     
-    # Calculate XP with speed bonus
-    # Base: 10 XP per correct answer. Speed bonus up to 1.5x for answering under 30s par time.
-    PAR_TIME_MS = 30000
+    # Calculate XP with speed bonus aligned to each question's issued parTimeSeconds.
+    DEFAULT_PAR_TIME_MS = 30000.0
     xp_earned = 0
     for resp in responses_list:
         if resp.get('correct'):
-            time_ms = resp.get('timeMs', PAR_TIME_MS)
+            par_sec = resp.get('parTimeSeconds')
+            par_time_ms = float(par_sec) * 1000.0 if par_sec and par_sec > 0 else DEFAULT_PAR_TIME_MS
+            time_ms = resp.get('timeMs', par_time_ms)
             multiplier = 1.0
-            if time_ms < PAR_TIME_MS:
-                multiplier += max(0.0, (PAR_TIME_MS - time_ms) / PAR_TIME_MS) * 0.5
+            if time_ms < par_time_ms:
+                multiplier += max(0.0, (par_time_ms - time_ms) / par_time_ms) * 0.5
             xp_earned += int(10 * multiplier + 0.5)
     
     return {

@@ -410,7 +410,7 @@ describe('Profile screen components and FloatingTabBar', () => {
     expect(mockSprintStart).toHaveBeenCalledTimes(1);
     expect(mockPush).toHaveBeenCalledWith({
       pathname: '/sprint/[type]',
-      params: { type: 'standard', nodeId: 'node-2' },
+      params: { type: 'standard' },
     });
   });
 });

@@ -6,6 +6,14 @@ sys.modules['app.db'] = MagicMock()
 
 import pytest
 from app.main import update_rating, UpdateRatingRequest, SkillRatings, ResponseItem
+from app.elo import compute_k_factor
+
+
+def test_k_factor_reaches_20_after_10_sessions():
+    assert compute_k_factor(0) == 40
+    assert compute_k_factor(10) == 20
+    assert compute_k_factor(25) == 20
+
 
 @pytest.mark.anyio
 async def test_xp_speed_bonus():

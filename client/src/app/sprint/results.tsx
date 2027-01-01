@@ -193,7 +193,9 @@ export default function SprintResultsScreen() {
       </View>
 
       {/* ── Skill ELO Deltas ── */}
-      <Text style={styles.sectionTitle}>SKILL ELO ADJUSTMENTS</Text>
+      <Text style={styles.sectionTitle}>
+        {resultsData.rated === false ? 'SKILL ELO ADJUSTMENTS · UNRATED' : 'SKILL ELO ADJUSTMENTS'}
+      </Text>
       <View style={styles.deltasRow}>
         {Object.entries(resultsData.ratingDeltas || {}).map(
           ([skill, delta]: [string, any]) => {

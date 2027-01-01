@@ -215,6 +215,7 @@ async function commitSprint({
       strategyTip: q.strategyTip || null,
       wrongAnswerExplanations: plainWrong || null,
       questionDifficulty: q.difficulty,
+      parTimeSeconds: q.parTimeSeconds || 30,
       answer,
       correct,
       timeMs: gradedTimeMs,
@@ -257,11 +258,16 @@ async function commitSprint({
     let rated = false;
 
     if (modeConfig.updateElo) {
+      const sessionsCompleted = await QuizSession.countDocuments({
+        userId,
+        rated: true,
+        mode: 'test',
+      });
       const engineResponse = await engineClient.updateRating(
         userId.toString(),
         formattedResponses,
         eloBefore,
-        0
+        sessionsCompleted
       );
       const rawRatings = engineResponse.newRatings?.ratings || engineResponse.newRatings;
       eloAfter = rawRatings ? normalizeRatings(rawRatings) : { ...eloBefore };
