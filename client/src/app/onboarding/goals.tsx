@@ -80,6 +80,7 @@ export default function GoalsScreen() {
 
   const [selectedMinutes, setSelectedMinutes] = useState<10 | 20 | 30>(20);
   const [saving, setSaving] = useState(false);
+  const [saveError, setSaveError] = useState<string | null>(null);
   const [showPermissionModal, setShowPermissionModal] = useState(false);
 
   const textPrimary = isDark ? themeColors.textDark : ONBOARDING_COLORS.textPrimary;
@@ -90,10 +91,14 @@ export default function GoalsScreen() {
 
   const handleContinue = async () => {
     setSaving(true);
+    setSaveError(null);
     try {
       await api.saveGoal(selectedMinutes);
-    } catch (err) {
+    } catch (err: any) {
       console.error('Failed to save goal:', err);
+      setSaveError(err?.message || 'Could not save your daily goal. Please try again.');
+      setSaving(false);
+      return;
     } finally {
       setSaving(false);
     }
@@ -174,6 +179,12 @@ export default function GoalsScreen() {
         })}
       </View>
 
+      {saveError ? (
+        <Text style={[styles.subtitle, typography.body, { color: ONBOARDING_COLORS.statusWrong, marginBottom: 12 }]}>
+          {saveError}
+        </Text>
+      ) : null}
+
       <OnboardingButton
         label="Continue"
         variant="teal"
@@ -204,7 +215,13 @@ export default function GoalsScreen() {
               Get 1 gentle reminder a day for your GATE Aptitude sprint.
             </Text>
 
-            <OnboardingButton
+            {saveError ? (
+        <Text style={[styles.subtitle, typography.body, { color: ONBOARDING_COLORS.statusWrong, marginBottom: 12 }]}>
+          {saveError}
+        </Text>
+      ) : null}
+
+      <OnboardingButton
               label="Enable Notifications"
               variant="teal"
               onPress={handleEnableNotifications}

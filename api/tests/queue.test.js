@@ -57,7 +57,7 @@ describe('Scheduled / Repeatable BullMQ Jobs', () => {
       }),
       expect.objectContaining({
         name: 'DAILY_STREAK_SWEEP',
-        pattern: '5 0 * * *',
+        pattern: '5 * * * *',
         tz: 'UTC',
         jobId: 'repeat:daily-streak-sweep',
       }),
@@ -117,7 +117,7 @@ describe('Scheduled / Repeatable BullMQ Jobs', () => {
 
     const expected = [
       ['DECAY_SCAN', 'repeat:daily-decay-scan', '0 14 * * *'],
-      ['DAILY_STREAK_SWEEP', 'repeat:daily-streak-sweep', '5 0 * * *'],
+      ['DAILY_STREAK_SWEEP', 'repeat:daily-streak-sweep', '5 * * * *'],
       ['LEAGUE_RELEGATION_CHECK', 'repeat:league-relegation-check', '0 18 * * 0'],
       ['WEEKLY_LEAGUE_RESET', 'repeat:weekly-league-reset', '0 0 * * 1'],
     ];
@@ -155,7 +155,7 @@ describe('Scheduled / Repeatable BullMQ Jobs', () => {
 
     const expected = [
       ['DECAY_SCAN', 'repeat:daily-decay-scan', '0 14 * * *'],
-      ['DAILY_STREAK_SWEEP', 'repeat:daily-streak-sweep', '5 0 * * *'],
+      ['DAILY_STREAK_SWEEP', 'repeat:daily-streak-sweep', '5 * * * *'],
       ['LEAGUE_RELEGATION_CHECK', 'repeat:league-relegation-check', '0 18 * * 0'],
       ['WEEKLY_LEAGUE_RESET', 'repeat:weekly-league-reset', '0 0 * * 1'],
     ];

@@ -43,6 +43,7 @@ router.get('/api/users/me', async (req, res, next) => {
       timezone: user.timezone || 'UTC',
       dailyGoal: user.dailyGoal,
       dailyXPTarget: user.dailyXPTarget,
+      goalSetAt: user.goalSetAt || null,
       battleStats: user.battleStats || { wins: 0, losses: 0, totalBattles: 0 },
       socialOptOut: user.socialOptOut || {
         friendLeaderboard: false,
@@ -54,6 +55,7 @@ router.get('/api/users/me', async (req, res, next) => {
         current: user.streak?.current ?? 0,
         freezesAvailable: user.streak?.freezesAvailable ?? 1,
         lastCompletedUTCDate: user.streak?.lastCompletedUTCDate ?? null,
+        lastStudyDay: user.streak?.lastStudyDay ?? null,
       },
       mascot: user.mascot || {
         activeCostume: 'DEFAULT',
@@ -169,6 +171,7 @@ router.patch('/api/users/profile', validateBody(updateProfileSchema), async (req
     if (req.body.dailyGoal !== undefined) {
       updates.dailyGoal = req.body.dailyGoal;
       updates.dailyXPTarget = GOAL_XP_MAP[req.body.dailyGoal];
+      updates.goalSetAt = new Date();
     }
     if (req.body.socialOptOut !== undefined) {
       for (const [key, value] of Object.entries(req.body.socialOptOut)) {
@@ -188,6 +191,7 @@ router.patch('/api/users/profile', validateBody(updateProfileSchema), async (req
       timezone: user.timezone || 'UTC',
       dailyGoal: user.dailyGoal,
       dailyXPTarget: user.dailyXPTarget,
+      goalSetAt: user.goalSetAt || null,
       socialOptOut: user.socialOptOut,
     });
   } catch (error) {

@@ -6,6 +6,7 @@ const redisClient = require('../config/redis');
 const engineClient = require('./engineClient');
 const { scoreAnswer } = require('../utils/scorer');
 const gamification = require('./gamification');
+const { studyDay } = require('../utils/studyDay');
 const { creditGems } = require('./economyService');
 const { getSprintModeConfig } = require('../config/sprintModes');
 const { getPathNodeById } = require('../config/pathTopology');
@@ -306,10 +307,13 @@ async function commitSprint({
             : 0;
         const xpEarned = Math.round(baseXp * xpMultiplier) + speedBonusXp;
 
-        const streakUpdates = gamification.calculateStreakUpdates(user);
+        const streakUpdates = gamification.calculateStreakUpdates(user, now);
+        const userTimezone = user.timezone || 'UTC';
+        const localStudyDay = studyDay(now, userTimezone);
         user.streak.current = streakUpdates['streak.current'];
         user.streak.freezesAvailable = streakUpdates['streak.freezesAvailable'];
         user.streak.lastCompletedUTCDate = streakUpdates['streak.lastCompletedUTCDate'];
+        user.streak.lastStudyDay = streakUpdates['streak.lastStudyDay'];
         user.xpTotal = (user.xpTotal || 0) + xpEarned;
         user.weeklyXP = (user.weeklyXP || 0) + xpEarned;
         if (modeConfig.updateElo) user.elo = eloAfter;
@@ -352,6 +356,8 @@ async function commitSprint({
           message: 'Sprint evaluated successfully',
           sprintId,
           completedAt,
+          timezone: userTimezone,
+          studyDay: localStudyDay,
           rated,
           mode,
           accuracy,
@@ -403,6 +409,8 @@ async function commitSprint({
               mode,
               nodeId: activeNodeId,
               rated,
+              timezone: userTimezone,
+              studyDay: localStudyDay,
               receipt: builtReceipt,
               pendingEffects: ['leaderboard', 'seen', 'achievements', 'clearSession'],
               responses: formattedResponses.map((r) => ({

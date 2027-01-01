@@ -30,7 +30,7 @@ router.get('/api/onboarding/status', async (req, res, next) => {
 
     res.json({
       placementCompleted: user.placementCompleted || false,
-      goalsSet: user.dailyGoal !== 20 || user.dailyXPTarget !== 50, // true if changed from defaults
+      goalsSet: Boolean(user.goalSetAt || user.dailyGoal !== 20 || user.dailyXPTarget !== 50),
       onboardingCompleted: user.onboardingCompleted || false,
     });
   } catch (error) {
@@ -233,6 +233,7 @@ router.post('/api/onboarding/goals', validateBody(goalsSchema), async (req, res,
 
     user.dailyGoal = dailyGoal;
     user.dailyXPTarget = GOAL_XP_MAP[dailyGoal] || 50;
+    user.goalSetAt = new Date();
     await user.save();
 
     res.json({

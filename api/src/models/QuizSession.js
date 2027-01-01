@@ -10,6 +10,8 @@ const quizSessionSchema = new Schema(
     mode: { type: String, enum: ['learn', 'test', 'battle'], default: 'test' },
     nodeId: { type: String, default: null },
     rated: { type: Boolean, default: false },
+    timezone: { type: String, default: 'UTC' },
+    studyDay: { type: String },
     receipt: { type: Schema.Types.Mixed },
     pendingEffects: [{ type: String }],
     effectsCompletedAt: { type: Date, default: null },

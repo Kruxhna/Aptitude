@@ -1,6 +1,7 @@
 const User = require('../models/User');
 const leagueService = require('./leagueService');
 const { getUtcDayDiff } = require('../utils/utcDate');
+const { studyDay, studyDayDiff } = require('../utils/studyDay');
 
 /**
  * Get ISO Year and Week string (e.g. "2026_30") for a given date in UTC.
@@ -25,24 +26,24 @@ function calculateStreakUpdates(user, currentDate = new Date()) {
   let freezesAvailable = streak.freezesAvailable ?? 1;
   let freezeUsed = false;
 
-  const lastDateStr = streak.lastCompletedUTCDate; // "YYYY-MM-DD" or null
+  const tz = user.timezone || 'UTC';
+  const todayLocal = studyDay(currentDate, tz);
+  const lastDateStr = streak.lastStudyDay || streak.lastCompletedUTCDate; // "YYYY-MM-DD" or null
 
   if (!lastDateStr) {
     // First ever sprint
     current = 1;
   } else {
-    // Parse the stored UTC date string into a Date for diff calculation
-    const lastDate = new Date(`${lastDateStr}T00:00:00Z`);
-    const dayDiff = getUtcDayDiff(lastDate, currentDate);
+    const dayDiff = studyDayDiff(lastDateStr, todayLocal);
 
-    if (dayDiff === 0) {
-      // Same UTC day — streak already counted, just ensure ≥ 1
+    if (dayDiff <= 0) {
+      // Same local day — streak already counted, just ensure ≥ 1
       if (current === 0) current = 1;
     } else if (dayDiff === 1) {
-      // Consecutive day
+      // Consecutive local day
       current = (current === 0 ? 1 : current + 1);
     } else if (dayDiff === 2) {
-      // Missed exactly 1 day — use freeze if available
+      // Missed exactly 1 local day — use freeze if available
       if (freezesAvailable > 0) {
         freezesAvailable -= 1;
         freezeUsed = true;
@@ -52,7 +53,7 @@ function calculateStreakUpdates(user, currentDate = new Date()) {
         current = 1;
       }
     } else {
-      // Missed 2+ days
+      // Missed 2+ local days
       current = 1;
     }
   }
@@ -64,6 +65,7 @@ function calculateStreakUpdates(user, currentDate = new Date()) {
     'streak.current': current,
     'streak.freezesAvailable': freezesAvailable,
     'streak.lastCompletedUTCDate': todayUTC,
+    'streak.lastStudyDay': todayLocal,
     // Extra metadata for response
     freezeUsed,
   };

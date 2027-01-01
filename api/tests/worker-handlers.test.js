@@ -364,6 +364,7 @@ describe('Worker Handlers — Scheduled Jobs', () => {
           current: 4,
           freezesAvailable: 1,
           lastCompletedUTCDate: '2026-07-22',
+          lastStudyDay: '2026-07-22',
         });
       } finally {
         await new Promise((resolve) => server.close(resolve));

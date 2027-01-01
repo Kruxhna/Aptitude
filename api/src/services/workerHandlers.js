@@ -15,6 +15,7 @@ const {
   getUtcDayDiff,
   getUtcDateKey,
 } = require('../utils/utcDate');
+const { studyDay, studyDayDiff, shiftStudyDay } = require('../utils/studyDay');
 
 /**
  * LEAGUE_RELEGATION_CHECK
@@ -139,45 +140,55 @@ async function handleDailyStreakSweep(payload = {}) {
 
   const query = {
     'streak.current': { $gt: 0 },
-    'streak.lastCompletedUTCDate': { $ne: null, $lt: yesterdayKey },
+    $or: [
+      { 'streak.lastStudyDay': { $ne: null } },
+      { 'streak.lastCompletedUTCDate': { $ne: null } },
+    ],
   };
 
   const cursor = User.find(query)
-    .select('_id streak')
+    .select('_id timezone streak')
     .batchSize(100)
     .cursor();
 
   try {
     let user;
     while ((user = await cursor.next())) {
-      scanned += 1;
       try {
-        const lastKey = user.streak?.lastCompletedUTCDate;
-        if (!lastKey || lastKey >= yesterdayKey) {
-          unchanged += 1;
+        const tz = user.timezone || 'UTC';
+        const todayLocal = studyDay(now, tz);
+        const yesterdayLocal = shiftStudyDay(todayLocal, -1);
+        const lastKey = user.streak?.lastStudyDay || user.streak?.lastCompletedUTCDate;
+        if (!lastKey || lastKey >= yesterdayLocal) {
           continue;
         }
+        scanned += 1;
 
-        const lastStart = new Date(`${lastKey}T00:00:00.000Z`);
-        const missedDays = getUtcDayDiff(lastStart, yesterdayUtcStart);
+        const missedDays = studyDayDiff(lastKey, yesterdayLocal);
         if (!Number.isFinite(missedDays) || missedDays < 1) {
           unchanged += 1;
           continue;
         }
 
         const freezesAvailable = Number(user.streak?.freezesAvailable) || 0;
+        const matchKeyField = user.streak?.lastStudyDay
+          ? { 'streak.lastStudyDay': lastKey }
+          : { 'streak.lastCompletedUTCDate': lastKey };
 
         if (missedDays === 1 && freezesAvailable >= 1) {
           const updated = await User.findOneAndUpdate(
             {
               _id: user._id,
               'streak.current': { $gt: 0 },
-              'streak.lastCompletedUTCDate': lastKey,
+              ...matchKeyField,
               'streak.freezesAvailable': { $gte: 1 },
             },
             {
               $inc: { 'streak.freezesAvailable': -1 },
-              $set: { 'streak.lastCompletedUTCDate': yesterdayKey },
+              $set: {
+                'streak.lastStudyDay': yesterdayLocal,
+                'streak.lastCompletedUTCDate': yesterdayLocal,
+              },
             },
             { new: true }
           );
@@ -188,7 +199,7 @@ async function handleDailyStreakSweep(payload = {}) {
             {
               _id: user._id,
               'streak.current': { $gt: 0 },
-              'streak.lastCompletedUTCDate': { $lt: yesterdayKey },
+              ...matchKeyField,
             },
             { $set: { 'streak.current': 0 } },
             { new: true }

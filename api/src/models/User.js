@@ -42,6 +42,7 @@ const userSchema = new Schema({
     current: { type: Number, default: 0 },
     freezesAvailable: { type: Number, default: 1 },
     lastCompletedUTCDate: { type: String, default: null }, // "YYYY-MM-DD"
+    lastStudyDay: { type: String, default: null }, // local "YYYY-MM-DD"
   },
 
   // ── Achievements ──
@@ -86,6 +87,7 @@ const userSchema = new Schema({
   placementCompleted: { type: Boolean, default: false },
   dailyGoal: { type: Number, enum: [10, 20, 30], default: 20 },
   dailyXPTarget: { type: Number, default: 50 },
+  goalSetAt: { type: Date, default: null },
   // User preferences (synced from client)
   preferences: {
     hapticsEnabled: { type: Boolean, default: true },
