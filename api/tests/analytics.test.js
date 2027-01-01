@@ -197,10 +197,10 @@ describe('Analytics Service', () => {
 
       expect(history.quantitative).toHaveLength(1);
       expect(history.verbal).toHaveLength(1);
-      expect(history.quantitative[0].avgSpeed).toBe(5000);
+      expect(history.quantitative[0].avgSpeed).toBe(4000);
       expect(history.quantitative[0].rating).toBe(1018);
       expect(history.quantitative[0].accuracy).toBe(1);
-      expect(history.verbal[0].avgSpeed).toBe(5000);
+      expect(history.verbal[0].avgSpeed).toBe(6000);
       expect(history.verbal[0].rating).toBe(1024);
     });
 
@@ -248,13 +248,103 @@ describe('Analytics Service', () => {
         spatial: 1000,
       });
 
-      // Legacy partial doc (0 avgSpeed) + new learn session (4000 avgSpeed) -> avg 2000, no NaN
+      // Legacy partial doc without responses is ignored in per-skill speed; learn session quant response is 3000ms
       const historyRes = await axios.get(`${baseUrl}/api/analytics/history`);
       expect(historyRes.status).toBe(200);
       const dayEntry = historyRes.data.history.quantitative[0];
-      expect(dayEntry.avgSpeed).toBe(2000);
+      expect(dayEntry.avgSpeed).toBe(3000);
       expect(Number.isNaN(dayEntry.avgSpeed)).toBe(false);
       expect(dayEntry.rating).toBe(1000);
+    });
+
+    test('quantitative only: 5/5 then 0/15 yields weighted 0.25 accuracy, empty verbal, and 2 sessions on 1 day', async () => {
+      await User.create({
+        _id: MOCK_USER_ID,
+        authId: 'auth_quant_only',
+        displayName: 'Quant Only',
+        timezone: 'Asia/Kolkata',
+        elo: { verbal: 1000, quantitative: 1000, logical: 1000, spatial: 1000 },
+      });
+
+      const quantIds = [];
+      for (let i = 0; i < 15; i += 1) {
+        const doc = await Question.create({
+          text: `Quant Q${i}`,
+          type: 'mcq',
+          skill: 'quantitative',
+          conceptId: 'algebra-ratios',
+          difficulty: 1000,
+          options: ['1', '2', '3', '4'],
+          correctOptionIndex: 0,
+          explanation: '0 is correct.',
+          active: true,
+        });
+        quantIds.push(doc._id);
+      }
+
+      const now = new Date('2027-01-01T10:00:00.000Z');
+      await QuizSession.create({
+        userId: MOCK_USER_ID,
+        sprintId: 's_q_1',
+        sprintType: 'quick',
+        mode: 'test',
+        studyDay: '2027-01-01',
+        timezone: 'Asia/Kolkata',
+        accuracy: 1,
+        totalTimeMs: 10000,
+        xpEarned: 50,
+        ratingsAfter: { verbal: 1000, quantitative: 1020, logical: 1000, spatial: 1000 },
+        completedAt: now,
+        responses: quantIds.slice(0, 5).map((id) => ({
+          questionId: id,
+          skill: 'quantitative',
+          conceptId: 'algebra-ratios',
+          answer: 0,
+          correct: true,
+          timeMs: 2000,
+          activeMs: 2000,
+        })),
+      });
+      await QuizSession.create({
+        userId: MOCK_USER_ID,
+        sprintId: 's_q_2',
+        sprintType: 'deep',
+        mode: 'test',
+        studyDay: '2027-01-01',
+        timezone: 'Asia/Kolkata',
+        accuracy: 0,
+        totalTimeMs: 60000,
+        xpEarned: 0,
+        ratingsAfter: { verbal: 1000, quantitative: 960, logical: 1000, spatial: 1000 },
+        completedAt: new Date(now.getTime() + 60_000),
+        responses: quantIds.map((id) => ({
+          questionId: id,
+          skill: 'quantitative',
+          conceptId: 'algebra-ratios',
+          answer: 1,
+          correct: false,
+          timeMs: 4000,
+          activeMs: 4000,
+        })),
+      });
+
+      const historyRes = await axios.get(`${baseUrl}/api/analytics/history`);
+      expect(historyRes.status).toBe(200);
+      const { history, daily, topics } = historyRes.data;
+      expect(history.verbal).toEqual([]);
+      expect(history.logical).toEqual([]);
+      expect(history.spatial).toEqual([]);
+      expect(history.quantitative).toHaveLength(1);
+      const quant = history.quantitative[0];
+      expect(quant.attempted).toBe(20);
+      expect(quant.correct).toBe(5);
+      expect(quant.accuracy).toBe(0.25);
+      expect(quant.rating).toBe(960);
+      expect(daily).toHaveLength(1);
+      expect(daily[0].sessionCount).toBe(2);
+      expect(daily[0].activeMs).toBe(70000);
+      expect(daily[0].xp).toBe(50);
+      expect(topics[0]).toMatchObject({ conceptId: 'algebra-ratios', attempted: 20, correct: 5 });
     });
   });
 });

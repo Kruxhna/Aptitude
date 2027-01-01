@@ -316,16 +316,12 @@ describe('Profile screen components and FloatingTabBar', () => {
     );
 
     expect(html).toContain('Progress performance');
-    expect(html).toContain('June');
-    expect(html).toContain('23 lessons');
-    expect(html).toContain('34 lessons');
-    expect(html).toContain('#9CA3FA');
+    expect(html).toContain('Complete your first sprint');
+    expect(html).not.toContain('23 lessons');
+    expect(html).not.toContain('34 lessons');
 
     mockButtonHandlers['Switch performance view, currently monthly lessons']?.();
     expect(onToggleMode).toHaveBeenCalledWith('skills');
-
-    mockButtonHandlers['July: 34 lessons']?.();
-    expect(onSelectColumn).toHaveBeenCalledWith(expect.objectContaining({ label: 'July', value: 34 }));
 
     const skillCols = buildPerformanceColumns(
       null,
@@ -340,7 +336,7 @@ describe('Profile screen components and FloatingTabBar', () => {
       'skills'
     );
     expect(skillCols).toHaveLength(4);
-    expect(skillCols[1]).toMatchObject({ label: 'Quant', sublabel: '67% score', value: 67 });
+    expect(skillCols[1]).toMatchObject({ label: 'Quant', sublabel: '67% est.', value: 67 });
   });
 
   test('FloatingTabBar renders 5 dark-pill slots with active periwinkle highlight and navigates on tap', () => {
@@ -398,7 +394,7 @@ describe('Profile screen components and FloatingTabBar', () => {
     });
     expect(metrics.firstName).toBe('Elizabeth');
     expect(metrics.lessonsCount).toBe(5);
-    expect(metrics.studyHours).toBe(2);
+    expect(metrics.studyMinutes).toBe(0);
 
     const html = renderToStaticMarkup(React.createElement(DashboardScreen));
     expect(html).toContain('Hello, Elizabeth');

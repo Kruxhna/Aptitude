@@ -146,8 +146,32 @@ export interface ProgressResponse {
   [key: string]: any;
 }
 
+export interface HistoryDayPoint {
+  date: string;
+  attempted: number;
+  correct: number;
+  accuracy: number;
+  avgSpeed: number;
+  rating: number;
+}
+
+export interface DailyActivityPoint {
+  date: string;
+  sessionCount: number;
+  activeMs: number;
+  xp: number;
+}
+
+export interface TopicAccuracyPoint {
+  conceptId: string;
+  attempted: number;
+  correct: number;
+}
+
 export interface HistoryResponse {
-  history?: any[];
+  history?: Record<string, HistoryDayPoint[]> | any[];
+  daily?: DailyActivityPoint[];
+  topics?: TopicAccuracyPoint[];
   [key: string]: any;
 }
 

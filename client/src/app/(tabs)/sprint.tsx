@@ -58,6 +58,7 @@ export function deriveSprintPlanState(params: {
   completed: number;
   upcoming: number;
   avgProgress: number;
+  progressLabel: string;
   currentNode: PathNode | null;
   activeNodeId: string | null;
   activeTopic: string | null;
@@ -77,11 +78,13 @@ export function deriveSprintPlanState(params: {
     .map((s) => s?.score)
     .filter((v): v is number => typeof v === 'number' && Number.isFinite(v));
 
-  let avgProgress = 78;
+  let avgProgress = 0;
+  let progressLabel = 'Course completion';
   if (validScores.length > 0) {
     avgProgress = Math.round(
       Math.max(0, Math.min(100, validScores.reduce((sum, val) => sum + val, 0) / validScores.length))
     );
+    progressLabel = 'Skill estimate (Elo)';
   } else if (hasStatsTotal && typeof stats?.progressPercent === 'number') {
     avgProgress = Math.max(0, Math.min(100, Math.round(stats.progressPercent)));
   } else if (total > 0) {
@@ -97,6 +100,7 @@ export function deriveSprintPlanState(params: {
     completed,
     upcoming,
     avgProgress,
+    progressLabel,
     currentNode,
     activeNodeId,
     activeTopic,
@@ -316,7 +320,7 @@ export default function SprintLauncherScreen() {
               <Text style={[styles.heroPercent, typography.heading]} testID="sprint-hero-percent">
                 {derived.avgProgress}%
               </Text>
-              <Text style={[styles.heroCaption, typography.body]}>Average progress</Text>
+              <Text style={[styles.heroCaption, typography.body]}>{derived.progressLabel}</Text>
             </View>
 
             <View style={styles.heroAction}>

@@ -256,7 +256,7 @@ describe('Sprint Learning Plan components and state', () => {
     // Empty/offline fallback uses 78% baseline rather than 0 blank hero
     const offlineDerived = deriveSprintPlanState({ nodes: [], stats: null, progress: null });
     expect(offlineDerived.total).toBe(0);
-    expect(offlineDerived.avgProgress).toBe(78);
+    expect(offlineDerived.avgProgress).toBe(0);
 
     expect(getSprintGreetingFirstName('Elizabeth Jones')).toBe('Elizabeth');
     expect(getSprintGreetingFirstName('GATE Aspirant')).toBe('Aspirant');
@@ -288,19 +288,43 @@ describe('Sprint Learning Plan components and state', () => {
     expect(realSeries.points[2].value).toBe(75);
     expect(realSeries.points[2].delta).toBe(15);
 
-    const fallbackSeries = buildSprintTrendSeries({ history: [] }, 78);
-    expect(fallbackSeries.isFallback).toBe(true);
-    expect(fallbackSeries.points).toHaveLength(5);
-    expect(fallbackSeries.points[3].value).toBe(78);
+    const emptySeries = buildSprintTrendSeries({ history: [] }, 78);
+    expect(emptySeries.isFallback).toBe(false);
+    expect(emptySeries.points).toEqual([]);
+    expect(emptySeries.sessionCount).toBe(0);
   });
 
-  test('buildSplineSvgGeometry outputs cubic bezier paths', () => {
-    const series = buildSprintTrendSeries(null, 78);
+  test('buildSplineSvgGeometry outputs cubic bezier paths for real points and handles 1 day', () => {
+    const series = buildSprintTrendSeries(
+      {
+        history: {
+          quantitative: [
+            { date: '2026-12-01', accuracy: 0.5, rating: 1000, attempted: 5, correct: 2, avgSpeed: 3000 },
+            { date: '2026-12-02', accuracy: 0.7, rating: 1120, attempted: 5, correct: 3, avgSpeed: 3000 },
+            { date: '2026-12-03', accuracy: 0.8, rating: 1200, attempted: 5, correct: 4, avgSpeed: 3000 },
+          ],
+        },
+      },
+      0
+    );
     const geom = buildSplineSvgGeometry(series.points, 350, 188);
-    expect(geom.coords).toHaveLength(5);
+    expect(geom.coords).toHaveLength(3);
     expect(geom.linePath).toContain('M ');
     expect(geom.linePath).toContain(' C ');
     expect(geom.areaPath.endsWith(' Z')).toBe(true);
+
+    const single = buildSprintTrendSeries(
+      {
+        history: {
+          quantitative: [
+            { date: '2026-12-01', accuracy: 0.5, rating: 1000, attempted: 5, correct: 2, avgSpeed: 3000 },
+          ],
+        },
+      },
+      0
+    );
+    expect(single.points).toHaveLength(1);
+    expect(buildSplineSvgGeometry(single.points, 350, 188).coords).toHaveLength(1);
   });
 
   test('SprintPlanStatsRow renders Total, Completed, Upcoming KPI cards and triggers callback', () => {
@@ -329,9 +353,12 @@ describe('Sprint Learning Plan components and state', () => {
     expect(onPressCard).toHaveBeenCalledWith('upcoming');
   });
 
-  test('SprintProgressSplineChart renders spline curve, clip wash, callout badge, and period scrubbing', () => {
+  test('SprintProgressSplineChart shows empty first-session state with no invented series when history is empty', () => {
     const onSelectPoint = jest.fn();
-    const series = buildSprintTrendSeries(null, 78);
+    const series = buildSprintTrendSeries(null, 0);
+
+    expect(series.points).toEqual([]);
+    expect(series.sessionCount).toBe(0);
 
     const html = renderToStaticMarkup(
       React.createElement(SprintProgressSplineChart, {
@@ -341,15 +368,9 @@ describe('Sprint Learning Plan components and state', () => {
       })
     );
 
-    expect(html).toContain('10 sprints');
-    expect(html).toContain('data-testid="sprint-spline-path"');
-    expect(html).toContain('data-clip-path="url(#activeWashClip)"');
-    expect(html).toContain('data-testid="sprint-callout-value"');
-    expect(html).toContain('78%');
-    expect(html).toContain('August');
-
-    mockButtonHandlers[`${series.points[0].label}: ${series.points[0].value} percent`]?.();
-    expect(onSelectPoint).toHaveBeenCalledWith(series.points[0], 0);
+    expect(html).toContain('0 sprints');
+    expect(html).not.toContain('August');
+    expect(html).not.toContain('78%');
   });
 
   test('SprintConfigControls and SprintLauncherSheet forward mode, duration type, and nodeId cleanly', () => {
@@ -410,7 +431,7 @@ describe('Sprint Learning Plan components and state', () => {
   test('SprintLauncherScreen renders Learning plan shell cleanly', () => {
     const html = renderToStaticMarkup(React.createElement(SprintLauncherScreen));
     expect(html).toContain('Learning plan');
-    expect(html).toContain('Average progress');
+    expect(html).toContain('Course completion');
     expect(html).toContain('Configure sprint');
     expect(html).toContain('Start sprint');
   });

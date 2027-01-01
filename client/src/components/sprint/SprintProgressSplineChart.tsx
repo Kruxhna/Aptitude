@@ -60,7 +60,7 @@ export function buildSprintTrendSeries(
   history: HistoryResponse | null | undefined,
   avgProgress: number
 ): SplineSeriesData {
-  const safeAvg = Math.max(0, Math.min(100, Math.round(avgProgress || 0)));
+  void avgProgress;
   const currentYear = String(new Date().getFullYear());
   const rawHistory = history?.history;
 
@@ -82,66 +82,54 @@ export function buildSprintTrendSeries(
       });
     });
   } else if (Array.isArray(rawHistory)) {
-    rawHistory.forEach((pt: any, idx: number) => {
-      const dateKey = pt?.date || `2026-01-0${idx + 1}`;
+    rawHistory.forEach((pt: any) => {
+      if (!pt?.date) return;
       const score =
         typeof pt?.score === 'number'
           ? pt.score
           : typeof pt?.rating === 'number'
           ? Math.round(((pt.rating - 800) / 600) * 100)
           : Math.round((pt?.accuracy || 0) * 100);
-      const existing = byDate.get(dateKey) || { scoreSum: 0, count: 0 };
+      const existing = byDate.get(pt.date) || { scoreSum: 0, count: 0 };
       existing.scoreSum += score;
       existing.count += 1;
-      byDate.set(dateKey, existing);
+      byDate.set(pt.date, existing);
     });
   }
 
   const sortedDates = Array.from(byDate.keys()).sort();
-  if (sortedDates.length >= 3) {
-    const sliced = sortedDates.slice(-5);
-    const points: SplinePoint[] = sliced.map((dateStr, idx) => {
-      const bucket = byDate.get(dateStr)!;
-      const value = clampPercent(bucket.scoreSum / bucket.count);
-      const prevBucket = idx > 0 ? byDate.get(sliced[idx - 1])! : null;
-      const prevValue = prevBucket ? clampPercent(prevBucket.scoreSum / prevBucket.count) : null;
-      return {
-        label: formatAxisDateLabel(dateStr),
-        value,
-        delta: prevValue !== null ? value - prevValue : null,
-      };
-    });
-    const yearMatch = sliced[sliced.length - 1]?.slice(0, 4);
+  if (sortedDates.length === 0) {
     return {
-      points,
-      sessionCount: sortedDates.length,
-      yearLabel: /^\d{4}$/.test(yearMatch) ? yearMatch : currentYear,
-      defaultActiveIndex: points.length - 1,
+      points: [],
+      sessionCount: 0,
+      yearLabel: currentYear,
+      defaultActiveIndex: 0,
       isFallback: false,
     };
   }
 
-  const anchor = safeAvg > 0 ? safeAvg : 78;
-  const fallbackValues = [
-    clampPercent(anchor - 16),
-    clampPercent(anchor - 4),
-    clampPercent(anchor - 26),
-    anchor,
-    clampPercent(Math.min(98, anchor + 17)),
-  ];
-  const labels = ['May', 'Jun', 'July', 'August', 'September'];
-  const points: SplinePoint[] = fallbackValues.map((value, idx) => ({
-    label: labels[idx],
-    value,
-    delta: idx > 0 ? value - fallbackValues[idx - 1] : null,
-  }));
-
+  const sliced = sortedDates.slice(-5);
+  const points: SplinePoint[] = sliced.map((dateStr, idx) => {
+    const bucket = byDate.get(dateStr)!;
+    const value = clampPercent(bucket.scoreSum / bucket.count);
+    const prevBucket = idx > 0 ? byDate.get(sliced[idx - 1])! : null;
+    const prevValue = prevBucket ? clampPercent(prevBucket.scoreSum / prevBucket.count) : null;
+    return {
+      label: formatAxisDateLabel(dateStr),
+      value,
+      delta: prevValue !== null ? value - prevValue : null,
+    };
+  });
+  const totalSessions = Array.isArray(history?.daily)
+    ? history.daily.reduce((sum, d) => sum + (Number.isFinite(d?.sessionCount) ? d.sessionCount : 0), 0)
+    : sortedDates.length;
+  const yearMatch = sliced[sliced.length - 1]?.slice(0, 4);
   return {
     points,
-    sessionCount: 10,
-    yearLabel: currentYear,
-    defaultActiveIndex: 3,
-    isFallback: true,
+    sessionCount: totalSessions,
+    yearLabel: /^\d{4}$/.test(yearMatch) ? yearMatch : currentYear,
+    defaultActiveIndex: points.length - 1,
+    isFallback: false,
   };
 }
 
@@ -279,6 +267,28 @@ export function SprintProgressSplineChart({
     const pt = series.points[idx];
     if (pt) onSelectPoint?.(pt, idx);
   };
+
+  if (series.points.length === 0) {
+    return (
+      <View style={styles.wrapper} testID="sprint-spline-chart">
+        <View style={styles.ruleTrack} pointerEvents="none" accessibilityElementsHidden>
+          <View style={styles.ruleInactive} />
+        </View>
+        <View style={styles.metaRow}>
+          <Text style={[styles.metaText, typography.body]}>0 sprints</Text>
+          <Text style={[styles.metaText, typography.body]}>{series.yearLabel}</Text>
+        </View>
+        <View style={styles.emptyBox} testID="sprint-spline-empty">
+          <Text style={[styles.emptyTitle, typography.label]}>
+            Complete your first sprint
+          </Text>
+          <Text style={[styles.emptySubtitle, typography.body]}>
+            Your skill estimate trend appears here once you finish a session.
+          </Text>
+        </View>
+      </View>
+    );
+  }
 
   return (
     <View
@@ -545,5 +555,24 @@ const styles = StyleSheet.create({
   axisLabelActive: {
     color: HOME_COLORS.inkPrimary,
     fontWeight: '700',
+  },
+  emptyBox: {
+    borderRadius: 20,
+    borderWidth: 1,
+    borderColor: HOME_COLORS.sprintCardOutline,
+    backgroundColor: HOME_COLORS.sprintCardFill,
+    paddingHorizontal: 18,
+    paddingVertical: 28,
+    alignItems: 'center',
+    gap: 6,
+  },
+  emptyTitle: {
+    color: HOME_COLORS.inkPrimary,
+    fontSize: 15,
+  },
+  emptySubtitle: {
+    color: HOME_COLORS.sprintInkMuted,
+    fontSize: 13,
+    textAlign: 'center',
   },
 });

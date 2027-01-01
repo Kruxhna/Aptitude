@@ -39,20 +39,52 @@ export function buildPerformanceColumns(
       { id: 'logical', label: 'Logic' },
       { id: 'spatial', label: 'Spatial' },
     ];
-    return skillDefs.map((s, idx) => {
-      const score = Math.max(8, Math.round(progress?.skills?.[s.id]?.score ?? 45 + idx * 9));
+    return skillDefs.flatMap((s, idx) => {
+      const rawScore = progress?.skills?.[s.id]?.score;
+      if (typeof rawScore !== 'number' || !Number.isFinite(rawScore)) return [];
+      const score = Math.max(0, Math.min(100, Math.round(rawScore)));
       const palette = MONTH_PALETTE[idx % MONTH_PALETTE.length];
-      return {
-        key: s.id,
-        label: s.label,
-        sublabel: `${score}% score`,
-        value: score,
-        ...palette,
-      };
+      return [
+        {
+          key: s.id,
+          label: s.label,
+          sublabel: `${score}% est.`,
+          value: score,
+          ...palette,
+        },
+      ];
     });
   }
 
-  // Aggregate unique dates from history into YYYY-MM buckets
+  // Prefer server-counted distinct daily sessions grouped by YYYY-MM.
+  if (Array.isArray(history?.daily) && history.daily.length > 0) {
+    const monthSessions = new Map<string, number>();
+    history.daily.forEach((d) => {
+      if (!d?.date || typeof d.date !== 'string') return;
+      const ym = d.date.slice(0, 7);
+      const count = Number.isFinite(d.sessionCount) ? Math.max(0, d.sessionCount) : 0;
+      if (count > 0) {
+        monthSessions.set(ym, (monthSessions.get(ym) ?? 0) + count);
+      }
+    });
+    const sorted = Array.from(monthSessions.keys()).sort();
+    if (sorted.length > 0) {
+      return sorted.slice(-3).map((ym, idx) => {
+        const monthIndex = Number(ym.slice(5, 7)) - 1;
+        const count = monthSessions.get(ym)!;
+        const palette = MONTH_PALETTE[idx % MONTH_PALETTE.length];
+        return {
+          key: ym,
+          label: SHORT_MONTHS[monthIndex] || ym,
+          sublabel: `${count} ${count === 1 ? 'sprint' : 'sprints'}`,
+          value: count,
+          ...palette,
+        };
+      });
+    }
+  }
+
+  // Fallback for legacy history payloads without `daily`: count unique active dates (never multiply).
   const monthDates = new Map<string, Set<string>>();
   const rawHistory = history?.history;
   if (rawHistory && !Array.isArray(rawHistory) && typeof rawHistory === 'object') {
@@ -68,34 +100,20 @@ export function buildPerformanceColumns(
   }
 
   const sortedMonths = Array.from(monthDates.keys()).sort();
-  if (sortedMonths.length >= 2) {
-    const latestThree = sortedMonths.slice(-3);
-    return latestThree.map((ym, idx) => {
-      const monthIndex = Number(ym.slice(5, 7)) - 1;
-      const count = monthDates.get(ym)!.size * 4;
-      const palette = MONTH_PALETTE[idx % MONTH_PALETTE.length];
-      return {
-        key: ym,
-        label: SHORT_MONTHS[monthIndex] || ym,
-        sublabel: `${count} lessons`,
-        value: count,
-        ...palette,
-      };
-    });
-  }
+  if (sortedMonths.length === 0) return [];
 
-  const fallbackMonths = [
-    { key: 'june', label: 'June', count: 23 },
-    { key: 'july', label: 'July', count: 34 },
-    { key: 'aug', label: 'August', count: 18 },
-  ];
-  return fallbackMonths.map((m, idx) => ({
-    key: m.key,
-    label: m.label,
-    sublabel: `${m.count} lessons`,
-    value: m.count,
-    ...MONTH_PALETTE[idx],
-  }));
+  return sortedMonths.slice(-3).map((ym, idx) => {
+    const monthIndex = Number(ym.slice(5, 7)) - 1;
+    const count = monthDates.get(ym)!.size;
+    const palette = MONTH_PALETTE[idx % MONTH_PALETTE.length];
+    return {
+      key: ym,
+      label: SHORT_MONTHS[monthIndex] || ym,
+      sublabel: `${count} ${count === 1 ? 'day' : 'days'}`,
+      value: count,
+      ...palette,
+    };
+  });
 }
 
 export interface ProgressPerformanceCardProps {
@@ -148,8 +166,17 @@ export function ProgressPerformanceCard({
         </HomeButton>
       </View>
 
-      {/* Top-aligned stepped horizontal ribbon blocks */}
-      <View style={styles.ribbonArea}>
+      {columns.length === 0 ? (
+        <View style={styles.emptyWrap} testID="performance-empty">
+          <Text style={[styles.emptyTitle, typography.label]}>Complete your first sprint</Text>
+          <Text style={[styles.emptySub, typography.body]}>
+            {viewMode === 'months'
+              ? 'Finished sprints will appear here by month.'
+              : 'Skill estimates appear after your first rated test.'}
+          </Text>
+        </View>
+      ) : (
+        <View style={styles.ribbonArea}>
         <View style={styles.barsRow}>
           {columns.map((col, idx) => {
             const height = Math.round(30 + (col.value / maxVal) * 28);
@@ -243,6 +270,7 @@ export function ProgressPerformanceCard({
           ))}
         </View>
       </View>
+      )}
 
       {selectedCol && (
         <Text style={[styles.selectedNote, typography.body]} testID="performance-selected-summary">
@@ -355,6 +383,20 @@ const styles = StyleSheet.create({
   selectedNote: {
     color: HOME_COLORS.inkPrimary,
     fontSize: 12,
+    textAlign: 'center',
+  },
+  emptyWrap: {
+    paddingVertical: 18,
+    alignItems: 'center',
+    gap: 4,
+  },
+  emptyTitle: {
+    color: HOME_COLORS.inkPrimary,
+    fontSize: 15,
+  },
+  emptySub: {
+    color: HOME_COLORS.inkMuted,
+    fontSize: 13,
     textAlign: 'center',
   },
 });

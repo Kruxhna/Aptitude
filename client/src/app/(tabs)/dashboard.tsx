@@ -103,12 +103,13 @@ export function deriveProfileDashboardMetrics(params: {
   const completedPathLessons = pathStats?.completedCount ?? 0;
   const lessonsCount = completedPathLessons > 0 ? completedPathLessons : historyDays.size;
 
-  const estimatedMinutes = Math.max(
-    historyDays.size * 20,
-    completedPathLessons * 10,
-    Math.round((totalXp || 0) / 10)
-  );
-  const studyHours = Math.max(1, Math.round(estimatedMinutes / 60));
+  const totalActiveMs = Array.isArray(history?.daily)
+    ? history!.daily.reduce(
+        (sum, d) => sum + (Number.isFinite(d?.activeMs) ? Math.max(0, d.activeMs) : 0),
+        0
+      )
+    : 0;
+  const studyMinutes = Math.round(totalActiveMs / 60000);
 
   const hasUnreadNotification = achievementsCount > 0 || freezesAvailable > 0 || currentStreak === 0;
 
@@ -117,7 +118,7 @@ export function deriveProfileDashboardMetrics(params: {
     overallMastery,
     avgElo,
     lessonsCount,
-    studyHours,
+    studyMinutes,
     skillCards,
     hasUnreadNotification,
   };
@@ -264,7 +265,7 @@ export default function DashboardScreen() {
                   <Path d="M13 2 4 14h7l-1 8 10-12h-7l1-8Z" fill={HOME_COLORS.olympiadBg} />
                 </Svg>
                 <Text style={[styles.progressSubText, typography.body]}>
-                  Progress: <Text style={typography.label}>{metrics.overallMastery}%</Text>
+                  Skill estimate: <Text style={typography.label}>{metrics.overallMastery}%</Text>
                 </Text>
               </View>
             </View>
@@ -318,14 +319,14 @@ export default function DashboardScreen() {
               }}
             />
             <ProfileCornerScoopCard
-              label="Hours"
-              value={metrics.studyHours}
+              label="Minutes"
+              value={metrics.studyMinutes}
               surfaceColor={HOME_COLORS.lavenderSurface}
               accentColor={HOME_COLORS.lavenderAccent}
               icon="clock"
               typography={typography}
               reducedMotion={reducedMotion}
-              testID="profile-kpi-hours"
+              testID="profile-kpi-minutes"
               onPress={() => {
                 feedback.haptics?.lightTap?.();
                 setNotifVisible(true);
@@ -357,7 +358,7 @@ export default function DashboardScreen() {
           <View style={styles.skillsCard} testID="profile-skill-breakdown">
             <View style={styles.skillsHeader}>
               <Text style={[styles.skillsTitle, typography.heading]}>Skill ELO Breakdown</Text>
-              <Text style={[styles.avgEloPill, typography.label]}>Avg {metrics.avgElo}</Text>
+              <Text style={[styles.avgEloPill, typography.label]}>Skill estimate · Avg {metrics.avgElo}</Text>
             </View>
 
             <View style={styles.skillsGrid}>
