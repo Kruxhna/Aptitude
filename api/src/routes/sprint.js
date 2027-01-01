@@ -413,4 +413,3 @@ module.exports.MIN_QUESTION_TIME_MS = MIN_QUESTION_TIME_MS;
 module.exports.MAX_QUESTION_TIME_MS = MAX_QUESTION_TIME_MS;
 module.exports.CLOCK_SKEW_GRACE_MS = CLOCK_SKEW_GRACE_MS;
 module.exports.sanitizeSprintTiming = sanitizeSprintTiming;
-

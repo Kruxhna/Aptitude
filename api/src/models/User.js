@@ -41,6 +41,7 @@ const userSchema = new Schema({
   streak: {
     current: { type: Number, default: 0 },
     freezesAvailable: { type: Number, default: 1 },
+    lastStudyDay: String,
     lastCompletedUTCDate: { type: String, default: null }, // "YYYY-MM-DD"
   },
 
@@ -84,6 +85,7 @@ const userSchema = new Schema({
   // Onboarding state
   onboardingCompleted: { type: Boolean, default: false },
   placementCompleted: { type: Boolean, default: false },
+  goalSetAt: Date,
   dailyGoal: { type: Number, enum: [10, 20, 30], default: 20 },
   dailyXPTarget: { type: Number, default: 50 },
   // User preferences (synced from client)

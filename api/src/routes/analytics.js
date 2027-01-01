@@ -41,72 +41,56 @@ router.get('/api/analytics/progress', async (req, res, next) => {
   }
 });
 
-/**
- * GET /api/analytics/history
- * Returns 30-day daily aggregated accuracy, speed, and ELO trends per skill. (ANLT-02)
- * Response format: { history: { verbal: [{ date, accuracy, avgSpeed, rating }], ... } }
- */
-router.get('/api/analytics/history', async (req, res, next) => {
-  try {
-    const thirtyDaysAgo = new Date();
-    thirtyDaysAgo.setUTCDate(thirtyDaysAgo.getUTCDate() - 30);
-    thirtyDaysAgo.setUTCHours(0, 0, 0, 0);
+const { studyDay, offsetDay } = require('../utils/studyDay');
 
-    const sessions = await QuizSession.aggregate([
-      {
-        $match: {
-          userId: new mongoose.Types.ObjectId(req.userId),
-          completedAt: { $gte: thirtyDaysAgo },
-        },
-      },
-      {
-        $addFields: {
-          utcDate: {
-            $dateToString: { format: '%Y-%m-%d', date: '$completedAt', timezone: 'UTC' },
-          },
-          questionCount: {
-            $cond: [{ $isArray: '$responses' }, { $size: '$responses' }, 0],
-          },
-        },
-      },
-      {
-        $group: {
-          _id: '$utcDate',
-          avgAccuracy: { $avg: '$accuracy' },
-          // Avg ms per question across sessions that day
-          avgSpeedPerQ: {
-            $avg: {
-              $cond: [
-                { $gt: ['$questionCount', 0] },
-                { $divide: [{ $ifNull: ['$totalTimeMs', 0] }, '$questionCount'] },
-                0,
-              ],
-            },
-          },
-          avgVerbal: { $avg: '$ratingsAfter.verbal' },
-          avgQuantitative: { $avg: '$ratingsAfter.quantitative' },
-          avgLogical: { $avg: '$ratingsAfter.logical' },
-          avgSpatial: { $avg: '$ratingsAfter.spatial' },
-        },
-      },
-      { $sort: { _id: 1 } },
-    ]);
-
-    // Shape into per-skill arrays
-    const history = {};
-    SKILLS.forEach(skill => {
-      history[skill] = sessions.map(s => ({
-        date: s._id,
-        accuracy: Math.round((s.avgAccuracy || 0) * 100) / 100,
-        avgSpeed: Math.round(s.avgSpeedPerQ || 0),
-        rating: Math.round(s[`avg${skill.charAt(0).toUpperCase() + skill.slice(1)}`] || 1000),
-      }));
-    });
-
-    res.json({ history });
-  } catch (error) {
-    next(error);
+// A day counts each confirmed sprint once; skill averages count each answer once.
+// Legacy rows lack reliable per-answer information and remain in History only.
+router.get('/api/analytics/history', async (req, res) => {
+  const user = await User.findById(req.userId, 'timezone').lean();
+  if (!user) return res.status(404).json({error:'User not found'});
+  const today = studyDay(new Date(), user.timezone);
+  const cursor = QuizSession.find({
+    userId: req.userId,
+    studyDay: { $gte:offsetDay(today,-29), $lte:today },
+    receipt: { $exists:true },
+    mode: { $in:['test','learn'] },
+  }).select('studyDay responses ratingsAfter xpEarned').sort({completedAt:1}).lean().cursor();
+  const days = new Map();
+  const topics = new Map();
+  const bySkill = Object.fromEntries(SKILLS.map(skill=>[skill,new Map()]));
+  for await (const row of cursor) {
+    const date = row.studyDay;
+    const day = days.get(date) || {date,sessionCount:0,activeMs:0,xp:0};
+    day.sessionCount++;
+    day.xp += row.xpEarned || 0;
+    days.set(date,day);
+    for (const answer of row.responses || []) {
+      const { skill, conceptId, correct } = answer;
+      if (!SKILLS.includes(skill)) continue;
+      const ms = answer.activeMs ?? answer.timeMs ?? 0;
+      day.activeMs += ms;
+      const point = bySkill[skill].get(date) || {date,attempted:0,correct:0,ms:0};
+      point.attempted++;
+      point.correct += Number(correct);
+      point.ms += ms;
+      point.rating = row.ratingsAfter?.[skill] ?? 1000;
+      bySkill[skill].set(date,point);
+      if (conceptId) {
+        const topic = topics.get(conceptId) || {conceptId,attempted:0,correct:0};
+        topic.attempted++;
+        topic.correct += Number(correct);
+        topics.set(conceptId,topic);
+      }
+    }
   }
+  const chronological = (a,b) => a.date.localeCompare(b.date);
+  const history = {};
+  for (const skill of SKILLS) {
+    history[skill] = [...bySkill[skill].values()].sort(chronological).map(({ms,...point})=>({
+      ...point,accuracy:point.correct/point.attempted,avgSpeed:Math.round(ms/point.attempted),
+    }));
+  }
+  res.json({history,daily:[...days.values()].sort(chronological),topics:[...topics.values()],today});
 });
 
 module.exports = { router, normalizeElo };

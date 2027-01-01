@@ -68,3 +68,22 @@ test('a failed receipt write rolls back all changes and supports a retry',async(
   expect(await GemTransaction.countDocuments()).toBe(0);
   await submit(p).expect(200);
 });
+
+test('goal 20 persists, a quantitative day is weighted by attempts, and history reopens the saved revision',async()=>{
+  await request(app).post('/api/onboarding/goals').send({dailyGoal:20}).expect(200);
+  expect((await request(app).get('/api/onboarding/status')).body.goalsSet).toBe(true);
+  const p=await start('learn');
+  const result=(await submit(p).expect(200)).body;
+  const receipt=await QuizSession.findOne({sprintId:p.sprintId}).lean();
+  const wrong = {...receipt.responses[0],correct:false};
+  await QuizSession.create({userId:uid,mode:'learn',sprintId:'second',sprintType:'deep',receipt:{sprintId:'second',totalQuestions:15,totalCorrect:0},studyDay:receipt.studyDay,
+    responses:Array.from({length:15},()=>wrong),ratingsAfter:receipt.ratingsAfter});
+  const {body:{history,daily}}=await request(app).get('/api/analytics/history').expect(200);
+  expect(history.quantitative[0].accuracy).toBe(0.25);
+  expect(history.verbal).toEqual([]);
+  expect(daily[0].sessionCount).toBe(2);
+  await Question.updateMany({},{$set:{active:false,explanation:'Replacement'}});
+  const old=await request(app).get('/api/sprint/history/'+p.sprintId).expect(200);
+  expect(old.body).toEqual(result);
+  expect(old.body.results[0].explanation).toEqual('Original solution');
+});

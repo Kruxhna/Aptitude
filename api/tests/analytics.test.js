@@ -197,10 +197,10 @@ describe('Analytics Service', () => {
 
       expect(history.quantitative).toHaveLength(1);
       expect(history.verbal).toHaveLength(1);
-      expect(history.quantitative[0].avgSpeed).toBe(5000);
+      expect(history.quantitative[0].avgSpeed).toBe(4000);
       expect(history.quantitative[0].rating).toBe(1018);
       expect(history.quantitative[0].accuracy).toBe(1);
-      expect(history.verbal[0].avgSpeed).toBe(5000);
+      expect(history.verbal[0].avgSpeed).toBe(6000);
       expect(history.verbal[0].rating).toBe(1024);
     });
 
@@ -248,11 +248,11 @@ describe('Analytics Service', () => {
         spatial: 1000,
       });
 
-      // Legacy partial doc (0 avgSpeed) + new learn session (4000 avgSpeed) -> avg 2000, no NaN
+      // Older unverified attempts must not influence measured speed.
       const historyRes = await axios.get(`${baseUrl}/api/analytics/history`);
       expect(historyRes.status).toBe(200);
       const dayEntry = historyRes.data.history.quantitative[0];
-      expect(dayEntry.avgSpeed).toBe(2000);
+      expect(dayEntry.avgSpeed).toBe(3000);
       expect(Number.isNaN(dayEntry.avgSpeed)).toBe(false);
       expect(dayEntry.rating).toBe(1000);
     });

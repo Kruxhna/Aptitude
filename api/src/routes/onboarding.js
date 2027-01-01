@@ -30,7 +30,7 @@ router.get('/api/onboarding/status', async (req, res, next) => {
 
     res.json({
       placementCompleted: user.placementCompleted || false,
-      goalsSet: user.dailyGoal !== 20 || user.dailyXPTarget !== 50, // true if changed from defaults
+      goalsSet: Boolean(user.goalSetAt || user.onboardingCompleted || user.dailyGoal !== 20 || user.dailyXPTarget !== 50),
       onboardingCompleted: user.onboardingCompleted || false,
     });
   } catch (error) {
@@ -231,6 +231,7 @@ router.post('/api/onboarding/goals', validateBody(goalsSchema), async (req, res,
       return res.status(404).json({ error: 'User not found' });
     }
 
+    user.goalSetAt = new Date();
     user.dailyGoal = dailyGoal;
     user.dailyXPTarget = GOAL_XP_MAP[dailyGoal] || 50;
     await user.save();

@@ -26,7 +26,7 @@ const REPEATABLE_SCHEDULES = [
   {
     name: JOB_TYPES.DAILY_STREAK_SWEEP,
     jobId: 'repeat:daily-streak-sweep',
-    pattern: '5 0 * * *',
+    pattern: '5 * * * *',
     tz: 'UTC',
   },
   {

@@ -77,3 +77,9 @@ describe('Gamification Service', () => {
     });
   });
 });
+
+test('study days change at midnight in Asia/Kolkata, not at UTC midnight',()=>{
+  const {studyDay}=require('../src/utils/studyDay');
+  expect(studyDay(new Date('2027-01-01T18:29:59Z'),'Asia/Kolkata')).toBe('2027-01-01');
+  expect(studyDay(new Date('2027-01-01T18:30:00Z'),'Asia/Kolkata')).toBe('2027-01-02');
+});

@@ -119,6 +119,7 @@ async function commitSprint({userId,sprintId,responses,timeTotalMs}) {
           leagueId:user.currentLeague,eloBefore,eloAfter,eloDeltas,ratingDeltas:eloDeltas,results,
         }));
         await QuizSession.create([{
+          studyDay:updates['streak.lastStudyDay'],timezone:user.timezone,
           _id,...key,mode,rated,isReview,sprintType,nodeId,submission,receipt:result,effectsPending:true,
           responses:recorded,totalTimeMs:timing.effectiveTotalTimeMs,ratingsAfter:eloAfter,accuracy,xpEarned,completedAt,
         }],{session});

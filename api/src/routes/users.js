@@ -167,6 +167,7 @@ router.patch('/api/users/profile', validateBody(updateProfileSchema), async (req
     if (req.body.displayName !== undefined) updates.displayName = req.body.displayName;
     if (req.body.timezone !== undefined) updates.timezone = req.body.timezone;
     if (req.body.dailyGoal !== undefined) {
+      updates.goalSetAt = new Date();
       updates.dailyGoal = req.body.dailyGoal;
       updates.dailyXPTarget = GOAL_XP_MAP[req.body.dailyGoal];
     }

@@ -1,3 +1,4 @@
+const { studyDay } = require('../utils/studyDay');
 const User = require('../models/User');
 const leagueService = require('./leagueService');
 const { getUtcDayDiff } = require('../utils/utcDate');
@@ -25,7 +26,8 @@ function calculateStreakUpdates(user, currentDate = new Date()) {
   let freezesAvailable = streak.freezesAvailable ?? 1;
   let freezeUsed = false;
 
-  const lastDateStr = streak.lastCompletedUTCDate; // "YYYY-MM-DD" or null
+  const today = studyDay(currentDate,user.timezone);
+  const lastDateStr = streak.lastStudyDay || streak.lastCompletedUTCDate; // "YYYY-MM-DD" or null
 
   if (!lastDateStr) {
     // First ever sprint
@@ -33,9 +35,9 @@ function calculateStreakUpdates(user, currentDate = new Date()) {
   } else {
     // Parse the stored UTC date string into a Date for diff calculation
     const lastDate = new Date(`${lastDateStr}T00:00:00Z`);
-    const dayDiff = getUtcDayDiff(lastDate, currentDate);
+    const dayDiff = getUtcDayDiff(lastDate, new Date(today + 'T00:00:00Z'));
 
-    if (dayDiff === 0) {
+    if (dayDiff <= 0) {
       // Same UTC day — streak already counted, just ensure ≥ 1
       if (current === 0) current = 1;
     } else if (dayDiff === 1) {
@@ -64,6 +66,7 @@ function calculateStreakUpdates(user, currentDate = new Date()) {
     'streak.current': current,
     'streak.freezesAvailable': freezesAvailable,
     'streak.lastCompletedUTCDate': todayUTC,
+    'streak.lastStudyDay': today,
     // Extra metadata for response
     freezeUsed,
   };
