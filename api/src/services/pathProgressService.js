@@ -11,19 +11,12 @@ function isNodeUnlocked(nodeId, progress = []) {
   return PATH_TOPOLOGY.slice(0, index).filter((item) => !item.isBranch).every((item) => completed.has(item.id));
 }
 
-async function recordVerifiedNodeCompletion({ userId, nodeId, accuracy, xpEarned = 0, sessionId = null }) {
+function applyVerifiedNodeCompletion(user, nodeId, accuracy, xpEarned = 0, sessionId = null) {
   const node = getPathNodeById(nodeId);
   if (!node) {
     const error = new Error('Unknown path node');
     error.status = 400;
     error.code = 'UNKNOWN_PATH_NODE';
-    throw error;
-  }
-
-  const user = await User.findById(userId);
-  if (!user) {
-    const error = new Error('User not found');
-    error.status = 404;
     throw error;
   }
 
@@ -55,7 +48,6 @@ async function recordVerifiedNodeCompletion({ userId, nodeId, accuracy, xpEarned
     });
   }
 
-  await user.save();
   return {
     nodeId: node.id,
     state,
@@ -66,4 +58,17 @@ async function recordVerifiedNodeCompletion({ userId, nodeId, accuracy, xpEarned
   };
 }
 
-module.exports = { isNodeUnlocked, recordVerifiedNodeCompletion };
+async function recordVerifiedNodeCompletion({ userId, nodeId, accuracy, xpEarned = 0, sessionId = null, session = null }) {
+  const userQuery = User.findById(userId);
+  const user = session ? await userQuery.session(session) : await userQuery;
+  if (!user) {
+    const error = new Error('User not found');
+    error.status = 404;
+    throw error;
+  }
+  const update = applyVerifiedNodeCompletion(user, nodeId, accuracy, xpEarned, sessionId);
+  await user.save(session ? { session } : undefined);
+  return update;
+}
+
+module.exports = { isNodeUnlocked, applyVerifiedNodeCompletion, recordVerifiedNodeCompletion };

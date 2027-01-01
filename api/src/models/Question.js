@@ -77,8 +77,11 @@ questionSchema.index({ skill: 1, conceptId: 1 });
 // Compound index for adaptive ELO window queries scoped by skill + conceptId
 questionSchema.index({ skill: 1, conceptId: 1, difficulty: 1 });
 
-// Unique revision tracking per curated item
-questionSchema.index({ itemId: 1, revision: 1 }, { unique: true, sparse: true });
+// Unique revision tracking per curated item (partial so legacy items without string itemId coexist)
+questionSchema.index(
+  { itemId: 1, revision: 1 },
+  { unique: true, partialFilterExpression: { itemId: { $type: 'string' } } }
+);
 
 const Question = mongoose.model('Question', questionSchema);
 

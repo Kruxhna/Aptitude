@@ -2,7 +2,7 @@ const http = require('http');
 const express = require('express');
 const mongoose = require('mongoose');
 const axios = require('axios');
-const { MongoMemoryServer } = require('mongodb-memory-server');
+const { startReplica } = require('./helpers/startReplica');
 const { z } = require('zod');
 
 const { validateBody, formatZodErrors } = require('../src/middleware/validate');
@@ -21,7 +21,7 @@ describe('Zod validation and server anti-cheat', () => {
   let baseUrl;
 
   beforeAll(async () => {
-    mongoServer = await MongoMemoryServer.create();
+    mongoServer = await startReplica();
     await mongoose.connect(mongoServer.getUri());
     server = http.createServer(app);
     await new Promise((resolve) => server.listen(0, '127.0.0.1', resolve));

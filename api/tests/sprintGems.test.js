@@ -8,7 +8,7 @@ const http = require('http');
 const express = require('express');
 const mongoose = require('mongoose');
 const axios = require('axios');
-const { MongoMemoryServer } = require('mongodb-memory-server');
+const { startReplica } = require('./helpers/startReplica');
 
 const { User, Question, GemTransaction } = require('../src/models');
 const engineClient = require('../src/services/engineClient');
@@ -24,7 +24,7 @@ describe('Sprint Gem Rewards (Ranked test vs Learn)', () => {
   let baseUrl;
 
   beforeAll(async () => {
-    mongoServer = await MongoMemoryServer.create();
+    mongoServer = await startReplica();
     await mongoose.connect(mongoServer.getUri());
 
     const testApp = express();

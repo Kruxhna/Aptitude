@@ -352,6 +352,36 @@ async function weeklyLeagueReset(now = new Date()) {
   }
 }
 
+async function setAbsoluteLeagueScore(userId, currentLeague, absoluteWeeklyXP) {
+  try {
+    const redisKey = `league:${currentLeague || 'Bronze'}`;
+    if (redisClient.zadd) {
+      await redisClient.zadd(redisKey, Number(absoluteWeeklyXP) || 0, userId.toString());
+    }
+  } catch (err) {
+    console.warn('[LeagueService] setAbsoluteLeagueScore failed:', err.message);
+  }
+}
+
+async function setAbsoluteFriendScores(userId, friendIds, absoluteWeeklyXP) {
+  try {
+    if (!redisClient.zadd) return;
+    const selfId = userId.toString();
+    const score = Number(absoluteWeeklyXP) || 0;
+    const targetIds = [
+      ...new Set(
+        (friendIds || []).map((id) => id.toString()).filter((id) => id !== selfId)
+      ),
+      selfId,
+    ];
+    for (const targetId of targetIds) {
+      await redisClient.zadd(`friend_leaderboard:${targetId}`, score, selfId);
+    }
+  } catch (err) {
+    console.warn('[LeagueService] setAbsoluteFriendScores failed:', err.message);
+  }
+}
+
 module.exports = {
   LEAGUE_THRESHOLDS,
   TIER_ORDER,
@@ -363,6 +393,8 @@ module.exports = {
   getCurrentWeekKeyUtc,
   updateLeagueZSET,
   updateFriendLeaderboards,
+  setAbsoluteLeagueScore,
+  setAbsoluteFriendScores,
   getFriendLeaderboard,
   getLeagueTierLeaderboard,
   getUserRankInLeague,

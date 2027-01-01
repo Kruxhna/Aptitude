@@ -1,7 +1,7 @@
 const http = require('http');
 const mongoose = require('mongoose');
 const axios = require('axios');
-const { MongoMemoryServer } = require('mongodb-memory-server');
+const { startReplica } = require('./helpers/startReplica');
 
 const app = require('../src/index');
 const { User, Question, QuizSession } = require('../src/models');
@@ -18,7 +18,7 @@ describe('Core Loop Integrity Contracts (M1)', () => {
   let baseUrl;
 
   beforeAll(async () => {
-    mongoServer = await MongoMemoryServer.create();
+    mongoServer = await startReplica();
     await mongoose.connect(mongoServer.getUri());
 
     httpServer = http.createServer(app);

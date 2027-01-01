@@ -84,7 +84,7 @@ async function spendGemsForCosmetic({ userId, itemId }) {
  * Atomically credit Gems to a user and write a GemTransaction audit row.
  * Guards against non-positive / non-integer amounts.
  */
-async function creditGems({ userId, amount, reason = 'SPRINT_REWARD', metadata = {} }) {
+async function creditGems({ userId, amount, reason = 'SPRINT_REWARD', metadata = {}, session = null }) {
   const numericAmount = Number(amount);
   if (!Number.isFinite(numericAmount) || !Number.isInteger(numericAmount) || numericAmount <= 0) {
     throw new EconomyError(400, 'Gem credit amount must be a positive integer');
@@ -95,10 +95,11 @@ async function creditGems({ userId, amount, reason = 'SPRINT_REWARD', metadata =
     throw new EconomyError(400, `Invalid gem transaction reason '${reason}'`);
   }
 
+  const updateOpts = session ? { new: true, session } : { new: true };
   const updatedUser = await User.findByIdAndUpdate(
     userId,
     { $inc: { gems: numericAmount } },
-    { new: true }
+    updateOpts
   );
   if (!updatedUser) {
     throw new EconomyError(404, 'User not found');
@@ -110,14 +111,17 @@ async function creditGems({ userId, amount, reason = 'SPRINT_REWARD', metadata =
       ? String(metadata.refId)
       : null;
 
-  const transaction = await GemTransaction.create({
+  const txDoc = {
     userId: updatedUser._id,
     delta: numericAmount,
     reason,
     refId,
     balanceAfter: updatedUser.gems,
     metadata: metadata || null,
-  });
+  };
+  const transaction = session
+    ? (await GemTransaction.create([txDoc], { session }))[0]
+    : await GemTransaction.create(txDoc);
 
   return { user: updatedUser, transaction };
 }

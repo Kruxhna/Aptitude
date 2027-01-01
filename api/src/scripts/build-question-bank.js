@@ -190,6 +190,7 @@ async function buildQuestionBank(options = {}) {
   const retryDelayMs = options.retryDelayMs !== undefined ? options.retryDelayMs : 1500;
   const outputDir = options.outputDir || resolveInputPath('generated');
   const imagesDir = options.imagesDir || resolveInputPath('public/spatial');
+  const runSpatial = options.generateSpatialBatch || generateSpatial;
 
   if (!fs.existsSync(outputDir)) fs.mkdirSync(outputDir, { recursive: true });
 
@@ -227,7 +228,7 @@ async function buildQuestionBank(options = {}) {
       .filter((q) => q.skill === 'spatial' && q.visualHash)
       .map((q) => q.visualHash);
 
-    const { questions: spatialGenerated } = await generateSpatial({
+    const { questions: spatialGenerated } = await runSpatial({
       count: String(spatialDeficits.reduce((s, d) => s + d.missing, 0)),
       output: outputDir,
       'images-dir': imagesDir,

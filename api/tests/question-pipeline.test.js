@@ -652,6 +652,48 @@ describe('Question Generation Pipeline, Validation, Verification & Non-Destructi
             return out;
           },
           verifyQuantBatch: async (qs) => qs, // Pass through cleanly
+          generateSpatialBatch: async ({ slots }) => {
+            const questions = [];
+            let sIdx = 0;
+            for (const slot of slots) {
+              for (let i = 0; i < slot.count; i++) {
+                sIdx++;
+                questions.push({
+                  text: `Mock spatial ${slot.conceptId} L${slot.level} #${sIdx}?`,
+                  type: 'spatial',
+                  skill: 'spatial',
+                  conceptId: slot.conceptId,
+                  difficulty: Math.min(1400, 820 + slot.level * 100 + i),
+                  explanation: 'Matches transformed orientation.',
+                  imagePath: `/assets/spatial/mock_${sIdx}.png`,
+                  imageOptions: [
+                    `/assets/spatial/mock_${sIdx}_a.png`,
+                    `/assets/spatial/mock_${sIdx}_b.png`,
+                    `/assets/spatial/mock_${sIdx}_c.png`,
+                    `/assets/spatial/mock_${sIdx}_d.png`,
+                  ],
+                  correctImageIndex: sIdx % 4,
+                  visualHash: `hash_${slot.conceptId}_${sIdx}`,
+                  strategyTip: 'Track an asymmetric marker across steps.',
+                  hintLevels: {
+                    level1: 'Locate an asymmetric landmark.',
+                    level2: 'Apply the transformation step.',
+                    level3: 'Check handedness and orientation.',
+                  },
+                  wrongAnswerExplanations: {
+                    0: 'Wrong transform.',
+                    1: 'Wrong transform.',
+                    2: 'Wrong transform.',
+                    3: 'Wrong transform.',
+                  },
+                  parTimeSeconds: 35,
+                  active: true,
+                });
+                delete questions[questions.length - 1].wrongAnswerExplanations[String(sIdx % 4)];
+              }
+            }
+            return { questions };
+          },
         });
 
         expect(llmCalls).toBeGreaterThan(0);

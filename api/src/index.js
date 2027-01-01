@@ -12,6 +12,7 @@ const redis = require('./config/redis');
 const { initQueue, registerRepeatableJobs, closeQueue } = require('./config/queue');
 const { initWorkerHandlers } = require('./services/workerHandlers');
 const { initBattleEngine } = require('./services/battleEngine');
+const { retryPendingSprintEffects } = require('./services/sprintEffects');
 const authMiddleware = require('./middleware/auth');
 
 // Route imports
@@ -91,6 +92,13 @@ async function start() {
     if (!process.env.CORS_ORIGINS) throw new Error('CORS_ORIGINS is required in production');
   }
   await connectDB();
+  void retryPendingSprintEffects().catch((err) => {
+    console.warn('[SprintEffects] Startup retry failed:', err.message);
+  });
+  const effectsTimer = setInterval(() => {
+    void retryPendingSprintEffects().catch(() => {});
+  }, 60_000);
+  if (typeof effectsTimer.unref === 'function') effectsTimer.unref();
 
   // Initialize BullMQ Queue & Worker Handlers
   initQueue();
