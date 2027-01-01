@@ -1,0 +1,1247 @@
+[
+  {
+    "itemId": "quantitative-01",
+    "revision": 1,
+    "source": "Aptitude Trainer · original practice",
+    "reviewedAt": "2027-01-01",
+    "active": true,
+    "skill": "quantitative",
+    "text": "If 2x + 15 = 235, what is x?",
+    "explanation": "Subtracting 15 gives 2x = 220. Dividing by 2 gives x = 110.",
+    "difficulty": 860,
+    "strategyTip": "Translate each condition into an equation, then check your result against the original values.",
+    "hintLevels": {
+      "level1": "Undo the addition first.",
+      "level2": "Subtract 15 from both sides.",
+      "level3": "The remaining equation is 2x = 220."
+    },
+    "conceptId": "algebra-ratios",
+    "parTimeSeconds": 60,
+    "type": "mcq",
+    "options": [
+      "2",
+      "105",
+      "110",
+      "115"
+    ],
+    "correctOptionIndex": 2,
+    "wrongAnswerExplanations": {
+      "A": "2 is the coefficient of x.",
+      "B": "With x = 105 the left side is 225.",
+      "D": "With x = 115 the left side is 245."
+    }
+  },
+  {
+    "itemId": "quantitative-02",
+    "revision": 1,
+    "source": "Aptitude Trainer · original practice",
+    "reviewedAt": "2027-01-01",
+    "active": true,
+    "skill": "quantitative",
+    "text": "Solve 4(x + 3) = 12 for x.",
+    "explanation": "Divide both sides by 4 to get x + 3 = 3. Subtracting 3 gives zero.",
+    "difficulty": 900,
+    "strategyTip": "Translate each condition into an equation, then check your result against the original values.",
+    "hintLevels": {
+      "level1": "Remove the outer multiplication first.",
+      "level2": "Divide 12 by 4.",
+      "level3": "What must you add to 3 to leave it unchanged?"
+    },
+    "conceptId": "algebra-ratios",
+    "parTimeSeconds": 60,
+    "type": "numerical",
+    "correctAnswer": 0,
+    "tolerance": 0,
+    "wrongAnswerExplanations": {}
+  },
+  {
+    "itemId": "quantitative-03",
+    "revision": 1,
+    "source": "Aptitude Trainer · original practice",
+    "reviewedAt": "2027-01-01",
+    "active": true,
+    "skill": "quantitative",
+    "text": "Flour and sugar are mixed in the mass ratio 5 : 2. How much sugar, in grams, is in 280 g of the mixture?",
+    "explanation": "There are 5 + 2 = 7 parts, each 280 ÷ 7 = 40 g. Sugar accounts for 2 parts, or 80 g.",
+    "difficulty": 950,
+    "strategyTip": "Translate each condition into an equation, then check your result against the original values.",
+    "hintLevels": {
+      "level1": "Find the total number of equal parts.",
+      "level2": "Divide 280 g into seven parts.",
+      "level3": "Sugar accounts for two of those parts."
+    },
+    "conceptId": "algebra-ratios",
+    "parTimeSeconds": 60,
+    "type": "mcq",
+    "options": [
+      "80",
+      "40",
+      "112",
+      "200"
+    ],
+    "correctOptionIndex": 0,
+    "wrongAnswerExplanations": {
+      "B": "40 g is just one part.",
+      "C": "The total is seven parts, not five.",
+      "D": "200 g is the flour mass."
+    }
+  },
+  {
+    "itemId": "quantitative-04",
+    "revision": 1,
+    "source": "Aptitude Trainer · original practice",
+    "reviewedAt": "2027-01-01",
+    "active": true,
+    "skill": "quantitative",
+    "text": "For what value of x does 3x + 11 = x − 5?",
+    "explanation": "Subtract x and 11 from both sides: 2x = −16. Hence x = −8.",
+    "difficulty": 980,
+    "strategyTip": "Translate each condition into an equation, then check your result against the original values.",
+    "hintLevels": {
+      "level1": "Gather all terms in x on one side.",
+      "level2": "Subtract x from both sides.",
+      "level3": "Subtract 11 next. The right side becomes −16."
+    },
+    "conceptId": "algebra-ratios",
+    "parTimeSeconds": 60,
+    "type": "numerical",
+    "correctAnswer": -8,
+    "tolerance": 0,
+    "wrongAnswerExplanations": {}
+  },
+  {
+    "itemId": "quantitative-05",
+    "revision": 1,
+    "source": "Aptitude Trainer · original practice",
+    "reviewedAt": "2027-01-01",
+    "active": true,
+    "skill": "quantitative",
+    "text": "If 3a = 5b and a and b are positive, which ratio equals (a + b) : (a − b)?",
+    "explanation": "Take a = 5k and b = 3k. Then (a + b) : (a − b) = 8k : 2k = 4 : 1.",
+    "difficulty": 1020,
+    "strategyTip": "Translate each condition into an equation, then check your result against the original values.",
+    "hintLevels": {
+      "level1": "First isolate a divided by b.",
+      "level2": "The ratio a : b is 5 : 3.",
+      "level3": "Compute the sum and difference of 5 and 3."
+    },
+    "conceptId": "algebra-ratios",
+    "parTimeSeconds": 60,
+    "type": "mcq",
+    "options": [
+      "3 : 5",
+      "5 : 3",
+      "1 : 4",
+      "4 : 1"
+    ],
+    "correctOptionIndex": 3,
+    "wrongAnswerExplanations": {
+      "A": "This is b : a.",
+      "B": "This is a : b.",
+      "C": "This reverses the requested terms."
+    }
+  },
+  {
+    "itemId": "quantitative-06",
+    "revision": 1,
+    "source": "Aptitude Trainer · original practice",
+    "reviewedAt": "2027-01-01",
+    "active": true,
+    "skill": "quantitative",
+    "text": "Two pens and three identical notebooks cost ₹99. Each pen costs ₹12. What does one notebook cost, in rupees?",
+    "explanation": "Both pens cost ₹24. The three notebooks cost ₹99 − ₹24 = ₹75, so each costs ₹25.",
+    "difficulty": 1070,
+    "strategyTip": "Translate each condition into an equation, then check your result against the original values.",
+    "hintLevels": {
+      "level1": "Separate the two types of item.",
+      "level2": "Remove the cost of both pens.",
+      "level3": "The remaining ₹75 covers three equal prices."
+    },
+    "conceptId": "algebra-ratios",
+    "parTimeSeconds": 60,
+    "type": "numerical",
+    "correctAnswer": 25,
+    "tolerance": 0,
+    "wrongAnswerExplanations": {}
+  },
+  {
+    "itemId": "quantitative-07",
+    "revision": 1,
+    "source": "Aptitude Trainer · original practice",
+    "reviewedAt": "2027-01-01",
+    "active": true,
+    "skill": "quantitative",
+    "text": "A positive number plus its reciprocal is 5/2. What is the smaller possible value of the number?",
+    "explanation": "Multiplying by 2x gives 2x² − 5x + 2 = 0, or (2x − 1)(x − 2) = 0. The smaller root is 0.5.",
+    "difficulty": 1120,
+    "strategyTip": "Translate each condition into an equation, then check your result against the original values.",
+    "hintLevels": {
+      "level1": "Write the expression as x + 1/x.",
+      "level2": "Multiply both sides by 2x.",
+      "level3": "Factor the resulting quadratic as (2x − 1)(x − 2)."
+    },
+    "conceptId": "algebra-ratios",
+    "parTimeSeconds": 60,
+    "type": "numerical",
+    "correctAnswer": 0.5,
+    "tolerance": 0,
+    "wrongAnswerExplanations": {}
+  },
+  {
+    "itemId": "quantitative-08",
+    "revision": 1,
+    "source": "Aptitude Trainer · original practice",
+    "reviewedAt": "2027-01-01",
+    "active": true,
+    "skill": "quantitative",
+    "text": "A : B = 2 : 3 and B : C = 5 : 7. If A + B + C = 184, what is C?",
+    "explanation": "Scale both ratios so B is 15 parts: A : B : C = 10 : 15 : 21. One part is 184 ÷ 46 = 4, so C = 84.",
+    "difficulty": 1160,
+    "strategyTip": "Translate each condition into an equation, then check your result against the original values.",
+    "hintLevels": {
+      "level1": "Use the same number of parts for B in both ratios.",
+      "level2": "Scale B to 15 parts.",
+      "level3": "There are 10 + 15 + 21 parts in all."
+    },
+    "conceptId": "algebra-ratios",
+    "parTimeSeconds": 60,
+    "type": "mcq",
+    "options": [
+      "60",
+      "84",
+      "40",
+      "92"
+    ],
+    "correctOptionIndex": 1,
+    "wrongAnswerExplanations": {
+      "A": "60 is the value of B.",
+      "C": "40 is the value of A.",
+      "D": "C is less than half because 21 is less than 23 of the 46 parts."
+    }
+  },
+  {
+    "itemId": "quantitative-09",
+    "revision": 1,
+    "source": "Aptitude Trainer · original practice",
+    "reviewedAt": "2027-01-01",
+    "active": true,
+    "skill": "quantitative",
+    "text": "The sum of two positive numbers is 51. After adding 3 to each, their ratio becomes 8 : 11. What was the smaller number originally?",
+    "explanation": "After both increases the sum is 57. Each of 19 parts is 3, so the smaller new number is 24. Its original value was 24 − 3 = 21.",
+    "difficulty": 1210,
+    "strategyTip": "Translate each condition into an equation, then check your result against the original values.",
+    "hintLevels": {
+      "level1": "Work with the sum after the increases.",
+      "level2": "Both numbers increase, so add 6 to the original sum.",
+      "level3": "Find 8 of the 19 parts, then reverse the increase."
+    },
+    "conceptId": "algebra-ratios",
+    "parTimeSeconds": 60,
+    "type": "numerical",
+    "correctAnswer": 21,
+    "tolerance": 0,
+    "wrongAnswerExplanations": {}
+  },
+  {
+    "itemId": "quantitative-10",
+    "revision": 1,
+    "source": "Aptitude Trainer · original practice",
+    "reviewedAt": "2027-01-01",
+    "active": true,
+    "skill": "quantitative",
+    "text": "A 40 L solution has acid and water in the volume ratio 3 : 5. How many litres of pure water must be added to make the ratio 1 : 3? Assume volumes add.",
+    "explanation": "Acid is 40 × 3/8 = 15 L and water is 25 L. For 1 : 3 the water must total 45 L, so 20 L must be added.",
+    "difficulty": 1280,
+    "strategyTip": "Translate each condition into an equation, then check your result against the original values.",
+    "hintLevels": {
+      "level1": "The acid volume stays fixed.",
+      "level2": "Initially three of eight parts are acid.",
+      "level3": "The final water volume must be three times the acid volume."
+    },
+    "conceptId": "algebra-ratios",
+    "parTimeSeconds": 60,
+    "type": "mcq",
+    "options": [
+      "5",
+      "15",
+      "20",
+      "45"
+    ],
+    "correctOptionIndex": 2,
+    "wrongAnswerExplanations": {
+      "A": "Adding 5 L produces 15 : 30, or 1 : 2.",
+      "B": "15 L is the acid volume.",
+      "D": "45 L is the final water volume, not the amount to add."
+    }
+  },
+  {
+    "itemId": "verbal-01",
+    "revision": 1,
+    "source": "Aptitude Trainer · original practice",
+    "reviewedAt": "2027-01-01",
+    "active": true,
+    "skill": "verbal",
+    "text": "“The guide gave a concise reply in just six words.” Which word best replaces “concise” here?",
+    "explanation": "Concise means expressing an idea in few words. The reply contains only six words.",
+    "difficulty": 860,
+    "strategyTip": "Use the surrounding action or contrast to infer the word’s meaning before looking at the options.",
+    "hintLevels": {
+      "level1": "Read the whole sentence for context.",
+      "level2": "The reply contains only six words.",
+      "level3": "Substitute each option and keep the one that preserves the meaning."
+    },
+    "conceptId": "vocabulary-synonyms",
+    "parTimeSeconds": 30,
+    "type": "mcq",
+    "options": [
+      "vague",
+      "brief",
+      "delayed",
+      "angry"
+    ],
+    "correctOptionIndex": 1,
+    "wrongAnswerExplanations": {
+      "A": "Vague means unclear, not short.",
+      "C": "Delayed concerns timing rather than length.",
+      "D": "Angry describes the speaker’s mood."
+    }
+  },
+  {
+    "itemId": "verbal-02",
+    "revision": 1,
+    "source": "Aptitude Trainer · original practice",
+    "reviewedAt": "2027-01-01",
+    "active": true,
+    "skill": "verbal",
+    "text": "“The repair is temporary; the bridge will need a permanent fix soon.” Which word best replaces “temporary” here?",
+    "explanation": "Temporary means lasting only for a limited period. The repair is contrasted with a permanent fix.",
+    "difficulty": 900,
+    "strategyTip": "Use the surrounding action or contrast to infer the word’s meaning before looking at the options.",
+    "hintLevels": {
+      "level1": "Read the whole sentence for context.",
+      "level2": "The repair is contrasted with a permanent fix.",
+      "level3": "Substitute each option and keep the one that preserves the meaning."
+    },
+    "conceptId": "vocabulary-synonyms",
+    "parTimeSeconds": 30,
+    "type": "mcq",
+    "options": [
+      "costly",
+      "unsafe",
+      "reliable",
+      "short-lived"
+    ],
+    "correctOptionIndex": 3,
+    "wrongAnswerExplanations": {
+      "A": "Costly refers to expense.",
+      "B": "A temporary repair need not be unsafe.",
+      "C": "Reliable describes dependability, not duration."
+    }
+  },
+  {
+    "itemId": "verbal-03",
+    "revision": 1,
+    "source": "Aptitude Trainer · original practice",
+    "reviewedAt": "2027-01-01",
+    "active": true,
+    "skill": "verbal",
+    "text": "“During the drought, water was scarce and families had to ration it.” Which word best replaces “scarce” here?",
+    "explanation": "Scarce means in short supply. Rationing indicates that there is not enough for everyone’s usual needs.",
+    "difficulty": 950,
+    "strategyTip": "Use the surrounding action or contrast to infer the word’s meaning before looking at the options.",
+    "hintLevels": {
+      "level1": "Read the whole sentence for context.",
+      "level2": "Rationing indicates that there is not enough for everyone’s usual needs.",
+      "level3": "Substitute each option and keep the one that preserves the meaning."
+    },
+    "conceptId": "vocabulary-synonyms",
+    "parTimeSeconds": 30,
+    "type": "mcq",
+    "options": [
+      "limited",
+      "polluted",
+      "abundant",
+      "free"
+    ],
+    "correctOptionIndex": 0,
+    "wrongAnswerExplanations": {
+      "B": "Polluted describes quality, not quantity.",
+      "C": "Abundant means plentiful, the opposite.",
+      "D": "Free describes price, not supply."
+    }
+  },
+  {
+    "itemId": "verbal-04",
+    "revision": 1,
+    "source": "Aptitude Trainer · original practice",
+    "reviewedAt": "2027-01-01",
+    "active": true,
+    "skill": "verbal",
+    "text": "“Her meticulous notes recorded even the smallest changes in temperature.” Which word best replaces “meticulous” here?",
+    "explanation": "Meticulous means showing great attention to detail. Even the smallest changes were recorded.",
+    "difficulty": 980,
+    "strategyTip": "Use the surrounding action or contrast to infer the word’s meaning before looking at the options.",
+    "hintLevels": {
+      "level1": "Read the whole sentence for context.",
+      "level2": "Even the smallest changes were recorded.",
+      "level3": "Substitute each option and keep the one that preserves the meaning."
+    },
+    "conceptId": "vocabulary-synonyms",
+    "parTimeSeconds": 30,
+    "type": "mcq",
+    "options": [
+      "hurried",
+      "casual",
+      "careful",
+      "unrelated"
+    ],
+    "correctOptionIndex": 2,
+    "wrongAnswerExplanations": {
+      "A": "Hurried describes speed.",
+      "B": "Casual suggests little attention to detail.",
+      "D": "Unrelated describes relevance."
+    }
+  },
+  {
+    "itemId": "verbal-05",
+    "revision": 1,
+    "source": "Aptitude Trainer · original practice",
+    "reviewedAt": "2027-01-01",
+    "active": true,
+    "skill": "verbal",
+    "text": "“The council voted to defer the decision until the next meeting.” Which word best replaces “defer” here?",
+    "explanation": "To defer a decision is to put it off until later. The council specifies a later meeting.",
+    "difficulty": 1020,
+    "strategyTip": "Use the surrounding action or contrast to infer the word’s meaning before looking at the options.",
+    "hintLevels": {
+      "level1": "Read the whole sentence for context.",
+      "level2": "The council specifies a later meeting.",
+      "level3": "Substitute each option and keep the one that preserves the meaning."
+    },
+    "conceptId": "vocabulary-synonyms",
+    "parTimeSeconds": 30,
+    "type": "mcq",
+    "options": [
+      "cancel",
+      "postpone",
+      "announce",
+      "defend"
+    ],
+    "correctOptionIndex": 1,
+    "wrongAnswerExplanations": {
+      "A": "Cancel means abandon rather than delay.",
+      "C": "Announce means make public.",
+      "D": "Defend means support against criticism."
+    }
+  },
+  {
+    "itemId": "verbal-06",
+    "revision": 1,
+    "source": "Aptitude Trainer · original practice",
+    "reviewedAt": "2027-01-01",
+    "active": true,
+    "skill": "verbal",
+    "text": "“The two reports were consistent: neither contradicted the other.” Which word best replaces “consistent” here?",
+    "explanation": "Consistent reports agree with one another. Both accounts can be true at the same time.",
+    "difficulty": 1070,
+    "strategyTip": "Use the surrounding action or contrast to infer the word’s meaning before looking at the options.",
+    "hintLevels": {
+      "level1": "Read the whole sentence for context.",
+      "level2": "Both accounts can be true at the same time.",
+      "level3": "Substitute each option and keep the one that preserves the meaning."
+    },
+    "conceptId": "vocabulary-synonyms",
+    "parTimeSeconds": 30,
+    "type": "mcq",
+    "options": [
+      "compatible",
+      "lengthy",
+      "independent",
+      "incomplete"
+    ],
+    "correctOptionIndex": 0,
+    "wrongAnswerExplanations": {
+      "B": "Lengthy refers to size.",
+      "C": "Independent reports could still disagree.",
+      "D": "Incomplete concerns missing information."
+    }
+  },
+  {
+    "itemId": "verbal-07",
+    "revision": 1,
+    "source": "Aptitude Trainer · original practice",
+    "reviewedAt": "2027-01-01",
+    "active": true,
+    "skill": "verbal",
+    "text": "“Better insulation can mitigate the effects of extreme heat indoors.” Which word best replaces “mitigate” here?",
+    "explanation": "Mitigate means to make something less severe. Insulation helps limit the harm caused by heat.",
+    "difficulty": 1120,
+    "strategyTip": "Use the surrounding action or contrast to infer the word’s meaning before looking at the options.",
+    "hintLevels": {
+      "level1": "Read the whole sentence for context.",
+      "level2": "Insulation helps limit the harm caused by heat.",
+      "level3": "Substitute each option and keep the one that preserves the meaning."
+    },
+    "conceptId": "vocabulary-synonyms",
+    "parTimeSeconds": 30,
+    "type": "mcq",
+    "options": [
+      "measure",
+      "intensify",
+      "predict",
+      "reduce"
+    ],
+    "correctOptionIndex": 3,
+    "wrongAnswerExplanations": {
+      "A": "Measuring records severity without changing it.",
+      "B": "Intensify means increase severity.",
+      "C": "Predict means forecast."
+    }
+  },
+  {
+    "itemId": "verbal-08",
+    "revision": 1,
+    "source": "Aptitude Trainer · original practice",
+    "reviewedAt": "2027-01-01",
+    "active": true,
+    "skill": "verbal",
+    "text": "“The committee reached a unanimous decision, with all twelve members voting in favour.” Which word best replaces “unanimous” here?",
+    "explanation": "Unanimous means everyone is in agreement. There were no dissenting votes.",
+    "difficulty": 1160,
+    "strategyTip": "Use the surrounding action or contrast to infer the word’s meaning before looking at the options.",
+    "hintLevels": {
+      "level1": "Read the whole sentence for context.",
+      "level2": "There were no dissenting votes.",
+      "level3": "Substitute each option and keep the one that preserves the meaning."
+    },
+    "conceptId": "vocabulary-synonyms",
+    "parTimeSeconds": 30,
+    "type": "mcq",
+    "options": [
+      "tentative",
+      "controversial",
+      "undivided",
+      "unexpected"
+    ],
+    "correctOptionIndex": 2,
+    "wrongAnswerExplanations": {
+      "A": "Tentative means provisional.",
+      "B": "Controversial suggests disagreement.",
+      "D": "Unexpected concerns surprise, not agreement."
+    }
+  },
+  {
+    "itemId": "verbal-09",
+    "revision": 1,
+    "source": "Aptitude Trainer · original practice",
+    "reviewedAt": "2027-01-01",
+    "active": true,
+    "skill": "verbal",
+    "text": "“The analyst found the evidence inconclusive, so the cause remained uncertain.” Which word best replaces “inconclusive” here?",
+    "explanation": "Inconclusive evidence leaves a question unresolved. The evidence did not establish the cause.",
+    "difficulty": 1210,
+    "strategyTip": "Use the surrounding action or contrast to infer the word’s meaning before looking at the options.",
+    "hintLevels": {
+      "level1": "Read the whole sentence for context.",
+      "level2": "The evidence did not establish the cause.",
+      "level3": "Substitute each option and keep the one that preserves the meaning."
+    },
+    "conceptId": "vocabulary-synonyms",
+    "parTimeSeconds": 30,
+    "type": "mcq",
+    "options": [
+      "decisive",
+      "fabricated",
+      "indirect",
+      "inadequate to settle the issue"
+    ],
+    "correctOptionIndex": 3,
+    "wrongAnswerExplanations": {
+      "A": "Decisive is the opposite.",
+      "B": "Fabricated means invented; the evidence might be real.",
+      "C": "Indirect evidence may still establish a conclusion."
+    }
+  },
+  {
+    "itemId": "verbal-10",
+    "revision": 1,
+    "source": "Aptitude Trainer · original practice",
+    "reviewedAt": "2027-01-01",
+    "active": true,
+    "skill": "verbal",
+    "text": "“Her account was corroborated by the independent records, which matched every detail.” Which word best replaces “corroborated” here?",
+    "explanation": "To corroborate a statement is to support it with additional evidence. The separate records agree with the account in every detail.",
+    "difficulty": 1280,
+    "strategyTip": "Use the surrounding action or contrast to infer the word’s meaning before looking at the options.",
+    "hintLevels": {
+      "level1": "Read the whole sentence for context.",
+      "level2": "The separate records agree with the account in every detail.",
+      "level3": "Substitute each option and keep the one that preserves the meaning."
+    },
+    "conceptId": "vocabulary-synonyms",
+    "parTimeSeconds": 30,
+    "type": "mcq",
+    "options": [
+      "confirmed",
+      "challenged",
+      "summarised",
+      "replaced"
+    ],
+    "correctOptionIndex": 0,
+    "wrongAnswerExplanations": {
+      "B": "Challenged suggests doubt rather than support.",
+      "C": "Summarised means condensed.",
+      "D": "Replaced implies the records took the place of the account."
+    }
+  },
+  {
+    "itemId": "logical-01",
+    "revision": 1,
+    "source": "Aptitude Trainer · original practice",
+    "reviewedAt": "2027-01-01",
+    "active": true,
+    "skill": "logical",
+    "text": "All violins are instruments. All instruments in this collection are insured. Every violin mentioned is in this collection. Which conclusion must follow?",
+    "explanation": "Every violin mentioned belongs to the collection and is an instrument, so each is insured.",
+    "difficulty": 860,
+    "strategyTip": "Treat “some” as “at least one”. Do not assume that “all” works in reverse.",
+    "hintLevels": {
+      "level1": "Use only the statements given.",
+      "level2": "Trace each violin through the two larger groups.",
+      "level3": "Try to construct a counterexample to each remaining choice."
+    },
+    "conceptId": "deductive-syllogisms",
+    "parTimeSeconds": 45,
+    "type": "mcq",
+    "options": [
+      "All insured items are violins.",
+      "No violins are insured.",
+      "All the violins mentioned are insured.",
+      "Every instrument is a violin."
+    ],
+    "correctOptionIndex": 2,
+    "wrongAnswerExplanations": {
+      "A": "Other items may be insured.",
+      "B": "The collection’s insurance covers each violin.",
+      "D": "Other instruments are possible."
+    }
+  },
+  {
+    "itemId": "logical-02",
+    "revision": 1,
+    "source": "Aptitude Trainer · original practice",
+    "reviewedAt": "2027-01-01",
+    "active": true,
+    "skill": "logical",
+    "text": "Some writers are teachers. All teachers are readers. Which conclusion must follow?",
+    "explanation": "At least one writer is a teacher. That person is also a reader, proving the overlap.",
+    "difficulty": 900,
+    "strategyTip": "Treat “some” as “at least one”. Do not assume that “all” works in reverse.",
+    "hintLevels": {
+      "level1": "Use only the statements given.",
+      "level2": "Follow a person who is both a writer and a teacher.",
+      "level3": "Try to construct a counterexample to each remaining choice."
+    },
+    "conceptId": "deductive-syllogisms",
+    "parTimeSeconds": 45,
+    "type": "mcq",
+    "options": [
+      "Some writers are readers.",
+      "All writers are readers.",
+      "No writers are readers.",
+      "All readers are teachers."
+    ],
+    "correctOptionIndex": 0,
+    "wrongAnswerExplanations": {
+      "B": "Other writers might not read.",
+      "C": "The writer who teaches is also a reader.",
+      "D": "The second statement does not work in reverse."
+    }
+  },
+  {
+    "itemId": "logical-03",
+    "revision": 1,
+    "source": "Aptitude Trainer · original practice",
+    "reviewedAt": "2027-01-01",
+    "active": true,
+    "skill": "logical",
+    "text": "No metal tokens are valid passes. All blue tokens are metal tokens. Which conclusion must follow?",
+    "explanation": "Blue tokens belong to the metal group, which is disjoint from valid passes.",
+    "difficulty": 950,
+    "strategyTip": "Treat “some” as “at least one”. Do not assume that “all” works in reverse.",
+    "hintLevels": {
+      "level1": "Use only the statements given.",
+      "level2": "Apply the exclusion to a subset of the metal tokens.",
+      "level3": "Try to construct a counterexample to each remaining choice."
+    },
+    "conceptId": "deductive-syllogisms",
+    "parTimeSeconds": 45,
+    "type": "mcq",
+    "options": [
+      "All metal tokens are blue.",
+      "Some blue tokens are passes.",
+      "All passes are blue tokens.",
+      "No blue tokens are valid passes."
+    ],
+    "correctOptionIndex": 3,
+    "wrongAnswerExplanations": {
+      "A": "Some metal tokens might be red.",
+      "B": "A blue token cannot be a valid pass.",
+      "C": "A valid pass need not be blue."
+    }
+  },
+  {
+    "itemId": "logical-04",
+    "revision": 1,
+    "source": "Aptitude Trainer · original practice",
+    "reviewedAt": "2027-01-01",
+    "active": true,
+    "skill": "logical",
+    "text": "Some buses are electric. No electric vehicles use diesel. All buses are vehicles. Which conclusion must follow?",
+    "explanation": "An electric bus exists and is an electric vehicle. It therefore does not use diesel.",
+    "difficulty": 980,
+    "strategyTip": "Treat “some” as “at least one”. Do not assume that “all” works in reverse.",
+    "hintLevels": {
+      "level1": "Use only the statements given.",
+      "level2": "Follow an electric bus rather than every bus.",
+      "level3": "Try to construct a counterexample to each remaining choice."
+    },
+    "conceptId": "deductive-syllogisms",
+    "parTimeSeconds": 45,
+    "type": "mcq",
+    "options": [
+      "All buses are electric.",
+      "Some buses do not use diesel.",
+      "No buses use diesel.",
+      "Some electric buses use diesel."
+    ],
+    "correctOptionIndex": 1,
+    "wrongAnswerExplanations": {
+      "A": "Some does not imply all.",
+      "C": "Non-electric buses might use diesel.",
+      "D": "This contradicts the exclusion."
+    }
+  },
+  {
+    "itemId": "logical-05",
+    "revision": 1,
+    "source": "Aptitude Trainer · original practice",
+    "reviewedAt": "2027-01-01",
+    "active": true,
+    "skill": "logical",
+    "text": "All cedar trees in the park are marked. Some trees in the park are not marked. Which conclusion must follow?",
+    "explanation": "An unmarked park tree exists. It cannot be a cedar, because every park cedar is marked.",
+    "difficulty": 1020,
+    "strategyTip": "Treat “some” as “at least one”. Do not assume that “all” works in reverse.",
+    "hintLevels": {
+      "level1": "Use only the statements given.",
+      "level2": "Ask what an unmarked tree cannot be.",
+      "level3": "Try to construct a counterexample to each remaining choice."
+    },
+    "conceptId": "deductive-syllogisms",
+    "parTimeSeconds": 45,
+    "type": "mcq",
+    "options": [
+      "No trees in the park are cedars.",
+      "Some cedars in the park are unmarked.",
+      "Some trees in the park are not cedars.",
+      "All marked trees in the park are cedars."
+    ],
+    "correctOptionIndex": 2,
+    "wrongAnswerExplanations": {
+      "A": "There may be marked cedars.",
+      "B": "Every park cedar is marked.",
+      "D": "Other trees may also be marked."
+    }
+  },
+  {
+    "itemId": "logical-06",
+    "revision": 1,
+    "source": "Aptitude Trainer · original practice",
+    "reviewedAt": "2027-01-01",
+    "active": true,
+    "skill": "logical",
+    "text": "Some red cards are numbered. All numbered cards are laminated. No laminated card is torn. Which conclusion must follow?",
+    "explanation": "A numbered red card exists. It is laminated and therefore not torn.",
+    "difficulty": 1070,
+    "strategyTip": "Treat “some” as “at least one”. Do not assume that “all” works in reverse.",
+    "hintLevels": {
+      "level1": "Use only the statements given.",
+      "level2": "Track the numbered red cards through both later statements.",
+      "level3": "Try to construct a counterexample to each remaining choice."
+    },
+    "conceptId": "deductive-syllogisms",
+    "parTimeSeconds": 45,
+    "type": "mcq",
+    "options": [
+      "All red cards are numbered.",
+      "Some red cards are torn.",
+      "Every laminated card is numbered.",
+      "Some red cards are not torn."
+    ],
+    "correctOptionIndex": 3,
+    "wrongAnswerExplanations": {
+      "A": "Only some red cards are known to be numbered.",
+      "B": "No red card is required to be torn.",
+      "C": "Lamination need not imply numbering."
+    }
+  },
+  {
+    "itemId": "logical-07",
+    "revision": 1,
+    "source": "Aptitude Trainer · original practice",
+    "reviewedAt": "2027-01-01",
+    "active": true,
+    "skill": "logical",
+    "text": "All poets in a club are singers. Some club members are poets. All singers in the club are dancers. Which conclusion must follow?",
+    "explanation": "At least one club poet exists. That person sings and dances, so at least one club dancer is a poet.",
+    "difficulty": 1120,
+    "strategyTip": "Treat “some” as “at least one”. Do not assume that “all” works in reverse.",
+    "hintLevels": {
+      "level1": "Use only the statements given.",
+      "level2": "Begin with a club member known to be a poet.",
+      "level3": "Try to construct a counterexample to each remaining choice."
+    },
+    "conceptId": "deductive-syllogisms",
+    "parTimeSeconds": 45,
+    "type": "mcq",
+    "options": [
+      "Some dancers in the club are poets.",
+      "All dancers in the club are poets.",
+      "No club member is a dancer.",
+      "All singers in the club are poets."
+    ],
+    "correctOptionIndex": 0,
+    "wrongAnswerExplanations": {
+      "B": "Other dancers may not write poetry.",
+      "C": "At least one poet dances.",
+      "D": "The singers could include non-poets."
+    }
+  },
+  {
+    "itemId": "logical-08",
+    "revision": 1,
+    "source": "Aptitude Trainer · original practice",
+    "reviewedAt": "2027-01-01",
+    "active": true,
+    "skill": "logical",
+    "text": "No laboratory with an expired licence may operate. Some university laboratories may operate. Which conclusion must follow?",
+    "explanation": "At least one university laboratory is allowed to operate. It cannot have an expired licence.",
+    "difficulty": 1160,
+    "strategyTip": "Treat “some” as “at least one”. Do not assume that “all” works in reverse.",
+    "hintLevels": {
+      "level1": "Use only the statements given.",
+      "level2": "Examine a university laboratory that may operate.",
+      "level3": "Try to construct a counterexample to each remaining choice."
+    },
+    "conceptId": "deductive-syllogisms",
+    "parTimeSeconds": 45,
+    "type": "mcq",
+    "options": [
+      "All university laboratories may operate.",
+      "No university laboratory has an expired licence.",
+      "Some university laboratories do not have an expired licence.",
+      "Every laboratory allowed to operate belongs to a university."
+    ],
+    "correctOptionIndex": 2,
+    "wrongAnswerExplanations": {
+      "A": "Permission for some does not imply permission for all.",
+      "B": "Other university laboratories could have expired licences.",
+      "D": "Other institutions may operate laboratories."
+    }
+  },
+  {
+    "itemId": "logical-09",
+    "revision": 1,
+    "source": "Aptitude Trainer · original practice",
+    "reviewedAt": "2027-01-01",
+    "active": true,
+    "skill": "logical",
+    "text": "Some applicants are engineers. Some engineers are managers. No managers are interns. Which conclusion must follow?",
+    "explanation": "An engineer who is a manager exists and cannot be an intern. The two groups of engineers need not overlap.",
+    "difficulty": 1210,
+    "strategyTip": "Treat “some” as “at least one”. Do not assume that “all” works in reverse.",
+    "hintLevels": {
+      "level1": "Use only the statements given.",
+      "level2": "The two “some” statements may refer to different people.",
+      "level3": "Try to construct a counterexample to each remaining choice."
+    },
+    "conceptId": "deductive-syllogisms",
+    "parTimeSeconds": 45,
+    "type": "mcq",
+    "options": [
+      "Some applicants are managers.",
+      "Some engineers are not interns.",
+      "All engineers are managers.",
+      "No applicants are interns."
+    ],
+    "correctOptionIndex": 1,
+    "wrongAnswerExplanations": {
+      "A": "The manager need not be an applicant.",
+      "C": "The second premise guarantees only some.",
+      "D": "An applicant who is not a manager could be an intern."
+    }
+  },
+  {
+    "itemId": "logical-10",
+    "revision": 1,
+    "source": "Aptitude Trainer · original practice",
+    "reviewedAt": "2027-01-01",
+    "active": true,
+    "skill": "logical",
+    "text": "Every signed form is filed. No filed form is discarded. Some discarded forms are confidential. Which conclusion must follow?",
+    "explanation": "A confidential discarded form exists. Being discarded it cannot be filed, and an unfiled form cannot be signed.",
+    "difficulty": 1280,
+    "strategyTip": "Treat “some” as “at least one”. Do not assume that “all” works in reverse.",
+    "hintLevels": {
+      "level1": "Use only the statements given.",
+      "level2": "Begin with a discarded confidential form and trace the implications backwards.",
+      "level3": "Try to construct a counterexample to each remaining choice."
+    },
+    "conceptId": "deductive-syllogisms",
+    "parTimeSeconds": 45,
+    "type": "mcq",
+    "options": [
+      "Every confidential form is signed.",
+      "Some confidential forms are unsigned.",
+      "Every unsigned form is discarded.",
+      "No confidential form is filed."
+    ],
+    "correctOptionIndex": 1,
+    "wrongAnswerExplanations": {
+      "A": "The discarded confidential form cannot be signed.",
+      "C": "Unsigned forms could be retained.",
+      "D": "Other confidential forms may be filed."
+    }
+  },
+  {
+    "itemId": "spatial-01",
+    "revision": 1,
+    "source": "Aptitude Trainer · original practice",
+    "reviewedAt": "2027-01-01",
+    "active": true,
+    "skill": "spatial",
+    "text": "Rotate the grid 90° clockwise about its centre. Which diagram shows the result?",
+    "explanation": "For this transformation, the top edge moves to the right. The disc moves from the top left to the top right. The square at row 1, column 2 moves to row 2, column 3.",
+    "difficulty": 860,
+    "strategyTip": "Compare the locations of the circle and a square, counting rows from the top and columns from the left.",
+    "hintLevels": {
+      "level1": "Track the circular marker first.",
+      "level2": "The top edge moves to the right.",
+      "level3": "Check the position of one dark square as well as the circle."
+    },
+    "conceptId": "2d-rotations-mirrors",
+    "parTimeSeconds": 40,
+    "type": "spatial",
+    "imagePath": "/spatial/spatial-01-v1-prompt.png",
+    "imageOptions": [
+      "/spatial/spatial-01-v1-a.png",
+      "/spatial/spatial-01-v1-b.png",
+      "/spatial/spatial-01-v1-c.png",
+      "/spatial/spatial-01-v1-d.png"
+    ],
+    "correctImageIndex": 1,
+    "wrongAnswerExplanations": {
+      "A": "This diagram shows a 180° turn.",
+      "C": "This diagram shows a left–right reflection.",
+      "D": "This diagram shows a top–bottom reflection."
+    }
+  },
+  {
+    "itemId": "spatial-02",
+    "revision": 1,
+    "source": "Aptitude Trainer · original practice",
+    "reviewedAt": "2027-01-01",
+    "active": true,
+    "skill": "spatial",
+    "text": "Reflect the grid across its vertical centre line. Which diagram shows the result?",
+    "explanation": "For this transformation, the row stays fixed and the column reverses. The disc moves from the top right to the top left. The square at row 2, column 1 moves to row 2, column 3.",
+    "difficulty": 900,
+    "strategyTip": "Compare the locations of the circle and a square, counting rows from the top and columns from the left.",
+    "hintLevels": {
+      "level1": "Track the circular marker first.",
+      "level2": "The row stays fixed and the column reverses.",
+      "level3": "Check the position of one dark square as well as the circle."
+    },
+    "conceptId": "2d-rotations-mirrors",
+    "parTimeSeconds": 40,
+    "type": "spatial",
+    "imagePath": "/spatial/spatial-02-v1-prompt.png",
+    "imageOptions": [
+      "/spatial/spatial-02-v1-a.png",
+      "/spatial/spatial-02-v1-b.png",
+      "/spatial/spatial-02-v1-c.png",
+      "/spatial/spatial-02-v1-d.png"
+    ],
+    "correctImageIndex": 3,
+    "wrongAnswerExplanations": {
+      "A": "This diagram shows a 90° clockwise turn.",
+      "B": "This diagram shows a 180° turn.",
+      "C": "This diagram shows a top–bottom reflection."
+    }
+  },
+  {
+    "itemId": "spatial-03",
+    "revision": 1,
+    "source": "Aptitude Trainer · original practice",
+    "reviewedAt": "2027-01-01",
+    "active": true,
+    "skill": "spatial",
+    "text": "Rotate the grid 90° anticlockwise about its centre. Which diagram shows the result?",
+    "explanation": "For this transformation, the top edge moves to the left. The disc moves from the bottom right to the top right. The square at row 1, column 2 moves to row 2, column 1.",
+    "difficulty": 950,
+    "strategyTip": "Compare the locations of the circle and a square, counting rows from the top and columns from the left.",
+    "hintLevels": {
+      "level1": "Track the circular marker first.",
+      "level2": "The top edge moves to the left.",
+      "level3": "Check the position of one dark square as well as the circle."
+    },
+    "conceptId": "2d-rotations-mirrors",
+    "parTimeSeconds": 40,
+    "type": "spatial",
+    "imagePath": "/spatial/spatial-03-v1-prompt.png",
+    "imageOptions": [
+      "/spatial/spatial-03-v1-a.png",
+      "/spatial/spatial-03-v1-b.png",
+      "/spatial/spatial-03-v1-c.png",
+      "/spatial/spatial-03-v1-d.png"
+    ],
+    "correctImageIndex": 0,
+    "wrongAnswerExplanations": {
+      "B": "This diagram shows a 90° clockwise turn.",
+      "C": "This diagram shows a 180° turn.",
+      "D": "This diagram shows a top–bottom reflection."
+    }
+  },
+  {
+    "itemId": "spatial-04",
+    "revision": 1,
+    "source": "Aptitude Trainer · original practice",
+    "reviewedAt": "2027-01-01",
+    "active": true,
+    "skill": "spatial",
+    "text": "Reflect the grid across its horizontal centre line. Which diagram shows the result?",
+    "explanation": "For this transformation, the column stays fixed and the row reverses. The disc moves from the bottom left to the top left. The square at row 1, column 2 moves to row 3, column 2.",
+    "difficulty": 980,
+    "strategyTip": "Compare the locations of the circle and a square, counting rows from the top and columns from the left.",
+    "hintLevels": {
+      "level1": "Track the circular marker first.",
+      "level2": "The column stays fixed and the row reverses.",
+      "level3": "Check the position of one dark square as well as the circle."
+    },
+    "conceptId": "2d-rotations-mirrors",
+    "parTimeSeconds": 40,
+    "type": "spatial",
+    "imagePath": "/spatial/spatial-04-v1-prompt.png",
+    "imageOptions": [
+      "/spatial/spatial-04-v1-a.png",
+      "/spatial/spatial-04-v1-b.png",
+      "/spatial/spatial-04-v1-c.png",
+      "/spatial/spatial-04-v1-d.png"
+    ],
+    "correctImageIndex": 2,
+    "wrongAnswerExplanations": {
+      "A": "This diagram shows a 90° clockwise turn.",
+      "B": "This diagram shows a 90° anticlockwise turn.",
+      "D": "This diagram shows a 180° turn."
+    }
+  },
+  {
+    "itemId": "spatial-05",
+    "revision": 1,
+    "source": "Aptitude Trainer · original practice",
+    "reviewedAt": "2027-01-01",
+    "active": true,
+    "skill": "spatial",
+    "text": "Rotate the grid 180° about its centre. Which diagram shows the result?",
+    "explanation": "For this transformation, each corner moves to the opposite corner. The disc moves from the top left to the bottom right. The square at row 2, column 1 moves to row 2, column 3.",
+    "difficulty": 1020,
+    "strategyTip": "Compare the locations of the circle and a square, counting rows from the top and columns from the left.",
+    "hintLevels": {
+      "level1": "Track the circular marker first.",
+      "level2": "Each corner moves to the opposite corner.",
+      "level3": "Check the position of one dark square as well as the circle."
+    },
+    "conceptId": "2d-rotations-mirrors",
+    "parTimeSeconds": 40,
+    "type": "spatial",
+    "imagePath": "/spatial/spatial-05-v1-prompt.png",
+    "imageOptions": [
+      "/spatial/spatial-05-v1-a.png",
+      "/spatial/spatial-05-v1-b.png",
+      "/spatial/spatial-05-v1-c.png",
+      "/spatial/spatial-05-v1-d.png"
+    ],
+    "correctImageIndex": 1,
+    "wrongAnswerExplanations": {
+      "A": "This diagram shows a 90° anticlockwise turn.",
+      "C": "This diagram shows a left–right reflection.",
+      "D": "This diagram shows a top–bottom reflection."
+    }
+  },
+  {
+    "itemId": "spatial-06",
+    "revision": 1,
+    "source": "Aptitude Trainer · original practice",
+    "reviewedAt": "2027-01-01",
+    "active": true,
+    "skill": "spatial",
+    "text": "Reflect the grid across its horizontal centre line. Which diagram shows the result?",
+    "explanation": "For this transformation, the column stays fixed and the row reverses. The disc moves from the top right to the bottom right. The square at row 2, column 2 moves to row 3, column 2.",
+    "difficulty": 1070,
+    "strategyTip": "Compare the locations of the circle and a square, counting rows from the top and columns from the left.",
+    "hintLevels": {
+      "level1": "Track the circular marker first.",
+      "level2": "The column stays fixed and the row reverses.",
+      "level3": "Check the position of one dark square as well as the circle."
+    },
+    "conceptId": "2d-rotations-mirrors",
+    "parTimeSeconds": 40,
+    "type": "spatial",
+    "imagePath": "/spatial/spatial-06-v1-prompt.png",
+    "imageOptions": [
+      "/spatial/spatial-06-v1-a.png",
+      "/spatial/spatial-06-v1-b.png",
+      "/spatial/spatial-06-v1-c.png",
+      "/spatial/spatial-06-v1-d.png"
+    ],
+    "correctImageIndex": 0,
+    "wrongAnswerExplanations": {
+      "B": "This diagram shows a 90° clockwise turn.",
+      "C": "This diagram shows a 180° turn.",
+      "D": "This diagram shows a left–right reflection."
+    }
+  },
+  {
+    "itemId": "spatial-07",
+    "revision": 1,
+    "source": "Aptitude Trainer · original practice",
+    "reviewedAt": "2027-01-01",
+    "active": true,
+    "skill": "spatial",
+    "text": "Rotate the grid 90° anticlockwise about its centre. Which diagram shows the result?",
+    "explanation": "For this transformation, the top edge moves to the left. The disc moves from the bottom left to the bottom right. The square at row 1, column 3 moves to row 2, column 1.",
+    "difficulty": 1120,
+    "strategyTip": "Compare the locations of the circle and a square, counting rows from the top and columns from the left.",
+    "hintLevels": {
+      "level1": "Track the circular marker first.",
+      "level2": "The top edge moves to the left.",
+      "level3": "Check the position of one dark square as well as the circle."
+    },
+    "conceptId": "2d-rotations-mirrors",
+    "parTimeSeconds": 40,
+    "type": "spatial",
+    "imagePath": "/spatial/spatial-07-v1-prompt.png",
+    "imageOptions": [
+      "/spatial/spatial-07-v1-a.png",
+      "/spatial/spatial-07-v1-b.png",
+      "/spatial/spatial-07-v1-c.png",
+      "/spatial/spatial-07-v1-d.png"
+    ],
+    "correctImageIndex": 2,
+    "wrongAnswerExplanations": {
+      "A": "This diagram shows a 90° clockwise turn.",
+      "B": "This diagram shows a 180° turn.",
+      "D": "This diagram shows a top–bottom reflection."
+    }
+  },
+  {
+    "itemId": "spatial-08",
+    "revision": 1,
+    "source": "Aptitude Trainer · original practice",
+    "reviewedAt": "2027-01-01",
+    "active": true,
+    "skill": "spatial",
+    "text": "Rotate the grid 180° about its centre. Which diagram shows the result?",
+    "explanation": "For this transformation, each corner moves to the opposite corner. The disc moves from the bottom right to the top left. The square at row 1, column 2 moves to row 4, column 3.",
+    "difficulty": 1160,
+    "strategyTip": "Compare the locations of the circle and a square, counting rows from the top and columns from the left.",
+    "hintLevels": {
+      "level1": "Track the circular marker first.",
+      "level2": "Each corner moves to the opposite corner.",
+      "level3": "Check the position of one dark square as well as the circle."
+    },
+    "conceptId": "2d-rotations-mirrors",
+    "parTimeSeconds": 40,
+    "type": "spatial",
+    "imagePath": "/spatial/spatial-08-v1-prompt.png",
+    "imageOptions": [
+      "/spatial/spatial-08-v1-a.png",
+      "/spatial/spatial-08-v1-b.png",
+      "/spatial/spatial-08-v1-c.png",
+      "/spatial/spatial-08-v1-d.png"
+    ],
+    "correctImageIndex": 3,
+    "wrongAnswerExplanations": {
+      "A": "This diagram shows a 90° clockwise turn.",
+      "B": "This diagram shows a 90° anticlockwise turn.",
+      "C": "This diagram shows a left–right reflection."
+    }
+  },
+  {
+    "itemId": "spatial-09",
+    "revision": 1,
+    "source": "Aptitude Trainer · original practice",
+    "reviewedAt": "2027-01-01",
+    "active": true,
+    "skill": "spatial",
+    "text": "Rotate the grid 90° clockwise about its centre. Which diagram shows the result?",
+    "explanation": "For this transformation, the top edge moves to the right. The disc moves from the top left to the top right. The square at row 1, column 4 moves to row 4, column 4.",
+    "difficulty": 1210,
+    "strategyTip": "Compare the locations of the circle and a square, counting rows from the top and columns from the left.",
+    "hintLevels": {
+      "level1": "Track the circular marker first.",
+      "level2": "The top edge moves to the right.",
+      "level3": "Check the position of one dark square as well as the circle."
+    },
+    "conceptId": "2d-rotations-mirrors",
+    "parTimeSeconds": 40,
+    "type": "spatial",
+    "imagePath": "/spatial/spatial-09-v1-prompt.png",
+    "imageOptions": [
+      "/spatial/spatial-09-v1-a.png",
+      "/spatial/spatial-09-v1-b.png",
+      "/spatial/spatial-09-v1-c.png",
+      "/spatial/spatial-09-v1-d.png"
+    ],
+    "correctImageIndex": 2,
+    "wrongAnswerExplanations": {
+      "A": "This diagram shows a 180° turn.",
+      "B": "This diagram shows a left–right reflection.",
+      "D": "This diagram shows a top–bottom reflection."
+    }
+  },
+  {
+    "itemId": "spatial-10",
+    "revision": 1,
+    "source": "Aptitude Trainer · original practice",
+    "reviewedAt": "2027-01-01",
+    "active": true,
+    "skill": "spatial",
+    "text": "Reflect the grid across its vertical centre line. Which diagram shows the result?",
+    "explanation": "For this transformation, the row stays fixed and the column reverses. The disc moves from the top right to the top left. The square at row 1, column 2 moves to row 1, column 3.",
+    "difficulty": 1280,
+    "strategyTip": "Compare the locations of the circle and a square, counting rows from the top and columns from the left.",
+    "hintLevels": {
+      "level1": "Track the circular marker first.",
+      "level2": "The row stays fixed and the column reverses.",
+      "level3": "Check the position of one dark square as well as the circle."
+    },
+    "conceptId": "2d-rotations-mirrors",
+    "parTimeSeconds": 40,
+    "type": "spatial",
+    "imagePath": "/spatial/spatial-10-v1-prompt.png",
+    "imageOptions": [
+      "/spatial/spatial-10-v1-a.png",
+      "/spatial/spatial-10-v1-b.png",
+      "/spatial/spatial-10-v1-c.png",
+      "/spatial/spatial-10-v1-d.png"
+    ],
+    "correctImageIndex": 1,
+    "wrongAnswerExplanations": {
+      "A": "This diagram shows a 90° clockwise turn.",
+      "C": "This diagram shows a 180° turn.",
+      "D": "This diagram shows a top–bottom reflection."
+    }
+  }
+]

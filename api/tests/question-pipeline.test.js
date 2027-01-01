@@ -141,6 +141,13 @@ describe('Question Generation Pipeline, Validation, Verification & Non-Destructi
   });
 
   describe('Hardened Question Validator', () => {
+    test('does not label patterns as folding or projection practice', () => {
+      expect(() => makeValidSpatial(2, 5, 0)).toThrow(/Pattern/);
+      for (const concept of ['paper-folding-cuts', '3d-cube-block-projections']) {
+        expect(() => buildSpatialScaffolding(2, 5, 0, concept)).toThrow(/No reviewed/);
+      }
+    });
+
     test('accepts valid MCQ, numerical, and scaffolded spatial questions', () => {
       const batch = [
         makeValidMcq(),
@@ -157,7 +164,7 @@ describe('Question Generation Pipeline, Validation, Verification & Non-Destructi
         makeValidNumerical(),
         makeValidSpatial(0, 2, 1),
         makeValidSpatial(1, 3, 2),
-        makeValidSpatial(2, 5, 0),
+        makeValidSpatial(0, 5, 0),
       ];
 
       const { validQuestions, rejectedQuestions } = validateQuestions(batch);

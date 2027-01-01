@@ -6,6 +6,7 @@
     "dev:docker": "docker compose up",
     "dev:docker:build": "docker compose up --build",
     "lint": "concurrently \"cd api && npm run lint\" \"cd client && npm run lint\"",
+    "seed:personal": "npm run seed:personal --workspace api --",
     "seed": "cd api && npm run seed:all"
   },
   "dependencies": {

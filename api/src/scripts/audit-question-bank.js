@@ -33,6 +33,8 @@ function auditBank(
     minPerSkill = 100,
     maxPerSkill = 150,
     minPerConcept = 15,
+    concepts = ALL_CONCEPT_IDS,
+    requireAllBands = true,
     checkSpatialFiles = true,
     publicDir = path.resolve(__dirname, '../../../public/spatial'),
   } = {}
@@ -119,12 +121,12 @@ function auditBank(
     }
   }
 
-  for (const cid of ALL_CONCEPT_IDS) {
+  for (const cid of concepts) {
     const cStats = byConcept[cid];
     if (cStats.total < minPerConcept) {
       failures.push(`Concept "${cid}" count (${cStats.total}) is below minimum ${minPerConcept}`);
     }
-    if (cStats.low < 1 || cStats.mid < 1 || cStats.high < 1 || cStats.l5 < 1) {
+    if (requireAllBands && (cStats.low < 1 || cStats.mid < 1 || cStats.high < 1 || cStats.l5 < 1)) {
       failures.push(
         `Concept "${cid}" lacks full ELO band coverage (low=${cStats.low}, mid=${cStats.mid}, high=${cStats.high}, L5=${cStats.l5})`
       );
@@ -136,7 +138,7 @@ function auditBank(
     `  Skills: verbal=${bySkill.verbal}, quantitative=${bySkill.quantitative}, logical=${bySkill.logical}, spatial=${bySkill.spatial}`,
     `  ELO Bands: L1(800-919)=${byEloBand[1]}, L2(920-1039)=${byEloBand[2]}, L3(1040-1159)=${byEloBand[3]}, L4(1160-1279)=${byEloBand[4]}, L5(1280-1400)=${byEloBand[5]}, Out=${byEloBand.outOfRange}`,
     '  PATH_TOPOLOGY Concepts:',
-    ...ALL_CONCEPT_IDS.map((cid) => {
+    ...concepts.map((cid) => {
       const c = byConcept[cid];
       return `    - ${cid.padEnd(28)} total=${String(c.total).padStart(3)} (low=${c.low}, mid=${c.mid}, high=${c.high})`;
     }),
@@ -157,6 +159,24 @@ function auditBank(
     },
     reportText: lines.join('\n'),
   };
+}
+
+function auditStarter(questions) {
+  const result = auditBank(questions, {
+    minTotal: 40, maxTotal: 40, minPerSkill: 10, maxPerSkill: 10,
+    concepts: ['algebra-ratios', 'vocabulary-synonyms', 'deductive-syllogisms', '2d-rotations-mirrors'],
+    minPerConcept: 10, requireAllBands: false,
+    publicDir: path.resolve(__dirname, '../../content/spatial'),
+  });
+  for (const q of questions) {
+    if (q.type !== 'spatial') continue;
+    const paths = [q.imagePath, ...(q.imageOptions || [])];
+    if (new Set(paths).size !== 5 || paths.some(url => !url?.startsWith('/spatial/' + q.itemId + '-v' + q.revision + '-'))) {
+      result.failures.push('Expected distinct, revisioned spatial media for ' + q.itemId);
+    }
+  }
+  result.passed = result.failures.length === 0;
+  return result;
 }
 
 function loadQuestionsFromFiles(inputDir) {
@@ -181,6 +201,7 @@ async function runAuditCli(cliArgs) {
     require('util').parseArgs({
       options: {
         source: { type: 'string', default: 'db' },
+        profile: { type: 'string', default: 'full' },
         input: { type: 'string', default: 'generated' },
         min: { type: 'string', default: '400' },
         max: { type: 'string', default: '600' },
@@ -191,7 +212,9 @@ async function runAuditCli(cliArgs) {
   const maxTotal = parseInt(args.max, 10) || 600;
   let questions = [];
 
-  if (args.source === 'files') {
+  if (args.source === 'files' && args.profile === 'starter') {
+    questions = require('../../content/starter.json');
+  } else if (args.source === 'files') {
     const inputDir = resolveInputPath(args.input);
     if (!fs.existsSync(inputDir)) {
       throw new Error(`Input directory not found: ${inputDir}`);
@@ -207,7 +230,7 @@ async function runAuditCli(cliArgs) {
     }
   }
 
-  const result = auditBank(questions, { minTotal, maxTotal });
+  const result = args.profile === 'starter' ? auditStarter(questions) : auditBank(questions, { minTotal, maxTotal });
   console.log(result.reportText);
   if (!result.passed) {
     console.error('\nAudit FAILED:\n' + result.failures.map((f) => `  ✗ ${f}`).join('\n'));
@@ -230,6 +253,7 @@ if (require.main === module) {
 
 module.exports = {
   auditBank,
+  auditStarter,
   resolveSpatialAssetPath,
   loadQuestionsFromFiles,
   runAuditCli,

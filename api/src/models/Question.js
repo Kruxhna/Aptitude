@@ -3,6 +3,10 @@ const { Schema } = mongoose;
 
 const questionSchema = new Schema(
   {
+    itemId: String,
+    revision: Number,
+    source: String,
+    reviewedAt: Date,
     text: { type: String, required: true },
     type: { type: String, enum: ['mcq', 'numerical', 'spatial'], required: true },
     skill: { type: String, enum: ['verbal', 'quantitative', 'logical', 'spatial'], required: true },
@@ -72,6 +76,10 @@ questionSchema.index({ skill: 1, conceptId: 1 });
 
 // Compound index for adaptive ELO window queries scoped by skill + conceptId
 questionSchema.index({ skill: 1, conceptId: 1, difficulty: 1 });
+
+questionSchema.index({ itemId: 1, revision: 1 }, {
+  unique: true, partialFilterExpression: { itemId: { $type: 'string' } },
+});
 
 const Question = mongoose.model('Question', questionSchema);
 

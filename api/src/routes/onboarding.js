@@ -54,15 +54,16 @@ router.post('/api/onboarding/placement/start', validateBody(optionalEmptyBody), 
     }
 
     // Fetch all placement questions
-    const questions = await PlacementQuestion.find({ isPlacement: true });
-    if (questions.length === 0) {
-      return res.status(500).json({ error: 'No placement questions seeded. Run seedPlacement.js first.' });
+    const questions = await PlacementQuestion.find({ isPlacement: true, active: { $ne: false } }).sort({ _id: 1 });
+    if (questions.length !== 5) {
+      return res.status(503).json({ error: 'The diagnostic is currently unavailable.' });
     }
 
     const sessionId = `placement_${req.userId}_${Date.now()}`;
     const sessionData = {
       userId: req.userId.toString(),
       questionIds: questions.map(q => q._id.toString()),
+      questions,
       createdAt: Date.now(),
     };
 
@@ -80,7 +81,7 @@ router.post('/api/onboarding/placement/start', validateBody(optionalEmptyBody), 
  */
 router.get('/api/onboarding/placement/questions', async (req, res, next) => {
   try {
-    const questions = await PlacementQuestion.find({ isPlacement: true }).select('-correctIndex');
+    const questions = await PlacementQuestion.find({ isPlacement: true, active: { $ne: false } }).sort({ _id: 1 }).select('-correctIndex');
 
     res.json({
       questions: questions.map(q => ({
@@ -132,8 +133,8 @@ router.post('/api/onboarding/placement/submit', validateBody(placementSubmitSche
     ) {
       return res.status(400).json({ error: 'Answers must exactly match the placement session questions' });
     }
-    // 2. Fetch questions and score
-    const questions = await PlacementQuestion.find({
+    // Score the revision issued at start; older sessions only stored IDs.
+    const questions = sessionData.questions || await PlacementQuestion.find({
       _id: { $in: sessionData.questionIds },
     });
     const questionMap = {};
@@ -144,7 +145,9 @@ router.post('/api/onboarding/placement/submit', validateBody(placementSubmitSche
 
     for (const ans of answers) {
       const q = questionMap[ans.questionId];
-      if (!q) continue;
+      if (!q || ans.selectedIndex >= q.options.length) {
+        return res.status(400).json({ error: 'Select one of the issued answer options.' });
+      }
 
       const correct = ans.selectedIndex === q.correctIndex;
       formattedResponses.push({
@@ -178,7 +181,7 @@ router.post('/api/onboarding/placement/submit', validateBody(placementSubmitSche
         placementRatings,
         0, // sessionsCompleted = 0 for placement
       );
-      newRatings = engineResponse.newRatings || placementRatings;
+      newRatings = engineResponse.newRatings?.ratings || engineResponse.newRatings || placementRatings;
     } catch (engineErr) {
       // If engine is down, fall back: correct answers → +50, wrong → -50
       console.warn('Engine unavailable for placement, using fallback ELO:', engineErr.message);
@@ -191,14 +194,11 @@ router.post('/api/onboarding/placement/submit', validateBody(placementSubmitSche
     }
 
     // 4. Persist to user
-    const user = await User.findById(req.userId);
-    if (!user) {
-      return res.status(404).json({ error: 'User not found' });
-    }
-
-    user.elo = newRatings;
-    user.placementCompleted = true;
-    await user.save();
+    const user = await User.findOneAndUpdate(
+      { _id: req.userId, placementCompleted: { $ne: true } },
+      { $set: { elo: newRatings, placementCompleted: true } }
+    );
+    if (!user) return res.status(409).json({ error: 'Placement already completed or unavailable' });
     await redisClient.del(`placement:${sessionId}`);
 
     res.json({

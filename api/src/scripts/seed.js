@@ -84,6 +84,7 @@ async function seed(options = {}) {
       console.log(`Connected to MongoDB at ${uri}`);
     }
 
+    require('./personal-database').refusePersonalDatabase();
     if (isReset) {
       console.log('[seed] --reset flag detected: wiping collections');
       await Promise.all([

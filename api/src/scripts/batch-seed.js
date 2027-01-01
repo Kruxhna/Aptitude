@@ -127,11 +127,12 @@ async function seed(cliArgs) {
 
     if (shouldManageConnection) {
       await mongoose.connect(uri);
-      console.log(`Connected to MongoDB at ${uri}`);
+      console.log('Connected to MongoDB');
     } else if (args['dry-run']) {
       console.log('DRY RUN: Database will not be modified.');
     }
 
+    if (!args['dry-run']) require('./personal-database').refusePersonalDatabase();
     if (args.clear && !args['dry-run']) {
       await Question.deleteMany({});
       console.log('Cleared existing questions from DB.');

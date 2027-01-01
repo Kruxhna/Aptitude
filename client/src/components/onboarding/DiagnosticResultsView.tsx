@@ -156,6 +156,11 @@ export function DiagnosticResultsView({ results, onContinue }: DiagnosticResults
         })}
       </View>
 
+      {typeof results.skillBreakdown?.mixed?.correct === 'boolean' && (
+        <Text testID="diagnostic-card-mixed" style={[styles.subtitle, typography.label, { color: textPrimary }]}>
+          Mixed practice: {results.skillBreakdown.mixed.correct ? 'Correct ✓' : '✕ Incorrect'}
+        </Text>
+      )}
       <OnboardingButton label="Continue" variant="teal" onPress={onContinue} testID="results-continue" />
     </View>
   );

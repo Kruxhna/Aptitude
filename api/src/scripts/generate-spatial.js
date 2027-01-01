@@ -7,7 +7,6 @@ const { buildTargetQuotaMatrix, randomEloForLevel } = require('./bankConfig');
 const templates = [
   require('./spatial-templates/rotation'),
   require('./spatial-templates/reflection'),
-  require('./spatial-templates/pattern'),
 ];
 
 const OPTION_LETTERS = ['A', 'B', 'C', 'D'];
@@ -35,42 +34,21 @@ const SPATIAL_SCAFFOLDING = {
     wrongReason: (letter) =>
       `Option ${letter} rotates the figure instead of reflecting it across the indicated mirror axis.`,
   },
-  pattern: {
-    conceptId: 'paper-folding-cuts',
-    strategyTip: 'Compare consecutive tiles to isolate movement or color parity rules, then project one step ahead.',
-    hintLevels: {
-      level1: 'Compare frame 1 to frame 2, then frame 2 to frame 3 to identify the step rule.',
-      level2: 'Track each moving marker or orientation change separately across all three given frames.',
-      level3: 'Apply the frame-to-frame rule once beyond frame 3 and rule out options missing any tracked change.',
-    },
-    wrongReason: (letter) =>
-      `Option ${letter} breaks the progressive transformation rule established across frames 1 to 3.`,
-  },
-  projection: {
-    conceptId: '3d-cube-block-projections',
-    strategyTip: 'Track corner coordinates, layer parity, and orthogonal rotations independently across frames.',
-    hintLevels: {
-      level1: 'Compare consecutive views from frame 1 to frame 3 to isolate each coordinate transform.',
-      level2: 'Separate outer boundary shifts from inner layer or orientation flips before combining them.',
-      level3: 'Verify all positional and parity constraints simultaneously on the fourth projected view.',
-    },
-    wrongReason: (letter) =>
-      `Option ${letter} violates one of the spatial projection or parity constraints established across frames 1 to 3.`,
-  },
 };
 
 function resolveScaffoldingMode(tplIndex, conceptIdOverride) {
+  if (conceptIdOverride && conceptIdOverride !== '2d-rotations-mirrors') {
+    throw new Error('No reviewed spatial template for ' + conceptIdOverride);
+  }
   if (tplIndex === 0) return 'rotation';
   if (tplIndex === 1) return 'reflection';
-  if (conceptIdOverride === '3d-cube-block-projections') return 'projection';
-  return 'pattern';
+  throw new Error('Pattern sequences are not folding or projection exercises');
 }
 
 function buildSpatialScaffolding(tplIndex, diff, correctIndex, conceptIdOverride = null) {
   const mode = resolveScaffoldingMode(tplIndex, conceptIdOverride);
   const meta = SPATIAL_SCAFFOLDING[mode];
-  const conceptId =
-    conceptIdOverride || (tplIndex === 2 && diff >= 4 ? '3d-cube-block-projections' : meta.conceptId);
+  const conceptId = meta.conceptId;
 
   const wrongAnswerExplanations = {};
   OPTION_LETTERS.forEach((letter, idx) => {
@@ -140,7 +118,11 @@ async function generateSpatial(cliArgs) {
     fs.mkdirSync(imagesDir, { recursive: true });
   }
 
-  const plan = expandSpatialPlan(count, args.slots);
+  const requested = expandSpatialPlan(count, args.slots);
+  const plan = requested.filter(slot => slot.conceptId === '2d-rotations-mirrors');
+  if (plan.length !== requested.length) {
+    console.warn('Skipping unsupported folding and projection slots: ' + (requested.length - plan.length));
+  }
   console.log(`Generating ${plan.length} spatial questions across PATH_TOPOLOGY concepts...`);
 
   const finalQuestions = [];
@@ -150,11 +132,7 @@ async function generateSpatial(cliArgs) {
 
   for (let i = 0; i < plan.length; i++) {
     const { conceptId, level } = plan[i];
-    let tplIndex = 2;
-    if (conceptId === '2d-rotations-mirrors') {
-      tplIndex = mirrorCounter % 2; // alternate rotation & reflection
-      mirrorCounter++;
-    }
+    const tplIndex = mirrorCounter++ % 2;
 
     const template = templates[tplIndex];
     let generated = null;

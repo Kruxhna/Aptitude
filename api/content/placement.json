@@ -1,0 +1,97 @@
+[
+  {
+    "itemId": "placement-verbal",
+    "revision": 1,
+    "source": "Aptitude Trainer · original practice",
+    "reviewedAt": "2027-01-01",
+    "active": true,
+    "skill": "verbal",
+    "prompt": "Choose the word most nearly opposite in meaning to “ephemeral”.",
+    "options": [
+      "Permanent",
+      "Fleeting",
+      "Transient",
+      "Brief"
+    ],
+    "correctIndex": 0,
+    "explanation": "Ephemeral means short-lived; permanent means lasting.",
+    "difficulty": 5,
+    "isPlacement": true
+  },
+  {
+    "itemId": "placement-quantitative",
+    "revision": 1,
+    "source": "Aptitude Trainer · original practice",
+    "reviewedAt": "2027-01-01",
+    "active": true,
+    "skill": "quantitative",
+    "prompt": "A shopkeeper sells an item at a profit of 20% on cost. If the cost had been 10% lower and the selling price ₹18 lower, the profit would have been 25% on the new cost. What was the original cost?",
+    "options": [
+      "₹180",
+      "₹200",
+      "₹240",
+      "₹270"
+    ],
+    "correctIndex": 2,
+    "explanation": "For original cost C, 1.20C − 18 = 1.25 × 0.90C. Thus 0.075C = 18, so C = ₹240.",
+    "difficulty": 5,
+    "isPlacement": true
+  },
+  {
+    "itemId": "placement-logical",
+    "revision": 1,
+    "source": "Aptitude Trainer · original practice",
+    "reviewedAt": "2027-01-01",
+    "active": true,
+    "skill": "logical",
+    "prompt": "In a row of 40 students, Ramesh is 7th from the left and Suresh is 12th from the right. How many students are strictly between them?",
+    "options": [
+      "20",
+      "22",
+      "19",
+      "21"
+    ],
+    "correctIndex": 3,
+    "explanation": "Suresh is 40 − 12 + 1 = 29th from the left. Positions 8 through 28 contain 21 students.",
+    "difficulty": 5,
+    "isPlacement": true
+  },
+  {
+    "itemId": "placement-spatial",
+    "revision": 1,
+    "source": "Aptitude Trainer · original practice",
+    "reviewedAt": "2027-01-01",
+    "active": true,
+    "skill": "spatial",
+    "prompt": "A cube painted on all faces is cut into a 3 × 3 × 3 grid of equal cubes. How many small cubes have exactly two painted faces?",
+    "options": [
+      "8",
+      "12",
+      "6",
+      "1"
+    ],
+    "correctIndex": 1,
+    "explanation": "Each of the 12 edges contains one small cube between its corners. Only those cubes have exactly two painted faces.",
+    "difficulty": 5,
+    "isPlacement": true
+  },
+  {
+    "itemId": "placement-mixed",
+    "revision": 1,
+    "source": "Aptitude Trainer · original practice",
+    "reviewedAt": "2027-01-01",
+    "active": true,
+    "skill": "mixed",
+    "prompt": "Six people complete a project in 12 days. How many days would nine people need at the same constant individual work rate if their work adds directly?",
+    "options": [
+      "8",
+      "10",
+      "9",
+      "18"
+    ],
+    "correctIndex": 0,
+    "explanation": "The work requires 6 × 12 = 72 person-days. At nine people per day this takes 72 ÷ 9 = 8 days.",
+    "difficulty": 5,
+    "isPlacement": true
+  }
+]
