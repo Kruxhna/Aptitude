@@ -5,7 +5,8 @@ export interface PathStats {
   totalNodes: number;
   completedCount: number;
   progressPercent: number;
-  currentNodeId: string;
+  currentNodeId: string | null;
+  mixedCounts?: number[];
   currentTopic: string;
 }
 

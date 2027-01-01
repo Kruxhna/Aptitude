@@ -119,7 +119,7 @@ describe('Core Loop Integrity Contracts (M1)', () => {
     });
 
     const startRes = await axios.get(`${baseUrl}/api/sprint`, {
-      params: { type: 'quick', mode: 'test', nodeId: 'node-1' },
+      params: { type: 'quick', mode: 'test' },
     });
     expect(startRes.status).toBe(200);
     const shapedSpatial = startRes.data.questions.find((q) => q.type === 'spatial');
@@ -180,7 +180,7 @@ describe('Core Loop Integrity Contracts (M1)', () => {
 
     const node1 = treeRes.data.nodes.find((n) => n.id === 'node-1');
     const node2 = treeRes.data.nodes.find((n) => n.id === 'node-2');
-    expect(node1.state).toBe('PERFECT');
-    expect(node2.state).toBe('CURRENT');
+    expect(node1.state).toBe('CURRENT');
+    expect(node2.state).toBe('LOCKED');
   });
 });

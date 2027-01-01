@@ -358,12 +358,16 @@ export default function HomeScreen() {
   const navigateToSprint = useCallback(
     (nodeId?: string, mode: 'learn' | 'test' = 'test') => {
       setTooltipVisible(false);
+      const node = storeNodes.find(item=>item.id===nodeId);
+      if (node?.reason) return;
+      const count = node?.questionCount;
+      const type = count===5?'quick':count===15?'deep':'standard';
       router.push({
         pathname: '/sprint/[type]',
-        params: nodeId ? { type: 'standard', mode, nodeId } : { type: 'standard', mode },
+        params: nodeId ? { type, mode, nodeId } : { type, mode },
       } as any);
     },
-    [router]
+    [router,storeNodes]
   );
 
   const handleStartSprintFromCard = useCallback(

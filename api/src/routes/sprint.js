@@ -17,7 +17,7 @@ const { sprintSubmitSchema, sprintHintSchema } = require('../validation/schemas'
 const { getSeenQuestionIds } = require('../services/seenQuestions');
 const { isNodeUnlocked } = require('../services/pathProgressService');
 
-const { reportedIds } = require('../services/notebook');
+const { loadInventory, getLessonAvailability, poolFor, chooseQuestions } = require('../services/lessonInventory');
 
 const VALID_SPRINT_TYPES = new Set(['quick', 'standard', 'deep']);
 const VALID_MODES = new Set(['learn', 'test', 'battle']);
@@ -26,141 +26,6 @@ const SEEN_LIMIT = 100;
 const RECENT_SEEN_PROTECT = 15;
 function activeSprintKey(userId) {
   return `active_sprint:${userId}`;
-}
-
-function toValidObjectIds(ids = []) {
-  return ids
-    .map((id) => String(id || '').trim())
-    .filter((id) => mongoose.Types.ObjectId.isValid(id))
-    .map((id) => new mongoose.Types.ObjectId(id));
-}
-
-function orderByIds(docs, orderedIds) {
-  const indexMap = new Map(orderedIds.map((id, idx) => [String(id), idx]));
-  return [...docs].sort(
-    (a, b) => (indexMap.get(String(a._id)) ?? 0) - (indexMap.get(String(b._id)) ?? 0)
-  );
-}
-
-/**
- * Shared 5-tier graceful exhaustion selector for MongoDB fallback queries:
- *   Tier 1: Exact scope + ELO band, excluding all seen IDs
- *   Tier 2: Exact scope (all ELOs), excluding all seen IDs
- *   Tier 3: Broader scope (same skill or active), excluding all seen IDs
- *   Tier 4: Recycle oldest-seen first (protects recent seen window while avoiding empty pools)
- *   Tier 5: Last resort (exclude only current-sprint selections so requests never return [])
- */
-async function fillQuestionsWithGracefulExhaustion({
-  targetCount,
-  existingQuestions = [],
-  seenIds = [],
-  activeIds = [],
-  excluded = [],
-  nodeFilter = null,
-  userElo = {},
-}) {
-  const selected = [...existingQuestions];
-  const currentSelectedIds = () => new Set(selected.map((q) => String(q._id)));
-
-  let scopes;
-  if (nodeFilter) {
-    const topicValues = [...new Set([nodeFilter.conceptId, nodeFilter.topic].filter(Boolean))];
-    const rating = Number(userElo?.[nodeFilter.skill]) || 1000;
-    scopes = [];
-    if (topicValues.length > 0) {
-      const topicOr = {
-        $or: [{ conceptId: { $in: topicValues } }, { topic: { $in: topicValues } }],
-      };
-      scopes.push({
-        active: true,
-        skill: nodeFilter.skill,
-        ...topicOr,
-        difficulty: { $gte: rating - 300, $lte: rating + 300 },
-      });
-      scopes.push({
-        active: true,
-        skill: nodeFilter.skill,
-        ...topicOr,
-      });
-    }
-    scopes.push({ active: true, skill: nodeFilter.skill });
-  } else {
-    const ratings = SKILL_KEYS.map((s) => Number(userElo?.[s]) || 1000);
-    const avgRating = ratings.reduce((a, b) => a + b, 0) / ratings.length;
-    scopes = [
-      { active: true, difficulty: { $gte: avgRating - 300, $lte: avgRating + 300 } },
-      { active: true },
-    ];
-  }
-
-  const orderedExcludes = [...new Set([...activeIds, ...seenIds].map(String).filter(Boolean))];
-
-  const appendFromScope = async (scope, excludeStringIds) => {
-    if (selected.length >= targetCount) return;
-    const mergedExclude = [...new Set([...currentSelectedIds(), ...excluded, ...excludeStringIds])];
-    const ninOids = toValidObjectIds(mergedExclude);
-    const match = ninOids.length > 0 ? { ...scope, _id: { $nin: ninOids } } : { ...scope };
-    const picked = await Question.aggregate([
-      { $match: match },
-      { $sample: { size: targetCount - selected.length } },
-    ]);
-    selected.push(...picked);
-  };
-
-  // Tiers 1-3: Exclude all seen/active IDs across ordered scopes
-  for (const scope of scopes) {
-    await appendFromScope(scope, orderedExcludes);
-  }
-
-  // Tier 4: Recycle oldest-seen first strictly within each scope priority (exact topic before same skill)
-  if (selected.length < targetCount && orderedExcludes.length > 0) {
-    const recentProtected = orderedExcludes.slice(0, RECENT_SEEN_PROTECT);
-    const oldestFirstOids = toValidObjectIds([...orderedExcludes].reverse());
-
-    for (const scope of scopes) {
-      if (selected.length >= targetCount) break;
-      if (orderedExcludes.length > RECENT_SEEN_PROTECT) {
-        await appendFromScope(scope, recentProtected);
-      }
-      if (selected.length < targetCount && oldestFirstOids.length > 0) {
-        const docs = await Question.find({
-          ...scope,
-          _id: { $in: oldestFirstOids },
-        }).lean();
-        const byId = new Map(docs.map((d) => [String(d._id), d]));
-        const already = currentSelectedIds();
-        for (const oid of oldestFirstOids) {
-          if (selected.length >= targetCount) break;
-          const idStr = oid.toString();
-          const doc = byId.get(idStr);
-          if (doc && !excluded.includes(idStr) && !already.has(idStr)) {
-            selected.push(doc);
-            already.add(idStr);
-          }
-        }
-      }
-    }
-  }
-
-  // Tier 5: Last resort fallback
-  if (selected.length < targetCount) {
-    await appendFromScope(scopes[scopes.length - 1], activeIds);
-  }
-  if (selected.length === 0 || (!nodeFilter && selected.length < targetCount)) {
-    await appendFromScope({ active: true }, activeIds);
-  }
-  if (selected.length === 0 && nodeFilter) {
-    console.warn(
-      `[Sprint] Zero active questions found for skill="${nodeFilter.skill}" (nodeId="${nodeFilter.nodeId}"); falling back to general pool.`
-    );
-    await appendFromScope({ active: true }, []);
-  } else if (nodeFilter && selected.length < targetCount) {
-    console.warn(
-      `[Sprint] Sparse pool for skill="${nodeFilter.skill}" (nodeId="${nodeFilter.nodeId}"): returned ${selected.length}/${targetCount} same-skill questions.`
-    );
-  }
-
-  return selected;
 }
 
 /**
@@ -193,7 +58,14 @@ router.get('/api/sprint', async (req, res, next) => {
       return res.status(403).json({ error: 'Path node is locked', code: 'PATH_NODE_LOCKED' });
     }
 
-    const excluded = (await reportedIds(req.userId)).map(String);
+    const inventory = await loadInventory(req.userId);
+    const pool = poolFor(rawNodeId,inventory);
+    const mixed = !nodeFilter || nodeFilter.conceptId==='gate-mastery-sprint';
+    const availability = getLessonAvailability(rawNodeId,user.pathProgress,inventory);
+    // Older clients used free practice with small unversioned banks.
+    if ((rawNodeId || inventory.some(q=>q.itemId)) && !availability.availableCounts.includes(questionCount)) {
+      return res.status(422).json({code:'NO_CONTENT',error:'Not enough questions for this length. Choose another lesson or length.',...availability});
+    }
     const recentSeenIds = await getSeenQuestionIds(req.userId, { limit: SEEN_LIMIT });
     let activeSprintIds = [];
     try {
@@ -211,10 +83,10 @@ router.get('/api/sprint', async (req, res, next) => {
     ].slice(0, SEEN_LIMIT);
 
     // 2. Call adaptive engine if in ELO-tracked mode, then run graceful fallback as needed
-    let questions = [];
+    let preferred = [];
 
     if (modeConfig.updateElo) {
-      const engineOptions = nodeFilter
+      const engineOptions = !mixed
         ? {
             skillFilter: nodeFilter.skill,
             conceptId: nodeFilter.conceptId,
@@ -232,24 +104,13 @@ router.get('/api/sprint', async (req, res, next) => {
         Object.keys(engineOptions).length > 0 ? engineOptions : undefined
       );
 
-      if (engineResponse.questionIds && engineResponse.questionIds.length > 0) {
-        const fetched = await Question.find({ active:true, _id: { $in: engineResponse.questionIds, $nin:excluded } }).lean();
-        questions = orderByIds(fetched, engineResponse.questionIds);
-      }
+      preferred = engineResponse.questionIds || [];
     }
-
-    if (questions.length < questionCount) {
-      questions = await fillQuestionsWithGracefulExhaustion({
-        targetCount: questionCount,
-        existingQuestions: questions,
-        seenIds: recentSeenIds,
-        activeIds: activeSprintIds,
-        excluded,
-        nodeFilter,
-        userElo: user.elo,
-      });
-    }
-
+    const ids = chooseQuestions({pool,seenIds:seenQuestionIds,preferred,elo:user.elo,count:questionCount,mixed});
+    const docs = await Question.find({active:true,_id:{$in:ids}}).lean();
+    const byId = new Map(docs.map(q=>[String(q._id),q]));
+    const questions = ids.map(id=>byId.get(String(id)));
+    if (questions.some(q=>!q)) throw failure(422,'CONTENT_CHANGED','This lesson changed. Please refresh.');
     if (!questions.length) throw failure(422, 'NO_CONTENT', 'No practice questions are available yet.');
     res.json(await issueSprint({userId:req.userId,questions,type,mode,nodeId:rawNodeId}));
   } catch (err) {

@@ -252,7 +252,7 @@ describe('Profile screen components and FloatingTabBar', () => {
     expect(html).toContain('#787CE9');
     expect(html).toContain('#666AD9');
     expect(html).toContain('#FFD15C');
-    expect(html).toContain('GATE Aptitude');
+    expect(html).toContain('Mixed practice');
     expect(html).toContain('Silver sprints');
 
     mockButtonHandlers['Start GATE Aptitude sprint challenge']?.();
@@ -301,7 +301,10 @@ describe('Profile screen components and FloatingTabBar', () => {
 
     const html = renderToStaticMarkup(
       React.createElement(ProgressPerformanceCard, {
-        history: null,
+        history: {daily:[
+          {date:'2026-06-01',sessionCount:2,activeMs:1000,xp:1},
+          {date:'2026-07-01',sessionCount:3,activeMs:1200,xp:1},
+        ]},
         progress: {
           skills: {
             verbal: { elo: 1120, score: 53 },
@@ -317,15 +320,15 @@ describe('Profile screen components and FloatingTabBar', () => {
 
     expect(html).toContain('Progress performance');
     expect(html).toContain('June');
-    expect(html).toContain('23 lessons');
-    expect(html).toContain('34 lessons');
+    expect(html).toContain('2 sprints');
+    expect(html).toContain('3 sprints');
     expect(html).toContain('#9CA3FA');
 
     mockButtonHandlers['Switch performance view, currently monthly lessons']?.();
     expect(onToggleMode).toHaveBeenCalledWith('skills');
 
-    mockButtonHandlers['July: 34 lessons']?.();
-    expect(onSelectColumn).toHaveBeenCalledWith(expect.objectContaining({ label: 'July', value: 34 }));
+    mockButtonHandlers['July: 3 sprints']?.();
+    expect(onSelectColumn).toHaveBeenCalledWith(expect.objectContaining({ label: 'July', value: 3 }));
 
     const skillCols = buildPerformanceColumns(
       null,
@@ -398,7 +401,8 @@ describe('Profile screen components and FloatingTabBar', () => {
     });
     expect(metrics.firstName).toBe('Elizabeth');
     expect(metrics.lessonsCount).toBe(5);
-    expect(metrics.studyHours).toBe(2);
+    expect(metrics.studyMinutes).toBe(0);
+    expect(buildPerformanceColumns(null,null,'months')).toEqual([]);
 
     const html = renderToStaticMarkup(React.createElement(DashboardScreen));
     expect(html).toContain('Hello, Elizabeth');
@@ -414,7 +418,7 @@ describe('Profile screen components and FloatingTabBar', () => {
     expect(mockSprintStart).toHaveBeenCalledTimes(1);
     expect(mockPush).toHaveBeenCalledWith({
       pathname: '/sprint/[type]',
-      params: { type: 'standard', nodeId: 'node-2' },
+      params: { type: 'standard', mode: 'test' },
     });
   });
 });

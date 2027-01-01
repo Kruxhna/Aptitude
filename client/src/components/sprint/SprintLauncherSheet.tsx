@@ -22,6 +22,7 @@ export interface SprintConfigControlsProps {
   durationType: SprintDurationType;
   activeTopic?: string | null;
   activeNodeId?: string | null;
+  availableCounts?: number[];
   typography?: HomeTypography;
   reducedMotion?: boolean;
   onChangeMode: (mode: SprintMode) => void;
@@ -35,6 +36,7 @@ export function SprintConfigControls({
   durationType,
   activeTopic,
   activeNodeId,
+  availableCounts = [5,10,15],
   typography = HOME_SYSTEM_TYPE,
   reducedMotion = false,
   onChangeMode,
@@ -42,6 +44,7 @@ export function SprintConfigControls({
   onLaunch,
   onOpenSkillPath,
 }: SprintConfigControlsProps) {
+  const enabled = (type:SprintDurationType)=>availableCounts.includes({quick:5,standard:10,deep:15}[type]);
   return (
     <View style={styles.controlsWrap} testID="sprint-config-controls">
       {/* Mode Segmented Control */}
@@ -83,7 +86,7 @@ export function SprintConfigControls({
 
       {/* Duration Pills */}
       <View style={styles.durationRow}>
-        {DURATION_OPTIONS.map((opt) => {
+        {DURATION_OPTIONS.filter(opt=>enabled(opt.type)).map((opt) => {
           const selected = durationType === opt.type;
           return (
             <HomeButton
@@ -121,13 +124,14 @@ export function SprintConfigControls({
       <View style={styles.actionStack}>
         <HomeButton
           reducedMotion={reducedMotion}
+          disabled={!enabled(durationType)}
           onPress={() => onLaunch(durationType, mode, activeNodeId)}
           accessibilityLabel={`Launch ${durationType} ${mode} sprint`}
           testID="launch-sprint-cta"
           style={styles.launchBtn}
         >
           <Text style={[styles.launchText, typography.heading]}>
-            {mode === 'learn' ? 'Start Guided Practice ⚡' : 'Start Ranked Sprint ⚡'}
+            {!enabled(durationType) ? 'Unavailable for this length' : mode === 'learn' ? 'Start Guided Practice ⚡' : 'Start Ranked Sprint ⚡'}
           </Text>
         </HomeButton>
 

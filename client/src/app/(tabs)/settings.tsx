@@ -50,6 +50,20 @@ export default function SettingsScreen() {
     [isDark, isHighContrast, a11yColors]
   );
 
+  const dailyGoal = useUserStore(s=>s.dailyGoal);
+  const [savingGoal,setSavingGoal] = useState(false);
+  const [goalError,setGoalError] = useState(false);
+  async function changeGoal(minutes:10|20|30) {
+    const owner = useUserStore.getState().userId;
+    setSavingGoal(true);
+    setGoalError(false);
+    try {
+      const profile = await api.updateUserProfile({dailyGoal:minutes});
+      if (owner === useUserStore.getState().userId) useUserStore.getState().setUserFromResponse({...profile});
+    } catch { setGoalError(true); }
+    finally { setSavingGoal(false); }
+  }
+
   const [sliderValue, setSliderValue] = useState(preferences.soundVolume);
 
   useEffect(() => {
@@ -188,6 +202,17 @@ export default function SettingsScreen() {
         showsVerticalScrollIndicator={false}
       >
         <View style={styles.column}>
+          <Text accessibilityRole="header" style={[typography.heading,{color:a11yColors.text}]}>Daily study goal</Text>
+          <View style={{flexDirection:'row',gap:8}}>
+            {([10,20,30] as const).map(minutes=><Pressable key={minutes} disabled={savingGoal}
+              accessibilityRole="button" accessibilityState={{selected:dailyGoal===minutes}}
+              onPress={()=>changeGoal(minutes)} style={{padding:12,flex:1,borderRadius:14,borderWidth:2,
+                borderColor:dailyGoal===minutes?a11yColors.primary:a11yColors.border}}>
+              <Text style={[typography.label,{color:a11yColors.text}]}>{minutes} min{dailyGoal===minutes?' ✓':''}</Text>
+              <Text style={[typography.body,{color:a11yColors.textSecondary}]}>{minutes*2.5} XP</Text>
+            </Pressable>)}
+          </View>
+          {goalError && <Text accessibilityRole="alert" style={{color:a11yColors.text}}>Couldn’t save. Try again.</Text>}
           {/* 1. Accessibility & Display */}
           <Text
             accessibilityRole="header"

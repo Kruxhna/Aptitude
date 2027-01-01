@@ -154,7 +154,10 @@ export interface ProgressResponse {
 }
 
 export interface HistoryResponse {
-  history?: any[];
+  history?: Record<string, {date:string;attempted:number;correct:number;accuracy:number;rating:number;avgSpeed:number}[]> | [];
+  daily?: {date:string;sessionCount:number;activeMs:number;xp:number}[];
+  today?: string;
+  topics?: {conceptId:string;attempted:number;correct:number}[];
   [key: string]: any;
 }
 
@@ -369,6 +372,9 @@ export interface PathNode {
   state: NodeState;
   eloRequirement?: number;
   xpReward?: number;
+  availableCounts?: number[];
+  unlocked?: boolean;
+  reason?: string | null;
   isBranch: boolean;
   branchParentId?: string;
   mergeTargetId?: string;
@@ -383,7 +389,8 @@ export interface PathTreeResponse {
     totalNodes: number;
     completedCount: number;
     progressPercent: number;
-    currentNodeId: string;
+    currentNodeId: string | null;
+  mixedCounts?: number[];
     currentTopic: string;
   };
 }

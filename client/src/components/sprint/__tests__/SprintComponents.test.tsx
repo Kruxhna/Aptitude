@@ -253,50 +253,33 @@ describe('Sprint Learning Plan components and state', () => {
     expect(derived.activeNodeId).toBe('n2');
     expect(derived.activeTopic).toBe('2D Rotations & Mirrors');
 
-    // Empty/offline fallback uses 78% baseline rather than 0 blank hero
+    // No invented baseline for an empty profile
     const offlineDerived = deriveSprintPlanState({ nodes: [], stats: null, progress: null });
     expect(offlineDerived.total).toBe(0);
-    expect(offlineDerived.avgProgress).toBe(78);
+    expect(offlineDerived.avgProgress).toBe(0);
 
     expect(getSprintGreetingFirstName('Elizabeth Jones')).toBe('Elizabeth');
     expect(getSprintGreetingFirstName('GATE Aspirant')).toBe('Aspirant');
   });
 
-  test('buildSprintTrendSeries aggregates skill history map and supports fallback series', () => {
-    const realSeries = buildSprintTrendSeries(
-      {
-        history: {
-          verbal: [
-            { date: '2026-12-01', accuracy: 0.5, rating: 1100 },
-            { date: '2026-12-02', accuracy: 0.7, rating: 1160 },
-            { date: '2026-12-03', accuracy: 0.8, rating: 1220 },
-          ],
-          quantitative: [
-            { date: '2026-12-01', accuracy: 0.6, rating: 1100 },
-            { date: '2026-12-02', accuracy: 0.65, rating: 1160 },
-            { date: '2026-12-03', accuracy: 0.85, rating: 1280 },
-          ],
-        } as any,
-      },
-      75
-    );
-
-    expect(realSeries.isFallback).toBe(false);
-    expect(realSeries.sessionCount).toBe(3);
-    expect(realSeries.points).toHaveLength(3);
-    expect(realSeries.points[0].value).toBe(50);
-    expect(realSeries.points[2].value).toBe(75);
-    expect(realSeries.points[2].delta).toBe(15);
-
-    const fallbackSeries = buildSprintTrendSeries({ history: [] }, 78);
-    expect(fallbackSeries.isFallback).toBe(true);
-    expect(fallbackSeries.points).toHaveLength(5);
-    expect(fallbackSeries.points[3].value).toBe(78);
+  const measured = {
+    daily:[{date:'2026-12-01',sessionCount:2,activeMs:60000,xp:10}],
+    history:{
+      verbal:[{date:'2026-12-01',attempted:5,correct:5}],
+      logical:[{date:'2026-12-01',attempted:15,correct:0}],
+    },
+  } as any;
+  test('shows even a single measured day and weights by answers, not skills',()=>{
+    const real = buildSprintTrendSeries(measured,78);
+    expect(real.sessionCount).toBe(2);
+    expect(real.points).toHaveLength(1);
+    expect(real.points[0].value).toBe(25);
+    expect(buildSprintTrendSeries(null,78).points).toEqual([]);
   });
 
   test('buildSplineSvgGeometry outputs cubic bezier paths', () => {
-    const series = buildSprintTrendSeries(null, 78);
-    const geom = buildSplineSvgGeometry(series.points, 350, 188);
+    const points = [21,47,60,58,90].map((value,i)=>({value,label:String(i),delta:null}));
+    const geom = buildSplineSvgGeometry(points,350,188);
     expect(geom.coords).toHaveLength(5);
     expect(geom.linePath).toContain('M ');
     expect(geom.linePath).toContain(' C ');
@@ -331,7 +314,7 @@ describe('Sprint Learning Plan components and state', () => {
 
   test('SprintProgressSplineChart renders spline curve, clip wash, callout badge, and period scrubbing', () => {
     const onSelectPoint = jest.fn();
-    const series = buildSprintTrendSeries(null, 78);
+    const series = buildSprintTrendSeries(measured, 78);
 
     const html = renderToStaticMarkup(
       React.createElement(SprintProgressSplineChart, {
@@ -341,12 +324,12 @@ describe('Sprint Learning Plan components and state', () => {
       })
     );
 
-    expect(html).toContain('10 sprints');
+    expect(html).toContain('2 sprints');
     expect(html).toContain('data-testid="sprint-spline-path"');
     expect(html).toContain('data-clip-path="url(#activeWashClip)"');
     expect(html).toContain('data-testid="sprint-callout-value"');
-    expect(html).toContain('78%');
-    expect(html).toContain('August');
+    expect(html).toContain('25%');
+    expect(html).toContain(series.points[0].label);
 
     mockButtonHandlers[`${series.points[0].label}: ${series.points[0].value} percent`]?.();
     expect(onSelectPoint).toHaveBeenCalledWith(series.points[0], 0);
@@ -410,7 +393,7 @@ describe('Sprint Learning Plan components and state', () => {
   test('SprintLauncherScreen renders Learning plan shell cleanly', () => {
     const html = renderToStaticMarkup(React.createElement(SprintLauncherScreen));
     expect(html).toContain('Learning plan');
-    expect(html).toContain('Average progress');
+    expect(html).toContain('Skill estimate');
     expect(html).toContain('Configure sprint');
     expect(html).toContain('Start sprint');
   });

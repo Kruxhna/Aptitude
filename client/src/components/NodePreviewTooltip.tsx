@@ -71,7 +71,7 @@ export function NodePreviewTooltip({
 
   if (!visible || !node) return null;
 
-  const locked = node.state === 'LOCKED';
+  const locked = node.state === 'LOCKED' || !!node.reason;
   const state = stateLabels[node.state];
   const cardWidth = Math.min(width - EDGE * 2, 400);
   const maxHeight = height - EDGE * 2;
@@ -96,7 +96,7 @@ export function NodePreviewTooltip({
   const metadata = [
     ['📝', `${node.questionCount} questions`],
     ['⏱️', `~${node.estimatedMinutes} min`],
-    ['⚡', `+${node.xpReward || 35} XP`],
+    ['⚡', 'XP varies'],
   ];
 
   return (
@@ -140,7 +140,7 @@ export function NodePreviewTooltip({
             )}
             {locked && (
               <Text style={[styles.note, styles.lockedNote, typography.body]}>
-                Complete previous lessons on the path to unlock this topic.
+                {node.reason || 'Complete previous lessons on the path to unlock this topic.'}
               </Text>
             )}
 

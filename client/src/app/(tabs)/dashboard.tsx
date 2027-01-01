@@ -87,39 +87,17 @@ export function deriveProfileDashboardMetrics(params: {
     skillCards.reduce((sum, s) => sum + s.elo, 0) / skillCards.length
   );
 
-  // Count distinct recorded history days across skills
-  const historyDays = new Set<string>();
-  const rawHistory = history?.history;
-  if (rawHistory && !Array.isArray(rawHistory) && typeof rawHistory === 'object') {
-    Object.values(rawHistory).forEach((list) => {
-      if (Array.isArray(list)) {
-        list.forEach((pt: any) => {
-          if (pt?.date) historyDays.add(pt.date);
-        });
-      }
-    });
-  }
-
-  const completedPathLessons = pathStats?.completedCount ?? 0;
-  const lessonsCount = completedPathLessons > 0 ? completedPathLessons : historyDays.size;
-
-  const estimatedMinutes = Math.max(
-    historyDays.size * 20,
-    completedPathLessons * 10,
-    Math.round((totalXp || 0) / 10)
-  );
-  const studyHours = Math.max(1, Math.round(estimatedMinutes / 60));
-
-  const hasUnreadNotification = achievementsCount > 0 || freezesAvailable > 0 || currentStreak === 0;
+  const lessonsCount = pathStats?.completedCount ?? 0;
+  const studyMinutes = Math.round((history?.daily ?? []).reduce((sum,day)=>sum+day.activeMs,0)/60000);
 
   return {
     firstName,
     overallMastery,
     avgElo,
     lessonsCount,
-    studyHours,
+    studyMinutes,
     skillCards,
-    hasUnreadNotification,
+    hasUnreadNotification: false,
   };
 }
 
@@ -208,8 +186,6 @@ export default function DashboardScreen() {
     ]
   );
 
-  const currentNode = pathNodes.find((n) => n.state === 'CURRENT');
-  const activeNodeId = currentNode?.id || pathStats?.currentNodeId;
   const activeLeague = leagueInfo?.currentLeague || currentLeague || 'Bronze';
 
   const handleLaunchOlympiad = useCallback(() => {
@@ -217,9 +193,9 @@ export default function DashboardScreen() {
     feedback.audio?.sprintStart?.();
     router.push({
       pathname: '/sprint/[type]',
-      params: activeNodeId ? { type: 'standard', nodeId: activeNodeId } : { type: 'standard' },
+      params: {type:'standard',mode:'test'},
     } as any);
-  }, [feedback, router, activeNodeId]);
+  }, [feedback, router]);
 
   const contentWidth = Math.min(520, Math.max(280, windowWidth - 32));
 
@@ -264,7 +240,7 @@ export default function DashboardScreen() {
                   <Path d="M13 2 4 14h7l-1 8 10-12h-7l1-8Z" fill={HOME_COLORS.olympiadBg} />
                 </Svg>
                 <Text style={[styles.progressSubText, typography.body]}>
-                  Progress: <Text style={typography.label}>{metrics.overallMastery}%</Text>
+                  Skill estimate: <Text style={typography.label}>{metrics.overallMastery}%</Text>
                 </Text>
               </View>
             </View>
@@ -318,8 +294,8 @@ export default function DashboardScreen() {
               }}
             />
             <ProfileCornerScoopCard
-              label="Hours"
-              value={metrics.studyHours}
+              label="Min · 30 days"
+              value={metrics.studyMinutes}
               surfaceColor={HOME_COLORS.lavenderSurface}
               accentColor={HOME_COLORS.lavenderAccent}
               icon="clock"
@@ -353,7 +329,7 @@ export default function DashboardScreen() {
               feedback.announce?.(
                 nextMode === 'skills'
                   ? 'Showing skill mastery breakdown'
-                  : 'Showing monthly lessons performance'
+                  : 'Sprints completed in the last 30 days'
               );
             }}
           />

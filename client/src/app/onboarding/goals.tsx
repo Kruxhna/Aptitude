@@ -79,6 +79,7 @@ export default function GoalsScreen() {
   const typography = useHomeTypography(fontFamily);
 
   const [selectedMinutes, setSelectedMinutes] = useState<10 | 20 | 30>(20);
+  const [saveError,setSaveError] = useState(false);
   const [saving, setSaving] = useState(false);
   const [showPermissionModal, setShowPermissionModal] = useState(false);
 
@@ -90,10 +91,12 @@ export default function GoalsScreen() {
 
   const handleContinue = async () => {
     setSaving(true);
+    setSaveError(false);
     try {
       await api.saveGoal(selectedMinutes);
     } catch (err) {
-      console.error('Failed to save goal:', err);
+      setSaveError(true);
+      return;
     } finally {
       setSaving(false);
     }
@@ -174,6 +177,7 @@ export default function GoalsScreen() {
         })}
       </View>
 
+      {saveError && <Text accessibilityRole="alert" style={{color:textPrimary}}>Couldn’t save your goal. Check your connection and retry.</Text>}
       <OnboardingButton
         label="Continue"
         variant="teal"

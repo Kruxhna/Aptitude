@@ -134,7 +134,7 @@ describe('Analytics Service', () => {
       });
 
       const startRes = await axios.get(`${baseUrl}/api/sprint`, {
-        params: { type: 'quick', mode: 'test', nodeId: 'node-1' },
+        params: { type: 'quick', mode: 'test' },
       });
       expect(startRes.status).toBe(200);
       const { sprintId } = startRes.data;
@@ -165,7 +165,7 @@ describe('Analytics Service', () => {
       expect(saved).toBeTruthy();
       expect(saved.sprintType).toBe('quick');
       expect(saved.mode).toBe('test');
-      expect(saved.nodeId).toBe('node-1');
+      expect(saved.nodeId).toBeNull();
       expect(saved.totalTimeMs).toBe(10000);
       expect(saved.accuracy).toBe(1);
       expect(saved.xpEarned).toBeGreaterThan(0);

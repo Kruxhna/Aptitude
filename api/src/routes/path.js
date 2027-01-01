@@ -2,7 +2,7 @@ const express = require('express');
 const router = express.Router();
 const { User, QuizSession } = require('../models');
 const { PATH_TOPOLOGY } = require('../config/pathTopology');
-const { recordVerifiedNodeCompletion } = require('../services/pathProgressService');
+const { loadInventory, getLessonAvailability } = require('../services/lessonInventory');
 
 // ─── Decay Threshold: 5 days in ms ──────────────────────────────
 const DECAY_THRESHOLD_MS = 5 * 24 * 60 * 60 * 1000;
@@ -12,7 +12,7 @@ const { calculateStability, calculateRetention, DECAY_THRESHOLD_REVIEW } = requi
 /**
  * Helper to calculate user's node states across the DAG.
  */
-function computeNodeStates(topology, userProgress, userElo) {
+function computeNodeStates(topology, userProgress, inventory) {
   const progressMap = new Map();
   if (Array.isArray(userProgress)) {
     userProgress.forEach((p) => {
@@ -21,10 +21,11 @@ function computeNodeStates(topology, userProgress, userElo) {
   }
 
   const now = new Date();
-  let currentFound = false;
+
 
   return topology.map((item, index) => {
     const progress = progressMap.get(item.id);
+    const availability = getLessonAvailability(item.id,userProgress,inventory);
     let state = 'LOCKED';
     let accuracy = progress ? progress.accuracy : null;
     let completedAt = progress ? progress.completedAt : null;
@@ -45,31 +46,15 @@ function computeNodeStates(topology, userProgress, userElo) {
       } else {
         state = 'COMPLETED';
       }
-    } else if (!currentFound) {
-      // If parent is branch or trunk
-      let canUnlock = false;
-      if (item.isBranch) {
-        // Unlocks if branch parent is completed/perfect/review
-        const parentProgress = progressMap.get(item.branchParentId);
-        canUnlock = !!parentProgress;
-      } else {
-        // Main trunk node: unlocks if all previous trunk nodes are completed
-        const prevTrunkNodes = topology.slice(0, index).filter((n) => !n.isBranch);
-        canUnlock = prevTrunkNodes.every((n) => progressMap.has(n.id));
-      }
-
-      if (canUnlock) {
-        state = 'CURRENT';
-        currentFound = true;
-      } else {
-        state = 'LOCKED';
-      }
-    } else {
-      state = 'LOCKED';
+    } else if (availability.unlocked) {
+      state = 'CURRENT';
     }
 
     return {
       ...item,
+      ...availability,
+      questionCount: availability.availableCounts.includes(item.questionCount)
+        ? item.questionCount : availability.availableCounts[0] || 0,
       state,
       accuracy,
       completedAt,
@@ -89,12 +74,14 @@ router.get('/api/path/tree', async (req, res, next) => {
     }
 
     const userProgress = Array.isArray(user.pathProgress) ? user.pathProgress : [];
-    const computedNodes = computeNodeStates(PATH_TOPOLOGY, userProgress, user.elo);
+    const inventory = await loadInventory(req.userId);
+    const computedNodes = computeNodeStates(PATH_TOPOLOGY, userProgress, inventory);
 
     const completedCount = computedNodes.filter(
       (n) => n.state === 'COMPLETED' || n.state === 'PERFECT' || n.state === 'REVIEW'
     ).length;
-    const currentNode = computedNodes.find((n) => n.state === 'CURRENT') || computedNodes[0];
+    const playable = computedNodes.filter(n => n.state==='CURRENT' && !n.reason);
+    const currentNode = playable.find(n=>!n.isBranch) || playable[0];
 
     res.json({
       nodes: computedNodes,
@@ -102,8 +89,9 @@ router.get('/api/path/tree', async (req, res, next) => {
         totalNodes: computedNodes.length,
         completedCount,
         progressPercent: Math.round((completedCount / computedNodes.length) * 100),
-        currentNodeId: currentNode?.id || 'node-1',
-        currentTopic: currentNode?.topic || 'Algebra & Ratios',
+        currentNodeId: currentNode?.id || null,
+        currentTopic: currentNode?.topic || 'Mixed practice',
+        mixedCounts: getLessonAvailability(null,userProgress,inventory).availableCounts,
       },
     });
   } catch (error) {

@@ -77,7 +77,7 @@ export function deriveSprintPlanState(params: {
     .map((s) => s?.score)
     .filter((v): v is number => typeof v === 'number' && Number.isFinite(v));
 
-  let avgProgress = 78;
+  let avgProgress = 0;
   if (validScores.length > 0) {
     avgProgress = Math.round(
       Math.max(0, Math.min(100, validScores.reduce((sum, val) => sum + val, 0) / validScores.length))
@@ -88,7 +88,8 @@ export function deriveSprintPlanState(params: {
     avgProgress = Math.max(0, Math.min(100, Math.round((completed / total) * 100)));
   }
 
-  const currentNode = nodes.find((n) => n.state === 'CURRENT') || null;
+  const available = nodes.filter(n=>n.state==='CURRENT' && !n.reason);
+  const currentNode = available.find(n=>n.id===stats?.currentNodeId) || available[0] || null;
   const activeNodeId = currentNode?.id || stats?.currentNodeId || null;
   const activeTopic = currentNode?.topic || stats?.currentTopic || null;
 
@@ -163,6 +164,12 @@ export default function SprintLauncherScreen() {
     [pathNodes, pathStats, progress]
   );
 
+  const lengths = derived.currentNode?.availableCounts ?? pathStats?.mixedCounts;
+  useEffect(()=>{
+    const count=derived.currentNode?.questionCount ?? lengths?.[0];
+    if (count) setDurationType(count===5?'quick':count===15?'deep':'standard');
+  },[derived.activeNodeId,derived.currentNode?.questionCount,lengths?.[0]]);
+
   const trendSeries = useMemo(
     () => buildSprintTrendSeries(history, derived.avgProgress),
     [history, derived.avgProgress]
@@ -213,7 +220,7 @@ export default function SprintLauncherScreen() {
 
   const handleTooltipStartSprint = useCallback(
     (node: PathNode, selectedMode?: SprintMode) => {
-      launchSprint(durationType, selectedMode ?? mode, node.id);
+      if (!node.reason) launchSprint(node.questionCount===5?'quick':node.questionCount===15?'deep':'standard',selectedMode ?? mode,node.id);
     },
     [durationType, mode, launchSprint]
   );
@@ -316,7 +323,7 @@ export default function SprintLauncherScreen() {
               <Text style={[styles.heroPercent, typography.heading]} testID="sprint-hero-percent">
                 {derived.avgProgress}%
               </Text>
-              <Text style={[styles.heroCaption, typography.body]}>Average progress</Text>
+              <Text style={[styles.heroCaption, typography.body]}>Skill estimate</Text>
             </View>
 
             <View style={styles.heroAction}>
@@ -378,7 +385,7 @@ export default function SprintLauncherScreen() {
             <SprintConfigControls
               mode={mode}
               durationType={durationType}
-              activeTopic={derived.activeTopic}
+              availableCounts={lengths} activeTopic={derived.activeTopic}
               activeNodeId={derived.activeNodeId}
               typography={typography}
               reducedMotion={reducedMotion}
@@ -402,7 +409,7 @@ export default function SprintLauncherScreen() {
         onClose={() => setLauncherSheetVisible(false)}
         mode={mode}
         durationType={durationType}
-        activeTopic={derived.activeTopic}
+        availableCounts={lengths} activeTopic={derived.activeTopic}
         activeNodeId={derived.activeNodeId}
         typography={typography}
         reducedMotion={reducedMotion}

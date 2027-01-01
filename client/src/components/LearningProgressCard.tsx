@@ -172,7 +172,8 @@ export function deriveLearningProgress(input: {
   const fraction = totalNodes > 0 ? Math.max(0, Math.min(1, completedCount / totalNodes)) : 0;
   const percent = Math.round(fraction * 100);
 
-  const currentNode = nodes.find((n) => n.state === 'CURRENT') || null;
+  const available = nodes.filter(n=>n.state==='CURRENT' && !n.reason);
+  const currentNode = available.find(n=>n.id===stats?.currentNodeId) || available[0] || null;
   const isAllComplete = totalNodes > 0 && completedCount >= totalNodes && !currentNode;
 
   let actionMode: CardActionMode = 'view-path';

@@ -39,8 +39,8 @@ export function buildPerformanceColumns(
       { id: 'logical', label: 'Logic' },
       { id: 'spatial', label: 'Spatial' },
     ];
-    return skillDefs.map((s, idx) => {
-      const score = Math.max(8, Math.round(progress?.skills?.[s.id]?.score ?? 45 + idx * 9));
+    return skillDefs.filter(s=>progress?.skills?.[s.id]?.score !== undefined).map((s, idx) => {
+      const score = Math.round(progress!.skills![s.id].score!);
       const palette = MONTH_PALETTE[idx % MONTH_PALETTE.length];
       return {
         key: s.id,
@@ -52,49 +52,14 @@ export function buildPerformanceColumns(
     });
   }
 
-  // Aggregate unique dates from history into YYYY-MM buckets
-  const monthDates = new Map<string, Set<string>>();
-  const rawHistory = history?.history;
-  if (rawHistory && !Array.isArray(rawHistory) && typeof rawHistory === 'object') {
-    Object.values(rawHistory).forEach((list) => {
-      if (!Array.isArray(list)) return;
-      list.forEach((item: any) => {
-        if (!item?.date || typeof item.date !== 'string') return;
-        const ym = item.date.slice(0, 7);
-        if (!monthDates.has(ym)) monthDates.set(ym, new Set());
-        monthDates.get(ym)!.add(item.date);
-      });
-    });
+  const months = new Map<string,number>();
+  for (const day of history?.daily ?? []) {
+    const key = day.date.slice(0,7);
+    months.set(key,(months.get(key) ?? 0)+day.sessionCount);
   }
-
-  const sortedMonths = Array.from(monthDates.keys()).sort();
-  if (sortedMonths.length >= 2) {
-    const latestThree = sortedMonths.slice(-3);
-    return latestThree.map((ym, idx) => {
-      const monthIndex = Number(ym.slice(5, 7)) - 1;
-      const count = monthDates.get(ym)!.size * 4;
-      const palette = MONTH_PALETTE[idx % MONTH_PALETTE.length];
-      return {
-        key: ym,
-        label: SHORT_MONTHS[monthIndex] || ym,
-        sublabel: `${count} lessons`,
-        value: count,
-        ...palette,
-      };
-    });
-  }
-
-  const fallbackMonths = [
-    { key: 'june', label: 'June', count: 23 },
-    { key: 'july', label: 'July', count: 34 },
-    { key: 'aug', label: 'August', count: 18 },
-  ];
-  return fallbackMonths.map((m, idx) => ({
-    key: m.key,
-    label: m.label,
-    sublabel: `${m.count} lessons`,
-    value: m.count,
-    ...MONTH_PALETTE[idx],
+  return [...months].sort(([a],[b])=>a.localeCompare(b)).map(([key,count],index)=>({
+    key,label:SHORT_MONTHS[Number(key.slice(5))-1],sublabel:count+' sprints',
+    value:count,...MONTH_PALETTE[index % MONTH_PALETTE.length],
   }));
 }
 
@@ -140,7 +105,7 @@ export function ProgressPerformanceCard({
         <HomeButton
           reducedMotion={reducedMotion}
           onPress={handleToggle}
-          accessibilityLabel={`Switch performance view, currently ${viewMode === 'months' ? 'monthly lessons' : 'skill mastery'}`}
+          accessibilityLabel={`Switch performance view, currently ${viewMode === 'months' ? 'monthly lessons' : 'skill estimate'}`}
           testID="performance-mode-toggle"
           style={styles.moreBtn}
         >
@@ -148,6 +113,7 @@ export function ProgressPerformanceCard({
         </HomeButton>
       </View>
 
+      {!columns.length && <Text style={typography.body}>Finish a sprint to see your progress.</Text>}
       {/* Top-aligned stepped horizontal ribbon blocks */}
       <View style={styles.ribbonArea}>
         <View style={styles.barsRow}>

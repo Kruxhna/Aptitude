@@ -60,88 +60,29 @@ export function buildSprintTrendSeries(
   history: HistoryResponse | null | undefined,
   avgProgress: number
 ): SplineSeriesData {
-  const safeAvg = Math.max(0, Math.min(100, Math.round(avgProgress || 0)));
-  const currentYear = String(new Date().getFullYear());
-  const rawHistory = history?.history;
-
-  const byDate = new Map<string, { scoreSum: number; count: number }>();
-
-  if (rawHistory && !Array.isArray(rawHistory) && typeof rawHistory === 'object') {
-    Object.values(rawHistory).forEach((skillPoints) => {
-      if (!Array.isArray(skillPoints)) return;
-      skillPoints.forEach((pt: any) => {
-        if (!pt?.date) return;
-        const eloScore =
-          typeof pt.rating === 'number'
-            ? Math.min(100, Math.max(0, Math.round(((pt.rating - 800) / 600) * 100)))
-            : Math.round((pt.accuracy || 0) * 100);
-        const existing = byDate.get(pt.date) || { scoreSum: 0, count: 0 };
-        existing.scoreSum += eloScore;
-        existing.count += 1;
-        byDate.set(pt.date, existing);
-      });
-    });
-  } else if (Array.isArray(rawHistory)) {
-    rawHistory.forEach((pt: any, idx: number) => {
-      const dateKey = pt?.date || `2026-01-0${idx + 1}`;
-      const score =
-        typeof pt?.score === 'number'
-          ? pt.score
-          : typeof pt?.rating === 'number'
-          ? Math.round(((pt.rating - 800) / 600) * 100)
-          : Math.round((pt?.accuracy || 0) * 100);
-      const existing = byDate.get(dateKey) || { scoreSum: 0, count: 0 };
-      existing.scoreSum += score;
-      existing.count += 1;
-      byDate.set(dateKey, existing);
-    });
+  const byDate = new Map<string,{correct:number;attempted:number}>();
+  for (const points of Object.values(history?.history ?? {})) {
+    for (const pt of points) {
+      if (!pt.date || !pt.attempted) continue;
+      const total = byDate.get(pt.date) ?? {correct:0,attempted:0};
+      total.correct += pt.correct;
+      total.attempted += pt.attempted;
+      byDate.set(pt.date,total);
+    }
   }
-
-  const sortedDates = Array.from(byDate.keys()).sort();
-  if (sortedDates.length >= 3) {
-    const sliced = sortedDates.slice(-5);
-    const points: SplinePoint[] = sliced.map((dateStr, idx) => {
-      const bucket = byDate.get(dateStr)!;
-      const value = clampPercent(bucket.scoreSum / bucket.count);
-      const prevBucket = idx > 0 ? byDate.get(sliced[idx - 1])! : null;
-      const prevValue = prevBucket ? clampPercent(prevBucket.scoreSum / prevBucket.count) : null;
-      return {
-        label: formatAxisDateLabel(dateStr),
-        value,
-        delta: prevValue !== null ? value - prevValue : null,
-      };
-    });
-    const yearMatch = sliced[sliced.length - 1]?.slice(0, 4);
-    return {
-      points,
-      sessionCount: sortedDates.length,
-      yearLabel: /^\d{4}$/.test(yearMatch) ? yearMatch : currentYear,
-      defaultActiveIndex: points.length - 1,
-      isFallback: false,
-    };
-  }
-
-  const anchor = safeAvg > 0 ? safeAvg : 78;
-  const fallbackValues = [
-    clampPercent(anchor - 16),
-    clampPercent(anchor - 4),
-    clampPercent(anchor - 26),
-    anchor,
-    clampPercent(Math.min(98, anchor + 17)),
-  ];
-  const labels = ['May', 'Jun', 'July', 'August', 'September'];
-  const points: SplinePoint[] = fallbackValues.map((value, idx) => ({
-    label: labels[idx],
-    value,
-    delta: idx > 0 ? value - fallbackValues[idx - 1] : null,
-  }));
-
+  const dates = [...byDate.keys()].sort().slice(-5);
+  const values = dates.map(date=>{
+    const day = byDate.get(date)!;
+    return clampPercent(100 * day.correct / day.attempted);
+  });
   return {
-    points,
-    sessionCount: 10,
-    yearLabel: currentYear,
-    defaultActiveIndex: 3,
-    isFallback: true,
+    points:dates.map((date,i)=>({
+      label:formatAxisDateLabel(date), value:values[i], delta:i===0?null:values[i]-values[i-1],
+    })),
+    sessionCount:(history?.daily ?? []).reduce((sum,d)=>sum+d.sessionCount,0),
+    yearLabel:'Last 30 days',
+    defaultActiveIndex: Math.max(0,dates.length-1),
+    isFallback:false,
   };
 }
 
@@ -273,6 +214,8 @@ export function SprintProgressSplineChart({
         coord.delta !== 0
     )
     .slice(0, 3);
+
+  if (!series.points.length) return <Text style={typography.body}>Complete your first sprint to see accuracy here.</Text>;
 
   const handleSelectMonth = (idx: number) => {
     setActiveIndex(idx);

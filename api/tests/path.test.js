@@ -95,7 +95,8 @@ describe('Path Topology, Topic-Matched Sprints & Idempotent Seeding', () => {
       expect(node1.state).toBe('CURRENT');
       expect(node2.state).toBe('LOCKED');
       expect(stats.completedCount).toBe(0);
-      expect(stats.currentNodeId).toBe('node-1');
+      expect(stats.currentNodeId).toBeNull();
+      expect(node1.availableCounts).toEqual([]);
 
       // Confirm GET /api/path/tree did not mutate User.pathProgress in MongoDB
       const dbUser = await User.findById(MOCK_USER_ID).lean();
@@ -214,8 +215,8 @@ describe('Path Topology, Topic-Matched Sprints & Idempotent Seeding', () => {
         pathProgress: [],
       });
 
-      const q = await Question.create({
-        text: 'If 3x = 12, what is x?',
+      const [q] = await Question.insertMany(Array.from({length:5},(_,i)=>({
+        text: i+' If 3x = 12, what is x?',
         type: 'numerical',
         skill: 'quantitative',
         topic: 'Algebra & Ratios',
@@ -223,7 +224,7 @@ describe('Path Topology, Topic-Matched Sprints & Idempotent Seeding', () => {
         explanation: 'Dividing both sides by 3 gives x = 4.',
         correctAnswer: 4,
         active: true,
-      });
+      })));
 
       jest.spyOn(engineClient, 'calculateNext').mockResolvedValue({
         questionIds: [q._id.toString()],
@@ -241,7 +242,7 @@ describe('Path Topology, Topic-Matched Sprints & Idempotent Seeding', () => {
         `${baseUrl}/api/sprint/submit`,
         {
           sprintId: startRes.data.sprintId,
-          responses: [{ questionId: q._id.toString(), answer: 4, timeMs: 3000 }],
+          responses: startRes.data.questions.map(item=>({ questionId: item.id, answer: 4, timeMs: 3000 })),
         },
         { headers: { 'Idempotency-Key': 'path-unlock-001' } }
       );
@@ -350,7 +351,7 @@ describe('Path Topology, Topic-Matched Sprints & Idempotent Seeding', () => {
       }
     });
 
-    test('gracefully falls back to same-skill questions without leaking unrelated skills', async () => {
+    test('reports a shortage rather than awarding off-topic practice', async () => {
       await User.create({
         _id: MOCK_USER_ID,
         authId: 'auth_sprint_fallback',
@@ -363,17 +364,26 @@ describe('Path Topology, Topic-Matched Sprints & Idempotent Seeding', () => {
       jest.spyOn(engineClient, 'calculateNext').mockResolvedValue({ questionIds: [], fallback: true });
 
       const res = await axios.get(`${baseUrl}/api/sprint`, {
-        params: { type: 'quick', mode: 'test', nodeId: 'node-2' },
+        params: { type:'quick',mode:'test',nodeId:'node-2' },validateStatus:()=>true,
       });
+      expect(res.status).toBe(422);
+      expect(res.data.availableCounts).toEqual([]);
+    });
 
-      expect(res.status).toBe(200);
-      expect(res.data.questions).toHaveLength(5);
-
-      // Exact-topic questions come first; remaining 3 come strictly from verbal skill
-      expect(res.data.questions[0].text).toContain('Exact Vocabulary Question');
-      expect(res.data.questions[1].text).toContain('Exact Vocabulary Question');
-      for (const q of res.data.questions) {
-        expect(q.skill).toBe('verbal');
+    test('optional branch and main lesson are both available at the advertised length',async()=>{
+      await User.create({_id:MOCK_USER_ID,authId:'branch',displayName:'Branch',
+        pathProgress:['node-1','node-2'].map(nodeId=>({nodeId,state:'COMPLETED',accuracy:1}))});
+      for(const [skill,conceptId] of [['logical','deductive-syllogisms'],['spatial','2d-rotations-mirrors']]) {
+        await Question.insertMany(Array.from({length:5},(_,i)=>({skill,conceptId,type:'numerical',text:skill+i,correctAnswer:i,explanation:'Example'})));
+      }
+      const {data:{nodes,stats}}=await axios.get(baseUrl+'/api/path/tree');
+      expect(stats.currentNodeId).toBe('node-3');
+      for (const nodeId of ['node-3','node-2-branch-spatial']) {
+        const node=nodes.find(n=>n.id===nodeId);
+        expect(node.unlocked).toBe(true);
+        expect(node.availableCounts).toEqual([5]);
+        const {data}=await axios.get(baseUrl+'/api/sprint',{params:{type:'quick',mode:'learn',nodeId}});
+        expect(data.questionCount).toBe(node.questionCount);
       }
     });
 
