@@ -6,7 +6,8 @@
     "dev:docker": "docker compose up",
     "dev:docker:build": "docker compose up --build",
     "lint": "concurrently \"cd api && npm run lint\" \"cd client && npm run lint\"",
-    "seed": "cd api && npm run seed:all"
+    "seed": "cd api && npm run seed:all",
+    "seed:personal": "npm run seed:personal --workspace api"
   },
   "dependencies": {
     "react": "19.2.3",

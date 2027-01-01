@@ -10,6 +10,10 @@ const questionSchema = new Schema(
     explanation: { type: String, required: true },
     active: { type: Boolean, default: true },
     contentHash: { type: String, unique: true, sparse: true },
+    itemId: { type: String, index: true },
+    revision: { type: Number, default: 1, min: 1 },
+    source: { type: String },
+    reviewedAt: { type: Date },
 
     // MCQ specific
     options: [{ type: String }],
@@ -72,6 +76,9 @@ questionSchema.index({ skill: 1, conceptId: 1 });
 
 // Compound index for adaptive ELO window queries scoped by skill + conceptId
 questionSchema.index({ skill: 1, conceptId: 1, difficulty: 1 });
+
+// Unique revision tracking per curated item
+questionSchema.index({ itemId: 1, revision: 1 }, { unique: true, sparse: true });
 
 const Question = mongoose.model('Question', questionSchema);
 

@@ -150,6 +150,11 @@ async function generateSpatial(cliArgs) {
 
   for (let i = 0; i < plan.length; i++) {
     const { conceptId, level } = plan[i];
+    if (conceptId === 'paper-folding-cuts' || conceptId === '3d-cube-block-projections') {
+      throw new Error(
+        `Dedicated spatial template for "${conceptId}" is not implemented yet; refusing to route it to the pattern sequence template.`
+      );
+    }
     let tplIndex = 2;
     if (conceptId === '2d-rotations-mirrors') {
       tplIndex = mirrorCounter % 2; // alternate rotation & reflection

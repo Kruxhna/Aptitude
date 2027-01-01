@@ -22,12 +22,19 @@ export interface DiagnosticResultsViewProps {
   onContinue: () => void;
 }
 
-const SKILLS: OnboardingSkillKey[] = ['verbal', 'quantitative', 'logical', 'spatial'];
+const SKILLS: Array<OnboardingSkillKey | 'mixed'> = [
+  'verbal',
+  'quantitative',
+  'logical',
+  'spatial',
+  'mixed',
+];
 
-function SkillTileIcon({ skill, color }: { skill: OnboardingSkillKey; color: string }) {
+function SkillTileIcon({ skill, color }: { skill: OnboardingSkillKey | 'mixed'; color: string }) {
+  const iconSkill = skill === 'mixed' ? 'quantitative' : skill;
   return (
     <Svg width={18} height={18} viewBox="0 0 24 24" fill="none" {...svgHiddenProps}>
-      {skill === 'verbal' && (
+      {iconSkill === 'verbal' && (
         <Path
           d="M5 5h14v10H9l-4 4V5Z"
           stroke={color}
@@ -36,14 +43,14 @@ function SkillTileIcon({ skill, color }: { skill: OnboardingSkillKey; color: str
           strokeLinejoin="round"
         />
       )}
-      {skill === 'quantitative' && (
+      {iconSkill === 'quantitative' && (
         <>
           <Rect x={4} y={13} width={4} height={7} rx={1} fill={color} />
           <Rect x={10} y={9} width={4} height={11} rx={1} fill={color} />
           <Rect x={16} y={5} width={4} height={15} rx={1} fill={color} />
         </>
       )}
-      {skill === 'logical' && (
+      {iconSkill === 'logical' && (
         <Path
           d="M9 18h6m-5 3h4M12 3a6 6 0 0 0-3.5 10.9c.7.5 1 1.2 1 2.1h5c0-.9.3-1.6 1-2.1A6 6 0 0 0 12 3Z"
           stroke={color}
@@ -52,7 +59,7 @@ function SkillTileIcon({ skill, color }: { skill: OnboardingSkillKey; color: str
           strokeLinejoin="round"
         />
       )}
-      {skill === 'spatial' && (
+      {iconSkill === 'spatial' && (
         <>
           <Path
             d="M12 3 4 7.5v9L12 21l8-4.5v-9L12 3Z"
@@ -111,9 +118,16 @@ export function DiagnosticResultsView({ results, onContinue }: DiagnosticResults
 
       <View style={styles.grid}>
         {SKILLS.map((skill) => {
-          const badge = getSkillBadge(skill);
-          const elo = Math.round(Number(results.initialElo?.[skill] ?? 1200));
+          const badge =
+            skill === 'mixed'
+              ? { label: 'Mixed', bg: '#E0F2FE', fg: '#0284C7' }
+              : getSkillBadge(skill);
+          const elo =
+            skill === 'mixed'
+              ? null
+              : Math.round(Number(results.initialElo?.[skill] ?? 1200));
           const breakdown = results.skillBreakdown?.[skill];
+          if (skill === 'mixed' && !breakdown) return null;
           const isCorrect = breakdown?.correct === true;
           const hasResult = typeof breakdown?.correct === 'boolean';
 
@@ -130,7 +144,7 @@ export function DiagnosticResultsView({ results, onContinue }: DiagnosticResults
                 {badge.label}
               </Text>
               <Text style={[styles.eloValue, typography.heading, { color: textPrimary }]}>
-                {elo}
+                {elo !== null ? elo : isCorrect ? 'Pass' : 'Review'}
               </Text>
               {hasResult ? (
                 <Text

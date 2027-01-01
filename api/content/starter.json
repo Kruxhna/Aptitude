@@ -1,0 +1,1312 @@
+[
+  {
+    "itemId": "starter-quant-01",
+    "type": "mcq",
+    "skill": "quantitative",
+    "conceptId": "algebra-ratios",
+    "topic": "Algebra & Ratios",
+    "difficulty": 880,
+    "parTimeSeconds": 45,
+    "text": "A sum of ₹120 is divided between A and B in the ratio 3 : 5. How much does A receive?",
+    "options": [
+      "₹45",
+      "₹50",
+      "₹60",
+      "₹75"
+    ],
+    "correctOptionIndex": 0,
+    "explanation": "Total parts = 3 + 5 = 8. A receives (3/8) × 120 = ₹45.",
+    "strategyTip": "Divide the total by the sum of ratio parts first to find one unit.",
+    "hintLevels": {
+      "level1": "Add the two ratio terms to find total equal parts.",
+      "level2": "One part equals ₹120 divided by 8.",
+      "level3": "Multiply the unit value by 3 for A’s share."
+    },
+    "wrongAnswerExplanations": {
+      "1": "₹50 assumes a denominator other than 8 total parts.",
+      "2": "₹60 splits ₹120 equally (1 : 1) instead of 3 : 5.",
+      "3": "₹75 is B’s share (5/8 of ₹120), not A’s."
+    },
+    "revision": 1,
+    "source": "personal-starter-v1",
+    "reviewedAt": "2027-01-01T00:00:00.000Z",
+    "active": true
+  },
+  {
+    "itemId": "starter-quant-02",
+    "type": "mcq",
+    "skill": "quantitative",
+    "conceptId": "algebra-ratios",
+    "topic": "Algebra & Ratios",
+    "difficulty": 920,
+    "parTimeSeconds": 40,
+    "text": "Solve for x: 3x + 6 = 18.",
+    "options": [
+      "2",
+      "3",
+      "4",
+      "6"
+    ],
+    "correctOptionIndex": 2,
+    "explanation": "Subtract 6 from both sides: 3x = 12. Divide by 3: x = 4.",
+    "strategyTip": "Undo addition/subtraction before undoing multiplication/division.",
+    "hintLevels": {
+      "level1": "Move the constant +6 to the right-hand side.",
+      "level2": "3x equals 18 minus 6.",
+      "level3": "Divide 12 by 3 to isolate x."
+    },
+    "wrongAnswerExplanations": {
+      "0": "x = 2 gives 3(2) + 6 = 12, not 18.",
+      "1": "x = 3 gives 3(3) + 6 = 15, not 18.",
+      "3": "x = 6 forgets to subtract 6 before dividing 18 by 3."
+    },
+    "revision": 1,
+    "source": "personal-starter-v1",
+    "reviewedAt": "2027-01-01T00:00:00.000Z",
+    "active": true
+  },
+  {
+    "itemId": "starter-quant-03",
+    "type": "mcq",
+    "skill": "quantitative",
+    "conceptId": "algebra-ratios",
+    "topic": "Algebra & Ratios",
+    "difficulty": 960,
+    "parTimeSeconds": 45,
+    "text": "If 5x + 5 = 30, what is the value of x?",
+    "options": [
+      "4",
+      "5",
+      "6",
+      "7"
+    ],
+    "correctOptionIndex": 1,
+    "explanation": "5x = 30 − 5 = 25, so x = 25 / 5 = 5.",
+    "strategyTip": "Isolate the variable term cleanly, then divide by its coefficient.",
+    "hintLevels": {
+      "level1": "Subtract 5 from both sides.",
+      "level2": "You are left with 5x = 25.",
+      "level3": "Divide 25 by 5."
+    },
+    "wrongAnswerExplanations": {
+      "0": "5(4) + 5 = 25, which is 5 too low.",
+      "2": "x = 6 ignores the +5 constant term.",
+      "3": "5(7) + 5 = 40, which exceeds 30."
+    },
+    "revision": 1,
+    "source": "personal-starter-v1",
+    "reviewedAt": "2027-01-01T00:00:00.000Z",
+    "active": true
+  },
+  {
+    "itemId": "starter-quant-04",
+    "type": "mcq",
+    "skill": "quantitative",
+    "conceptId": "algebra-ratios",
+    "topic": "Algebra & Ratios",
+    "difficulty": 1080,
+    "parTimeSeconds": 60,
+    "text": "If a : b = 5 : 3, find the value of (2a + 3b) / (2a − 3b).",
+    "options": [
+      "11",
+      "15",
+      "17",
+      "19"
+    ],
+    "correctOptionIndex": 3,
+    "explanation": "Let a = 5k and b = 3k. Then (10k + 9k) / (10k − 9k) = 19k / 1k = 19.",
+    "strategyTip": "For homogeneous ratios, substitute the ratio numbers directly since k cancels.",
+    "hintLevels": {
+      "level1": "Write a = 5k and b = 3k.",
+      "level2": "Evaluate numerator 2a + 3b and denominator 2a − 3b.",
+      "level3": "Numerator is 19k and denominator is 1k; k cancels."
+    },
+    "wrongAnswerExplanations": {
+      "0": "11 comes from miscomputing 2(5) + 3(3) or subtracting wrong terms.",
+      "1": "15 uses wrong coefficients on a or b.",
+      "2": "17 arises from arithmetic slip when adding 10 and 9."
+    },
+    "revision": 1,
+    "source": "personal-starter-v1",
+    "reviewedAt": "2027-01-01T00:00:00.000Z",
+    "active": true
+  },
+  {
+    "itemId": "starter-quant-05",
+    "type": "mcq",
+    "skill": "quantitative",
+    "conceptId": "algebra-ratios",
+    "topic": "Algebra & Ratios",
+    "difficulty": 1020,
+    "parTimeSeconds": 45,
+    "text": "If x : y = 2 : 3 and x + y = 50, what is y − x?",
+    "options": [
+      "10",
+      "15",
+      "20",
+      "25"
+    ],
+    "correctOptionIndex": 0,
+    "explanation": "Total parts = 2 + 3 = 5, so 1 part = 50/5 = 10. y − x = (3 − 2) parts = 10.",
+    "strategyTip": "Work directly with the difference in ratio parts instead of finding each value separately.",
+    "hintLevels": {
+      "level1": "Find the value of one ratio part from x + y = 50.",
+      "level2": "1 part = 50 / 5 = 10.",
+      "level3": "y − x equals 3 − 2 = 1 part."
+    },
+    "wrongAnswerExplanations": {
+      "1": "15 confuses one part with a different denominator.",
+      "2": "20 is the value of x, not y − x.",
+      "3": "25 is half of 50, ignoring the 2 : 3 ratio."
+    },
+    "revision": 1,
+    "source": "personal-starter-v1",
+    "reviewedAt": "2027-01-01T00:00:00.000Z",
+    "active": true
+  },
+  {
+    "itemId": "starter-quant-06",
+    "type": "mcq",
+    "skill": "quantitative",
+    "conceptId": "algebra-ratios",
+    "topic": "Algebra & Ratios",
+    "difficulty": 1040,
+    "parTimeSeconds": 45,
+    "text": "Two numbers are in the ratio 4 : 7 and their sum is 99. Find the larger number.",
+    "options": [
+      "36",
+      "54",
+      "63",
+      "72"
+    ],
+    "correctOptionIndex": 2,
+    "explanation": "Total parts = 4 + 7 = 11. Each part = 99 / 11 = 9. Larger number = 7 × 9 = 63.",
+    "strategyTip": "Scale the larger ratio term by (total / sum of ratio terms).",
+    "hintLevels": {
+      "level1": "Add 4 and 7 to get 11 total parts.",
+      "level2": "Divide 99 by 11.",
+      "level3": "Multiply 9 by 7."
+    },
+    "wrongAnswerExplanations": {
+      "0": "36 is the smaller number (4 × 9).",
+      "1": "54 multiplies 9 by 6 instead of 7.",
+      "3": "72 multiplies 9 by 8 instead of 7."
+    },
+    "revision": 1,
+    "source": "personal-starter-v1",
+    "reviewedAt": "2027-01-01T00:00:00.000Z",
+    "active": true
+  },
+  {
+    "itemId": "starter-quant-07",
+    "type": "mcq",
+    "skill": "quantitative",
+    "conceptId": "algebra-ratios",
+    "topic": "Algebra & Ratios",
+    "difficulty": 1180,
+    "parTimeSeconds": 60,
+    "text": "If 2x + y = 17 and x − y = 1, what is the value of x + 2y?",
+    "options": [
+      "11",
+      "14",
+      "16",
+      "18"
+    ],
+    "correctOptionIndex": 2,
+    "explanation": "Adding the two equations gives 3x = 18, so x = 6. Then y = x − 1 = 5. Hence x + 2y = 6 + 10 = 16.",
+    "strategyTip": "Add equations directly when opposite coefficients (+y and −y) cancel cleanly.",
+    "hintLevels": {
+      "level1": "Add (2x + y) and (x − y) to eliminate y.",
+      "level2": "Solve 3x = 18 for x, then substitute to find y.",
+      "level3": "Evaluate x + 2y using x = 6 and y = 5."
+    },
+    "wrongAnswerExplanations": {
+      "0": "11 computes x + y instead of x + 2y.",
+      "1": "14 results from substituting wrong y.",
+      "3": "18 equals 3x, not x + 2y."
+    },
+    "revision": 1,
+    "source": "personal-starter-v1",
+    "reviewedAt": "2027-01-01T00:00:00.000Z",
+    "active": true
+  },
+  {
+    "itemId": "starter-quant-08",
+    "type": "numerical",
+    "skill": "quantitative",
+    "conceptId": "algebra-ratios",
+    "topic": "Algebra & Ratios",
+    "difficulty": 1140,
+    "parTimeSeconds": 60,
+    "text": "If 5a = 4b and a + b = 54, what is the value of a?",
+    "correctAnswer": 24,
+    "tolerance": 0,
+    "explanation": "From 5a = 4b, the ratio a : b = 4 : 5. Total parts = 9, so one part = 54 / 9 = 6. Thus a = 4 × 6 = 24.",
+    "strategyTip": "Flip the coefficients: 5a = 4b means a : b = 4 : 5, not 5 : 4.",
+    "hintLevels": {
+      "level1": "Rewrite 5a = 4b as a / b = 4 / 5.",
+      "level2": "Divide 54 into 4 + 5 = 9 equal parts.",
+      "level3": "Multiply one part (6) by 4."
+    },
+    "revision": 1,
+    "source": "personal-starter-v1",
+    "reviewedAt": "2027-01-01T00:00:00.000Z",
+    "active": true
+  },
+  {
+    "itemId": "starter-quant-09",
+    "type": "numerical",
+    "skill": "quantitative",
+    "conceptId": "algebra-ratios",
+    "topic": "Algebra & Ratios",
+    "difficulty": 1000,
+    "parTimeSeconds": 45,
+    "text": "The arithmetic mean of x, x + 4, and x + 8 is 20. What is x?",
+    "correctAnswer": 16,
+    "tolerance": 0,
+    "explanation": "Because the numbers are evenly spaced, the mean equals the middle term: x + 4 = 20, so x = 16.",
+    "strategyTip": "For evenly spaced terms, the average equals the middle term directly.",
+    "hintLevels": {
+      "level1": "Look at the middle term of x, x + 4, x + 8.",
+      "level2": "Set x + 4 equal to 20.",
+      "level3": "Subtract 4 from 20."
+    },
+    "revision": 1,
+    "source": "personal-starter-v1",
+    "reviewedAt": "2027-01-01T00:00:00.000Z",
+    "active": true
+  },
+  {
+    "itemId": "starter-quant-10",
+    "type": "numerical",
+    "skill": "quantitative",
+    "conceptId": "algebra-ratios",
+    "topic": "Algebra & Ratios",
+    "difficulty": 1260,
+    "parTimeSeconds": 75,
+    "text": "If A : B = 2 : 3, B : C = 4 : 5, and A + B + C = 105, find the value of C.",
+    "correctAnswer": 45,
+    "tolerance": 0,
+    "explanation": "Match the common term B at LCM(3, 4) = 12: A : B = 8 : 12 and B : C = 12 : 15, so A : B : C = 8 : 12 : 15. Total parts = 35; C = (15/35) × 105 = 45.",
+    "strategyTip": "Equalize the shared ratio term using the LCM before summing parts.",
+    "hintLevels": {
+      "level1": "Find LCM of the two values for B (3 and 4).",
+      "level2": "Scale both ratios so B = 12, giving A : B : C = 8 : 12 : 15.",
+      "level3": "Divide 105 by 35 and multiply by 15."
+    },
+    "revision": 1,
+    "source": "personal-starter-v1",
+    "reviewedAt": "2027-01-01T00:00:00.000Z",
+    "active": true
+  },
+  {
+    "itemId": "starter-verbal-01",
+    "type": "mcq",
+    "skill": "verbal",
+    "conceptId": "vocabulary-synonyms",
+    "topic": "Vocabulary & Synonyms",
+    "difficulty": 860,
+    "parTimeSeconds": 30,
+    "text": "Choose the word most nearly SIMILAR in meaning to \"Lucid\":",
+    "options": [
+      "Clear",
+      "Vague",
+      "Hostile",
+      "Brief"
+    ],
+    "correctOptionIndex": 0,
+    "explanation": "Lucid means expressed clearly and easy to understand.",
+    "strategyTip": "Link \"lucid\" to the Latin root for light (\"lux\"): clear and bright.",
+    "hintLevels": {
+      "level1": "First decide whether the question asks for a synonym (similar) or antonym (opposite).",
+      "level2": "Group options that share the same polarity (positive/negative or abundant/scarce).",
+      "level3": "The lone option opposite the shared group is often the answer."
+    },
+    "wrongAnswerExplanations": {
+      "1": "Vague is an antonym meaning unclear.",
+      "2": "Hostile relates to unfriendliness, not clarity.",
+      "3": "Brief refers to short length, not clarity."
+    },
+    "revision": 1,
+    "source": "personal-starter-v1",
+    "reviewedAt": "2027-01-01T00:00:00.000Z",
+    "active": true
+  },
+  {
+    "itemId": "starter-verbal-02",
+    "type": "mcq",
+    "skill": "verbal",
+    "conceptId": "vocabulary-synonyms",
+    "topic": "Vocabulary & Synonyms",
+    "difficulty": 890,
+    "parTimeSeconds": 30,
+    "text": "Choose the word most nearly OPPOSITE in meaning to \"Benevolent\":",
+    "options": [
+      "Generous",
+      "Kind",
+      "Malevolent",
+      "Candid"
+    ],
+    "correctOptionIndex": 2,
+    "explanation": "Benevolent means well-meaning and kind; malevolent means wishing harm.",
+    "strategyTip": "Notice the prefix contrast: bene- (good) vs mal- (bad).",
+    "hintLevels": {
+      "level1": "First decide whether the question asks for a synonym (similar) or antonym (opposite).",
+      "level2": "Group options that share the same polarity (positive/negative or abundant/scarce).",
+      "level3": "The lone option opposite the shared group is often the answer."
+    },
+    "wrongAnswerExplanations": {
+      "0": "Generous is close to a synonym.",
+      "1": "Kind is a direct synonym.",
+      "3": "Candid means frank or honest, unrelated to kindness."
+    },
+    "revision": 1,
+    "source": "personal-starter-v1",
+    "reviewedAt": "2027-01-01T00:00:00.000Z",
+    "active": true
+  },
+  {
+    "itemId": "starter-verbal-03",
+    "type": "mcq",
+    "skill": "verbal",
+    "conceptId": "vocabulary-synonyms",
+    "topic": "Vocabulary & Synonyms",
+    "difficulty": 940,
+    "parTimeSeconds": 30,
+    "text": "Choose the word most nearly SIMILAR in meaning to \"Pragmatic\":",
+    "options": [
+      "Idealistic",
+      "Practical",
+      "Reckless",
+      "Stubborn"
+    ],
+    "correctOptionIndex": 1,
+    "explanation": "Pragmatic means dealing with things sensibly and realistically (practical).",
+    "strategyTip": "Think of a pragmatist focusing on what actually works.",
+    "hintLevels": {
+      "level1": "First decide whether the question asks for a synonym (similar) or antonym (opposite).",
+      "level2": "Group options that share the same polarity (positive/negative or abundant/scarce).",
+      "level3": "The lone option opposite the shared group is often the answer."
+    },
+    "wrongAnswerExplanations": {
+      "0": "Idealistic is the opposite—focused on ideals over reality.",
+      "2": "Reckless means careless of danger.",
+      "3": "Stubborn means unwilling to change one’s mind."
+    },
+    "revision": 1,
+    "source": "personal-starter-v1",
+    "reviewedAt": "2027-01-01T00:00:00.000Z",
+    "active": true
+  },
+  {
+    "itemId": "starter-verbal-04",
+    "type": "mcq",
+    "skill": "verbal",
+    "conceptId": "vocabulary-synonyms",
+    "topic": "Vocabulary & Synonyms",
+    "difficulty": 900,
+    "parTimeSeconds": 30,
+    "text": "Choose the word most nearly OPPOSITE in meaning to \"Abundant\":",
+    "options": [
+      "Plentiful",
+      "Ample",
+      "Scarce",
+      "Excessive"
+    ],
+    "correctOptionIndex": 2,
+    "explanation": "Abundant means existing in large quantities; scarce means insufficient or rare.",
+    "strategyTip": "Eliminate options that all express \"plenty\".",
+    "hintLevels": {
+      "level1": "First decide whether the question asks for a synonym (similar) or antonym (opposite).",
+      "level2": "Group options that share the same polarity (positive/negative or abundant/scarce).",
+      "level3": "The lone option opposite the shared group is often the answer."
+    },
+    "wrongAnswerExplanations": {
+      "0": "Plentiful is a synonym.",
+      "1": "Ample is a synonym.",
+      "3": "Excessive goes even further in the same direction (too much)."
+    },
+    "revision": 1,
+    "source": "personal-starter-v1",
+    "reviewedAt": "2027-01-01T00:00:00.000Z",
+    "active": true
+  },
+  {
+    "itemId": "starter-verbal-05",
+    "type": "mcq",
+    "skill": "verbal",
+    "conceptId": "vocabulary-synonyms",
+    "topic": "Vocabulary & Synonyms",
+    "difficulty": 960,
+    "parTimeSeconds": 30,
+    "text": "Choose the word most nearly SIMILAR in meaning to \"Concise\":",
+    "options": [
+      "Wordy",
+      "Succinct",
+      "Ambiguous",
+      "Ornamental"
+    ],
+    "correctOptionIndex": 1,
+    "explanation": "Concise and succinct both mean giving information clearly in few words.",
+    "strategyTip": "Separate brevity from vagueness when picking synonyms.",
+    "hintLevels": {
+      "level1": "First decide whether the question asks for a synonym (similar) or antonym (opposite).",
+      "level2": "Group options that share the same polarity (positive/negative or abundant/scarce).",
+      "level3": "The lone option opposite the shared group is often the answer."
+    },
+    "wrongAnswerExplanations": {
+      "0": "Wordy is an antonym.",
+      "2": "Ambiguous means open to multiple meanings.",
+      "3": "Ornamental means decorative."
+    },
+    "revision": 1,
+    "source": "personal-starter-v1",
+    "reviewedAt": "2027-01-01T00:00:00.000Z",
+    "active": true
+  },
+  {
+    "itemId": "starter-verbal-06",
+    "type": "mcq",
+    "skill": "verbal",
+    "conceptId": "vocabulary-synonyms",
+    "topic": "Vocabulary & Synonyms",
+    "difficulty": 1040,
+    "parTimeSeconds": 30,
+    "text": "Choose the word most nearly OPPOSITE in meaning to \"Mitigate\":",
+    "options": [
+      "Alleviate",
+      "Soften",
+      "Aggravate",
+      "Calm"
+    ],
+    "correctOptionIndex": 2,
+    "explanation": "Mitigate means to make less severe; aggravate means to make worse.",
+    "strategyTip": "Group synonyms together to isolate the odd opposite out.",
+    "hintLevels": {
+      "level1": "First decide whether the question asks for a synonym (similar) or antonym (opposite).",
+      "level2": "Group options that share the same polarity (positive/negative or abundant/scarce).",
+      "level3": "The lone option opposite the shared group is often the answer."
+    },
+    "wrongAnswerExplanations": {
+      "0": "Alleviate is a synonym.",
+      "1": "Soften is a synonym.",
+      "3": "Calm aligns with reducing severity."
+    },
+    "revision": 1,
+    "source": "personal-starter-v1",
+    "reviewedAt": "2027-01-01T00:00:00.000Z",
+    "active": true
+  },
+  {
+    "itemId": "starter-verbal-07",
+    "type": "mcq",
+    "skill": "verbal",
+    "conceptId": "vocabulary-synonyms",
+    "topic": "Vocabulary & Synonyms",
+    "difficulty": 1000,
+    "parTimeSeconds": 30,
+    "text": "Choose the word most nearly SIMILAR in meaning to \"Candid\":",
+    "options": [
+      "Frank",
+      "Secretive",
+      "Polite",
+      "Timid"
+    ],
+    "correctOptionIndex": 0,
+    "explanation": "Candid means truthful, straightforward, and frank.",
+    "strategyTip": "Think of a \"candid photograph\"—unposed and honest.",
+    "hintLevels": {
+      "level1": "First decide whether the question asks for a synonym (similar) or antonym (opposite).",
+      "level2": "Group options that share the same polarity (positive/negative or abundant/scarce).",
+      "level3": "The lone option opposite the shared group is often the answer."
+    },
+    "wrongAnswerExplanations": {
+      "1": "Secretive is opposite to open.",
+      "2": "Polite refers to manners, not blunt honesty.",
+      "3": "Timid means shy or lacking courage."
+    },
+    "revision": 1,
+    "source": "personal-starter-v1",
+    "reviewedAt": "2027-01-01T00:00:00.000Z",
+    "active": true
+  },
+  {
+    "itemId": "starter-verbal-08",
+    "type": "mcq",
+    "skill": "verbal",
+    "conceptId": "vocabulary-synonyms",
+    "topic": "Vocabulary & Synonyms",
+    "difficulty": 1020,
+    "parTimeSeconds": 30,
+    "text": "Choose the word most nearly OPPOSITE in meaning to \"Dormant\":",
+    "options": [
+      "Sleeping",
+      "Latent",
+      "Passive",
+      "Active"
+    ],
+    "correctOptionIndex": 3,
+    "explanation": "Dormant means inactive or asleep; active means engaged in action.",
+    "strategyTip": "Connect \"dormant\" to \"dormitory\" (sleep) to recall its meaning.",
+    "hintLevels": {
+      "level1": "First decide whether the question asks for a synonym (similar) or antonym (opposite).",
+      "level2": "Group options that share the same polarity (positive/negative or abundant/scarce).",
+      "level3": "The lone option opposite the shared group is often the answer."
+    },
+    "wrongAnswerExplanations": {
+      "0": "Sleeping is a synonym.",
+      "1": "Latent means hidden or inactive.",
+      "2": "Passive implies lack of action."
+    },
+    "revision": 1,
+    "source": "personal-starter-v1",
+    "reviewedAt": "2027-01-01T00:00:00.000Z",
+    "active": true
+  },
+  {
+    "itemId": "starter-verbal-09",
+    "type": "mcq",
+    "skill": "verbal",
+    "conceptId": "vocabulary-synonyms",
+    "topic": "Vocabulary & Synonyms",
+    "difficulty": 1120,
+    "parTimeSeconds": 30,
+    "text": "Choose the word most nearly SIMILAR in meaning to \"Resilient\":",
+    "options": [
+      "Fragile",
+      "Adaptable",
+      "Rigid",
+      "Indifferent"
+    ],
+    "correctOptionIndex": 1,
+    "explanation": "Resilient means able to recover quickly from difficulties and adapt.",
+    "strategyTip": "Picture a spring snapping back after pressure.",
+    "hintLevels": {
+      "level1": "First decide whether the question asks for a synonym (similar) or antonym (opposite).",
+      "level2": "Group options that share the same polarity (positive/negative or abundant/scarce).",
+      "level3": "The lone option opposite the shared group is often the answer."
+    },
+    "wrongAnswerExplanations": {
+      "0": "Fragile is the opposite—breaks easily.",
+      "2": "Rigid means inflexible and prone to breaking.",
+      "3": "Indifferent means unconcerned."
+    },
+    "revision": 1,
+    "source": "personal-starter-v1",
+    "reviewedAt": "2027-01-01T00:00:00.000Z",
+    "active": true
+  },
+  {
+    "itemId": "starter-verbal-10",
+    "type": "mcq",
+    "skill": "verbal",
+    "conceptId": "vocabulary-synonyms",
+    "topic": "Vocabulary & Synonyms",
+    "difficulty": 1180,
+    "parTimeSeconds": 30,
+    "text": "Choose the word most nearly OPPOSITE in meaning to \"Ambiguous\":",
+    "options": [
+      "Doubtful",
+      "Obscure",
+      "Unambiguous",
+      "Implicit"
+    ],
+    "correctOptionIndex": 2,
+    "explanation": "Ambiguous means open to more than one interpretation; unambiguous means completely clear and definite.",
+    "strategyTip": "Check direct prefix negation when it fits the sentence meaning cleanly.",
+    "hintLevels": {
+      "level1": "First decide whether the question asks for a synonym (similar) or antonym (opposite).",
+      "level2": "Group options that share the same polarity (positive/negative or abundant/scarce).",
+      "level3": "The lone option opposite the shared group is often the answer."
+    },
+    "wrongAnswerExplanations": {
+      "0": "Doubtful expresses uncertainty, similar to ambiguous.",
+      "1": "Obscure is close to unclear.",
+      "3": "Implicit means implied rather than explicitly stated."
+    },
+    "revision": 1,
+    "source": "personal-starter-v1",
+    "reviewedAt": "2027-01-01T00:00:00.000Z",
+    "active": true
+  },
+  {
+    "itemId": "starter-logical-01",
+    "type": "mcq",
+    "skill": "logical",
+    "conceptId": "deductive-syllogisms",
+    "topic": "Deductive Syllogisms",
+    "difficulty": 900,
+    "parTimeSeconds": 45,
+    "text": "Premises: (1) All roses are flowers. (2) Some flowers fade quickly. Which conclusion MUST follow?",
+    "options": [
+      "All roses fade quickly",
+      "Some roses fade quickly",
+      "No conclusion about roses fading necessarily follows",
+      "No rose fades quickly"
+    ],
+    "correctOptionIndex": 2,
+    "explanation": "The flowers that fade quickly could lie entirely outside the roses circle in a Venn diagram.",
+    "strategyTip": "Draw a Venn diagram where \"fade quickly\" avoids \"roses\" to test necessity.",
+    "hintLevels": {
+      "level1": "Only accept conclusions that hold in EVERY valid Venn diagram for the premises.",
+      "level2": "Try to draw a counterexample diagram where the candidate option fails.",
+      "level3": "Be wary of illicit conversions (\"All A are B\" ≠ \"All B are A\") and undistributed middle terms."
+    },
+    "wrongAnswerExplanations": {
+      "0": "Unjustified universal claim from a \"some\" premise.",
+      "1": "Possible, but not guaranteed if fading flowers are non-roses.",
+      "3": "Possible, but not guaranteed either."
+    },
+    "revision": 1,
+    "source": "personal-starter-v1",
+    "reviewedAt": "2027-01-01T00:00:00.000Z",
+    "active": true
+  },
+  {
+    "itemId": "starter-logical-02",
+    "type": "mcq",
+    "skill": "logical",
+    "conceptId": "deductive-syllogisms",
+    "topic": "Deductive Syllogisms",
+    "difficulty": 860,
+    "parTimeSeconds": 45,
+    "text": "Premises: (1) All cats are mammals. (2) All mammals are animals. Which conclusion MUST follow?",
+    "options": [
+      "All cats are animals",
+      "All animals are cats",
+      "Some animals are not cats",
+      "No animals are mammals"
+    ],
+    "correctOptionIndex": 0,
+    "explanation": "Transitivity of \"All\": Cats ⊆ Mammals ⊆ Animals implies Cats ⊆ Animals.",
+    "strategyTip": "Chain nested circles from innermost (cats) to outermost (animals).",
+    "hintLevels": {
+      "level1": "Only accept conclusions that hold in EVERY valid Venn diagram for the premises.",
+      "level2": "Try to draw a counterexample diagram where the candidate option fails.",
+      "level3": "Be wary of illicit conversions (\"All A are B\" ≠ \"All B are A\") and undistributed middle terms."
+    },
+    "wrongAnswerExplanations": {
+      "1": "Reverses the inclusion illegally.",
+      "2": "All animals could theoretically be cats in pure formal logic.",
+      "3": "Directly contradicts premise (2)."
+    },
+    "revision": 1,
+    "source": "personal-starter-v1",
+    "reviewedAt": "2027-01-01T00:00:00.000Z",
+    "active": true
+  },
+  {
+    "itemId": "starter-logical-03",
+    "type": "mcq",
+    "skill": "logical",
+    "conceptId": "deductive-syllogisms",
+    "topic": "Deductive Syllogisms",
+    "difficulty": 920,
+    "parTimeSeconds": 45,
+    "text": "Premises: (1) No reptiles are warm-blooded. (2) All snakes are reptiles. Which conclusion MUST follow?",
+    "options": [
+      "Some snakes are warm-blooded",
+      "No snakes are warm-blooded",
+      "All warm-blooded animals are snakes",
+      "Some reptiles are not snakes"
+    ],
+    "correctOptionIndex": 1,
+    "explanation": "Since snakes lie inside reptiles and reptiles are disjoint from warm-blooded, snakes are disjoint from warm-blooded.",
+    "strategyTip": "If circle A is inside B and B does not touch C, A cannot touch C.",
+    "hintLevels": {
+      "level1": "Only accept conclusions that hold in EVERY valid Venn diagram for the premises.",
+      "level2": "Try to draw a counterexample diagram where the candidate option fails.",
+      "level3": "Be wary of illicit conversions (\"All A are B\" ≠ \"All B are A\") and undistributed middle terms."
+    },
+    "wrongAnswerExplanations": {
+      "0": "Contradicts both premises together.",
+      "2": "Reverses disjointness illegally.",
+      "3": "Premises do not rule out snakes being all reptiles."
+    },
+    "revision": 1,
+    "source": "personal-starter-v1",
+    "reviewedAt": "2027-01-01T00:00:00.000Z",
+    "active": true
+  },
+  {
+    "itemId": "starter-logical-04",
+    "type": "mcq",
+    "skill": "logical",
+    "conceptId": "deductive-syllogisms",
+    "topic": "Deductive Syllogisms",
+    "difficulty": 880,
+    "parTimeSeconds": 45,
+    "text": "Premises: (1) All engineers studied calculus. (2) Priya is an engineer. Which conclusion MUST follow?",
+    "options": [
+      "Everyone who studied calculus is an engineer",
+      "Priya did not study calculus",
+      "Priya may or may not have studied calculus",
+      "Priya studied calculus"
+    ],
+    "correctOptionIndex": 3,
+    "explanation": "Modus ponens / set membership: Priya ∈ Engineers ⊆ Calculus-studiers.",
+    "strategyTip": "Check whether the individual belongs to the inner set.",
+    "hintLevels": {
+      "level1": "Only accept conclusions that hold in EVERY valid Venn diagram for the premises.",
+      "level2": "Try to draw a counterexample diagram where the candidate option fails.",
+      "level3": "Be wary of illicit conversions (\"All A are B\" ≠ \"All B are A\") and undistributed middle terms."
+    },
+    "wrongAnswerExplanations": {
+      "0": "Illicit conversion of \"All A are B\".",
+      "1": "Directly contradicts the conclusion.",
+      "2": "It is certain, not merely possible."
+    },
+    "revision": 1,
+    "source": "personal-starter-v1",
+    "reviewedAt": "2027-01-01T00:00:00.000Z",
+    "active": true
+  },
+  {
+    "itemId": "starter-logical-05",
+    "type": "mcq",
+    "skill": "logical",
+    "conceptId": "deductive-syllogisms",
+    "topic": "Deductive Syllogisms",
+    "difficulty": 960,
+    "parTimeSeconds": 45,
+    "text": "Premises: (1) Some books are novels. (2) All novels are fiction. Which conclusion MUST follow?",
+    "options": [
+      "All books are fiction",
+      "No books are fiction",
+      "Some books are fiction",
+      "All fiction are books"
+    ],
+    "correctOptionIndex": 2,
+    "explanation": "The books that are novels must also belong to fiction, so at least some books are fiction.",
+    "strategyTip": "Find the shared overlap element and carry it into the outer circle.",
+    "hintLevels": {
+      "level1": "Only accept conclusions that hold in EVERY valid Venn diagram for the premises.",
+      "level2": "Try to draw a counterexample diagram where the candidate option fails.",
+      "level3": "Be wary of illicit conversions (\"All A are B\" ≠ \"All B are A\") and undistributed middle terms."
+    },
+    "wrongAnswerExplanations": {
+      "0": "Overgeneralizes from \"some books\".",
+      "1": "Contradicts the guaranteed overlap.",
+      "3": "Reverses the relationship."
+    },
+    "revision": 1,
+    "source": "personal-starter-v1",
+    "reviewedAt": "2027-01-01T00:00:00.000Z",
+    "active": true
+  },
+  {
+    "itemId": "starter-logical-06",
+    "type": "mcq",
+    "skill": "logical",
+    "conceptId": "deductive-syllogisms",
+    "topic": "Deductive Syllogisms",
+    "difficulty": 1040,
+    "parTimeSeconds": 45,
+    "text": "Premises: (1) No squares are circles. (2) Some polygons are squares. Which conclusion MUST follow?",
+    "options": [
+      "Some polygons are not circles",
+      "No polygons are circles",
+      "All polygons are squares",
+      "Some circles are squares"
+    ],
+    "correctOptionIndex": 0,
+    "explanation": "The polygons that are squares cannot be circles, so at least some polygons are not circles.",
+    "strategyTip": "Track the concrete witness element (\"a polygon that is a square\").",
+    "hintLevels": {
+      "level1": "Only accept conclusions that hold in EVERY valid Venn diagram for the premises.",
+      "level2": "Try to draw a counterexample diagram where the candidate option fails.",
+      "level3": "Be wary of illicit conversions (\"All A are B\" ≠ \"All B are A\") and undistributed middle terms."
+    },
+    "wrongAnswerExplanations": {
+      "1": "Other non-square polygons are unrestricted.",
+      "2": "Contradicts \"some\" being non-universal.",
+      "3": "Contradicts premise (1)."
+    },
+    "revision": 1,
+    "source": "personal-starter-v1",
+    "reviewedAt": "2027-01-01T00:00:00.000Z",
+    "active": true
+  },
+  {
+    "itemId": "starter-logical-07",
+    "type": "mcq",
+    "skill": "logical",
+    "conceptId": "deductive-syllogisms",
+    "topic": "Deductive Syllogisms",
+    "difficulty": 1000,
+    "parTimeSeconds": 45,
+    "text": "Premises: (1) All pencils are stationery. (2) No stationery is edible. Which conclusion MUST follow?",
+    "options": [
+      "Some pencils are edible",
+      "No pencils are edible",
+      "All edible things are stationery",
+      "Some stationery items are not pencils"
+    ],
+    "correctOptionIndex": 1,
+    "explanation": "Pencils lie completely inside stationery, which has zero overlap with edible items.",
+    "strategyTip": "Disjoint outer sets force inner subsets to remain disjoint.",
+    "hintLevels": {
+      "level1": "Only accept conclusions that hold in EVERY valid Venn diagram for the premises.",
+      "level2": "Try to draw a counterexample diagram where the candidate option fails.",
+      "level3": "Be wary of illicit conversions (\"All A are B\" ≠ \"All B are A\") and undistributed middle terms."
+    },
+    "wrongAnswerExplanations": {
+      "0": "Contradicts the premises.",
+      "2": "Contradicts premise (2).",
+      "3": "Not forced if all stationery were pencils."
+    },
+    "revision": 1,
+    "source": "personal-starter-v1",
+    "reviewedAt": "2027-01-01T00:00:00.000Z",
+    "active": true
+  },
+  {
+    "itemId": "starter-logical-08",
+    "type": "mcq",
+    "skill": "logical",
+    "conceptId": "deductive-syllogisms",
+    "topic": "Deductive Syllogisms",
+    "difficulty": 1080,
+    "parTimeSeconds": 45,
+    "text": "Premises: (1) Every member of Club X speaks Hindi. (2) Arjun does not speak Hindi. Which conclusion MUST follow?",
+    "options": [
+      "Arjun is a member of Club X",
+      "Everyone who speaks Hindi is in Club X",
+      "Arjun is not a member of Club X",
+      "No one in Club X speaks English"
+    ],
+    "correctOptionIndex": 2,
+    "explanation": "Contrapositive: if member → speaks Hindi, then not speaking Hindi → not a member.",
+    "strategyTip": "Test the contrapositive when given a negative fact about the outer set.",
+    "hintLevels": {
+      "level1": "Only accept conclusions that hold in EVERY valid Venn diagram for the premises.",
+      "level2": "Try to draw a counterexample diagram where the candidate option fails.",
+      "level3": "Be wary of illicit conversions (\"All A are B\" ≠ \"All B are A\") and undistributed middle terms."
+    },
+    "wrongAnswerExplanations": {
+      "0": "Contradicts premise (1).",
+      "1": "Converse fallacy.",
+      "3": "Premises say nothing about English."
+    },
+    "revision": 1,
+    "source": "personal-starter-v1",
+    "reviewedAt": "2027-01-01T00:00:00.000Z",
+    "active": true
+  },
+  {
+    "itemId": "starter-logical-09",
+    "type": "mcq",
+    "skill": "logical",
+    "conceptId": "deductive-syllogisms",
+    "topic": "Deductive Syllogisms",
+    "difficulty": 1160,
+    "parTimeSeconds": 45,
+    "text": "Premises: (1) All A are B. (2) All C are B. Which conclusion MUST follow?",
+    "options": [
+      "All A are C",
+      "Some A are C",
+      "No A is C",
+      "Neither overlap nor disjointness between A and C is guaranteed"
+    ],
+    "correctOptionIndex": 3,
+    "explanation": "Both A and C sit inside B, but A and C could overlap, coincide, or stay completely separate.",
+    "strategyTip": "Being subsets of the same superset B implies no fixed link between A and C.",
+    "hintLevels": {
+      "level1": "Only accept conclusions that hold in EVERY valid Venn diagram for the premises.",
+      "level2": "Try to draw a counterexample diagram where the candidate option fails.",
+      "level3": "Be wary of illicit conversions (\"All A are B\" ≠ \"All B are A\") and undistributed middle terms."
+    },
+    "wrongAnswerExplanations": {
+      "0": "Undistributed middle fallacy.",
+      "1": "A and C could be completely disjoint inside B.",
+      "2": "A and C could overlap inside B."
+    },
+    "revision": 1,
+    "source": "personal-starter-v1",
+    "reviewedAt": "2027-01-01T00:00:00.000Z",
+    "active": true
+  },
+  {
+    "itemId": "starter-logical-10",
+    "type": "mcq",
+    "skill": "logical",
+    "conceptId": "deductive-syllogisms",
+    "topic": "Deductive Syllogisms",
+    "difficulty": 1260,
+    "parTimeSeconds": 45,
+    "text": "Premises: (1) Some managers are analysts. (2) All analysts use Python. (3) No intern uses Python. Which conclusion MUST follow?",
+    "options": [
+      "Some managers are not interns",
+      "No manager is an intern",
+      "All interns are managers",
+      "Some interns are analysts"
+    ],
+    "correctOptionIndex": 0,
+    "explanation": "Managers who are analysts use Python, and no intern uses Python, so those managers cannot be interns.",
+    "strategyTip": "Chain the three premises through a single witness element x.",
+    "hintLevels": {
+      "level1": "Only accept conclusions that hold in EVERY valid Venn diagram for the premises.",
+      "level2": "Try to draw a counterexample diagram where the candidate option fails.",
+      "level3": "Be wary of illicit conversions (\"All A are B\" ≠ \"All B are A\") and undistributed middle terms."
+    },
+    "wrongAnswerExplanations": {
+      "1": "Managers who are not analysts could still be interns.",
+      "2": "Not implied by any premise.",
+      "3": "Directly contradicts premises (2) and (3)."
+    },
+    "revision": 1,
+    "source": "personal-starter-v1",
+    "reviewedAt": "2027-01-01T00:00:00.000Z",
+    "active": true
+  },
+  {
+    "itemId": "starter-spatial-01",
+    "type": "spatial",
+    "skill": "spatial",
+    "conceptId": "2d-rotations-mirrors",
+    "topic": "2D Rotations & Mirrors",
+    "difficulty": 800,
+    "parTimeSeconds": 40,
+    "text": "Which figure shows the asymmetric L-shape rotated 90° counterclockwise?",
+    "imagePath": "/assets/spatial/starter_spatial_01_r1_prompt.png",
+    "imageOptions": [
+      "/assets/spatial/starter_spatial_01_r1_opt0.png",
+      "/assets/spatial/starter_spatial_01_r1_opt1.png",
+      "/assets/spatial/starter_spatial_01_r1_opt2.png",
+      "/assets/spatial/starter_spatial_01_r1_opt3.png"
+    ],
+    "correctImageIndex": 0,
+    "visualHash": "1b688fba0f93376c574070a68fc080e3",
+    "explanation": "Rotating the asymmetric L-shape by 90° counterclockwise shifts every landmark feature 270° clockwise while preserving handedness without mirroring.",
+    "strategyTip": "Track one asymmetric corner or dot through quarter-turns; rotations never mirror a shape.",
+    "hintLevels": {
+      "level1": "Pick one distinct corner or marker dot on the original shape.",
+      "level2": "Move that landmark around the center by 90° per quarter-turn.",
+      "level3": "Eliminate mirror images—clockwise order of features never reverses under rotation."
+    },
+    "wrongAnswerExplanations": {
+      "1": "Option B applies an incorrect rotation angle or flips the shape's handedness.",
+      "2": "Option C applies an incorrect rotation angle or flips the shape's handedness.",
+      "3": "Option D applies an incorrect rotation angle or flips the shape's handedness."
+    },
+    "revision": 1,
+    "source": "personal-starter-v1",
+    "reviewedAt": "2027-01-01T00:00:00.000Z",
+    "active": true
+  },
+  {
+    "itemId": "starter-spatial-02",
+    "type": "spatial",
+    "skill": "spatial",
+    "conceptId": "2d-rotations-mirrors",
+    "topic": "2D Rotations & Mirrors",
+    "difficulty": 900,
+    "parTimeSeconds": 40,
+    "text": "Which figure shows the asymmetric L-shape rotated 270° clockwise?",
+    "imagePath": "/assets/spatial/starter_spatial_02_r1_prompt.png",
+    "imageOptions": [
+      "/assets/spatial/starter_spatial_02_r1_opt0.png",
+      "/assets/spatial/starter_spatial_02_r1_opt1.png",
+      "/assets/spatial/starter_spatial_02_r1_opt2.png",
+      "/assets/spatial/starter_spatial_02_r1_opt3.png"
+    ],
+    "correctImageIndex": 1,
+    "visualHash": "5cc1904cce4f9cae3e3b856ab853c5be",
+    "explanation": "Rotating the asymmetric L-shape by 270° clockwise shifts every landmark feature 270° clockwise while preserving handedness without mirroring.",
+    "strategyTip": "Track one asymmetric corner or dot through quarter-turns; rotations never mirror a shape.",
+    "hintLevels": {
+      "level1": "Pick one distinct corner or marker dot on the original shape.",
+      "level2": "Move that landmark around the center by 90° per quarter-turn.",
+      "level3": "Eliminate mirror images—clockwise order of features never reverses under rotation."
+    },
+    "wrongAnswerExplanations": {
+      "0": "Option A applies an incorrect rotation angle or flips the shape's handedness.",
+      "2": "Option C applies an incorrect rotation angle or flips the shape's handedness.",
+      "3": "Option D applies an incorrect rotation angle or flips the shape's handedness."
+    },
+    "revision": 1,
+    "source": "personal-starter-v1",
+    "reviewedAt": "2027-01-01T00:00:00.000Z",
+    "active": true
+  },
+  {
+    "itemId": "starter-spatial-03",
+    "type": "spatial",
+    "skill": "spatial",
+    "conceptId": "2d-rotations-mirrors",
+    "topic": "2D Rotations & Mirrors",
+    "difficulty": 1000,
+    "parTimeSeconds": 40,
+    "text": "Which figure shows the asymmetric L-shape rotated 270° counterclockwise?",
+    "imagePath": "/assets/spatial/starter_spatial_03_r1_prompt.png",
+    "imageOptions": [
+      "/assets/spatial/starter_spatial_03_r1_opt0.png",
+      "/assets/spatial/starter_spatial_03_r1_opt1.png",
+      "/assets/spatial/starter_spatial_03_r1_opt2.png",
+      "/assets/spatial/starter_spatial_03_r1_opt3.png"
+    ],
+    "correctImageIndex": 0,
+    "visualHash": "add64260eb2f2fdeae761132facd8d56",
+    "explanation": "Rotating the asymmetric L-shape by 270° counterclockwise shifts every landmark feature 90° clockwise while preserving handedness without mirroring.",
+    "strategyTip": "Track one asymmetric corner or dot through quarter-turns; rotations never mirror a shape.",
+    "hintLevels": {
+      "level1": "Pick one distinct corner or marker dot on the original shape.",
+      "level2": "Move that landmark around the center by 90° per quarter-turn.",
+      "level3": "Eliminate mirror images—clockwise order of features never reverses under rotation."
+    },
+    "wrongAnswerExplanations": {
+      "1": "Option B applies an incorrect rotation angle or flips the shape's handedness.",
+      "2": "Option C applies an incorrect rotation angle or flips the shape's handedness.",
+      "3": "Option D applies an incorrect rotation angle or flips the shape's handedness."
+    },
+    "revision": 1,
+    "source": "personal-starter-v1",
+    "reviewedAt": "2027-01-01T00:00:00.000Z",
+    "active": true
+  },
+  {
+    "itemId": "starter-spatial-04",
+    "type": "spatial",
+    "skill": "spatial",
+    "conceptId": "2d-rotations-mirrors",
+    "topic": "2D Rotations & Mirrors",
+    "difficulty": 1100,
+    "parTimeSeconds": 40,
+    "text": "Which figure shows the folded-cut asymmetric polygon rotated 90° counterclockwise?",
+    "imagePath": "/assets/spatial/starter_spatial_04_r1_prompt.png",
+    "imageOptions": [
+      "/assets/spatial/starter_spatial_04_r1_opt0.png",
+      "/assets/spatial/starter_spatial_04_r1_opt1.png",
+      "/assets/spatial/starter_spatial_04_r1_opt2.png",
+      "/assets/spatial/starter_spatial_04_r1_opt3.png"
+    ],
+    "correctImageIndex": 1,
+    "visualHash": "e047adc6782acbf239096df979456d59",
+    "explanation": "Rotating the folded-cut asymmetric polygon by 90° counterclockwise shifts every landmark feature 270° clockwise while preserving handedness without mirroring.",
+    "strategyTip": "Track one asymmetric corner or dot through quarter-turns; rotations never mirror a shape.",
+    "hintLevels": {
+      "level1": "Pick one distinct corner or marker dot on the original shape.",
+      "level2": "Move that landmark around the center by 90° per quarter-turn.",
+      "level3": "Eliminate mirror images—clockwise order of features never reverses under rotation."
+    },
+    "wrongAnswerExplanations": {
+      "0": "Option A applies an incorrect rotation angle or flips the shape's handedness.",
+      "2": "Option C applies an incorrect rotation angle or flips the shape's handedness.",
+      "3": "Option D applies an incorrect rotation angle or flips the shape's handedness."
+    },
+    "revision": 1,
+    "source": "personal-starter-v1",
+    "reviewedAt": "2027-01-01T00:00:00.000Z",
+    "active": true
+  },
+  {
+    "itemId": "starter-spatial-05",
+    "type": "spatial",
+    "skill": "spatial",
+    "conceptId": "2d-rotations-mirrors",
+    "topic": "2D Rotations & Mirrors",
+    "difficulty": 1200,
+    "parTimeSeconds": 40,
+    "text": "Which figure shows the 4x4 asymmetric dot grid rotated 270° counterclockwise?",
+    "imagePath": "/assets/spatial/starter_spatial_05_r1_prompt.png",
+    "imageOptions": [
+      "/assets/spatial/starter_spatial_05_r1_opt0.png",
+      "/assets/spatial/starter_spatial_05_r1_opt1.png",
+      "/assets/spatial/starter_spatial_05_r1_opt2.png",
+      "/assets/spatial/starter_spatial_05_r1_opt3.png"
+    ],
+    "correctImageIndex": 0,
+    "visualHash": "aa8fd5883ee75ba18830848debd93339",
+    "explanation": "Rotating the 4x4 asymmetric dot grid by 270° counterclockwise shifts every landmark feature 90° clockwise while preserving handedness without mirroring.",
+    "strategyTip": "Track one asymmetric corner or dot through quarter-turns; rotations never mirror a shape.",
+    "hintLevels": {
+      "level1": "Pick one distinct corner or marker dot on the original shape.",
+      "level2": "Move that landmark around the center by 90° per quarter-turn.",
+      "level3": "Eliminate mirror images—clockwise order of features never reverses under rotation."
+    },
+    "wrongAnswerExplanations": {
+      "1": "Option B applies an incorrect rotation angle or flips the shape's handedness.",
+      "2": "Option C applies an incorrect rotation angle or flips the shape's handedness.",
+      "3": "Option D applies an incorrect rotation angle or flips the shape's handedness."
+    },
+    "revision": 1,
+    "source": "personal-starter-v1",
+    "reviewedAt": "2027-01-01T00:00:00.000Z",
+    "active": true
+  },
+  {
+    "itemId": "starter-spatial-06",
+    "type": "spatial",
+    "skill": "spatial",
+    "conceptId": "2d-rotations-mirrors",
+    "topic": "2D Rotations & Mirrors",
+    "difficulty": 800,
+    "parTimeSeconds": 40,
+    "text": "Which figure is the mirror reflection of the notched arrow across the vertical dashed mirror line?",
+    "imagePath": "/assets/spatial/starter_spatial_06_r1_prompt.png",
+    "imageOptions": [
+      "/assets/spatial/starter_spatial_06_r1_opt0.png",
+      "/assets/spatial/starter_spatial_06_r1_opt1.png",
+      "/assets/spatial/starter_spatial_06_r1_opt2.png",
+      "/assets/spatial/starter_spatial_06_r1_opt3.png"
+    ],
+    "correctImageIndex": 0,
+    "visualHash": "a963205401ed59ba73aeb3947e1febb7",
+    "explanation": "Reflecting the notched arrow across the vertical dashed mirror line reverses coordinates perpendicular to the mirror axis rather than rotating the shape.",
+    "strategyTip": "Points closest to the mirror axis stay closest on the opposite side after reflection.",
+    "hintLevels": {
+      "level1": "Identify the orientation of the red dashed mirror line.",
+      "level2": "Keep perpendicular distance from the mirror axis equal on the opposite side.",
+      "level3": "Verify asymmetric features flip across the axis instead of rotating."
+    },
+    "wrongAnswerExplanations": {
+      "1": "Option B fails to reflect perpendicular to the dashed mirror axis.",
+      "2": "Option C fails to reflect perpendicular to the dashed mirror axis.",
+      "3": "Option D fails to reflect perpendicular to the dashed mirror axis."
+    },
+    "revision": 1,
+    "source": "personal-starter-v1",
+    "reviewedAt": "2027-01-01T00:00:00.000Z",
+    "active": true
+  },
+  {
+    "itemId": "starter-spatial-07",
+    "type": "spatial",
+    "skill": "spatial",
+    "conceptId": "2d-rotations-mirrors",
+    "topic": "2D Rotations & Mirrors",
+    "difficulty": 900,
+    "parTimeSeconds": 40,
+    "text": "Which figure is the mirror reflection of the asymmetric L-shape across the horizontal dashed mirror line?",
+    "imagePath": "/assets/spatial/starter_spatial_07_r1_prompt.png",
+    "imageOptions": [
+      "/assets/spatial/starter_spatial_07_r1_opt0.png",
+      "/assets/spatial/starter_spatial_07_r1_opt1.png",
+      "/assets/spatial/starter_spatial_07_r1_opt2.png",
+      "/assets/spatial/starter_spatial_07_r1_opt3.png"
+    ],
+    "correctImageIndex": 1,
+    "visualHash": "378fc43b5d7889b3f3e9201f8ff9d71e",
+    "explanation": "Reflecting the asymmetric L-shape across the horizontal dashed mirror line reverses coordinates perpendicular to the mirror axis rather than rotating the shape.",
+    "strategyTip": "Points closest to the mirror axis stay closest on the opposite side after reflection.",
+    "hintLevels": {
+      "level1": "Identify the orientation of the red dashed mirror line.",
+      "level2": "Keep perpendicular distance from the mirror axis equal on the opposite side.",
+      "level3": "Verify asymmetric features flip across the axis instead of rotating."
+    },
+    "wrongAnswerExplanations": {
+      "0": "Option A fails to reflect perpendicular to the dashed mirror axis.",
+      "2": "Option C fails to reflect perpendicular to the dashed mirror axis.",
+      "3": "Option D fails to reflect perpendicular to the dashed mirror axis."
+    },
+    "revision": 1,
+    "source": "personal-starter-v1",
+    "reviewedAt": "2027-01-01T00:00:00.000Z",
+    "active": true
+  },
+  {
+    "itemId": "starter-spatial-08",
+    "type": "spatial",
+    "skill": "spatial",
+    "conceptId": "2d-rotations-mirrors",
+    "topic": "2D Rotations & Mirrors",
+    "difficulty": 1000,
+    "parTimeSeconds": 40,
+    "text": "Which figure is the mirror reflection of the 3x3 grid pattern across the vertical dashed mirror line?",
+    "imagePath": "/assets/spatial/starter_spatial_08_r1_prompt.png",
+    "imageOptions": [
+      "/assets/spatial/starter_spatial_08_r1_opt0.png",
+      "/assets/spatial/starter_spatial_08_r1_opt1.png",
+      "/assets/spatial/starter_spatial_08_r1_opt2.png",
+      "/assets/spatial/starter_spatial_08_r1_opt3.png"
+    ],
+    "correctImageIndex": 2,
+    "visualHash": "b6e4a5dd3e2666fc5e54d9e6ad10426c",
+    "explanation": "Reflecting the 3x3 grid pattern across the vertical dashed mirror line reverses coordinates perpendicular to the mirror axis rather than rotating the shape.",
+    "strategyTip": "Points closest to the mirror axis stay closest on the opposite side after reflection.",
+    "hintLevels": {
+      "level1": "Identify the orientation of the red dashed mirror line.",
+      "level2": "Keep perpendicular distance from the mirror axis equal on the opposite side.",
+      "level3": "Verify asymmetric features flip across the axis instead of rotating."
+    },
+    "wrongAnswerExplanations": {
+      "0": "Option A fails to reflect perpendicular to the dashed mirror axis.",
+      "1": "Option B fails to reflect perpendicular to the dashed mirror axis.",
+      "3": "Option D fails to reflect perpendicular to the dashed mirror axis."
+    },
+    "revision": 1,
+    "source": "personal-starter-v1",
+    "reviewedAt": "2027-01-01T00:00:00.000Z",
+    "active": true
+  },
+  {
+    "itemId": "starter-spatial-09",
+    "type": "spatial",
+    "skill": "spatial",
+    "conceptId": "2d-rotations-mirrors",
+    "topic": "2D Rotations & Mirrors",
+    "difficulty": 1100,
+    "parTimeSeconds": 40,
+    "text": "Which figure is the mirror reflection of the folded-cut polygon across the diagonal (bottom-left to top-right) dashed mirror line?",
+    "imagePath": "/assets/spatial/starter_spatial_09_r1_prompt.png",
+    "imageOptions": [
+      "/assets/spatial/starter_spatial_09_r1_opt0.png",
+      "/assets/spatial/starter_spatial_09_r1_opt1.png",
+      "/assets/spatial/starter_spatial_09_r1_opt2.png",
+      "/assets/spatial/starter_spatial_09_r1_opt3.png"
+    ],
+    "correctImageIndex": 2,
+    "visualHash": "ad4fc314323b13539fd45b7b00c07e97",
+    "explanation": "Reflecting the folded-cut polygon across the diagonal (bottom-left to top-right) dashed mirror line reverses coordinates perpendicular to the mirror axis rather than rotating the shape.",
+    "strategyTip": "Points closest to the mirror axis stay closest on the opposite side after reflection.",
+    "hintLevels": {
+      "level1": "Identify the orientation of the red dashed mirror line.",
+      "level2": "Keep perpendicular distance from the mirror axis equal on the opposite side.",
+      "level3": "Verify asymmetric features flip across the axis instead of rotating."
+    },
+    "wrongAnswerExplanations": {
+      "0": "Option A fails to reflect perpendicular to the dashed mirror axis.",
+      "1": "Option B fails to reflect perpendicular to the dashed mirror axis.",
+      "3": "Option D fails to reflect perpendicular to the dashed mirror axis."
+    },
+    "revision": 1,
+    "source": "personal-starter-v1",
+    "reviewedAt": "2027-01-01T00:00:00.000Z",
+    "active": true
+  },
+  {
+    "itemId": "starter-spatial-10",
+    "type": "spatial",
+    "skill": "spatial",
+    "conceptId": "2d-rotations-mirrors",
+    "topic": "2D Rotations & Mirrors",
+    "difficulty": 1200,
+    "parTimeSeconds": 40,
+    "text": "Which figure is the mirror reflection of the folded-cut polygon across the diagonal (bottom-left to top-right) dashed mirror line?",
+    "imagePath": "/assets/spatial/starter_spatial_10_r1_prompt.png",
+    "imageOptions": [
+      "/assets/spatial/starter_spatial_10_r1_opt0.png",
+      "/assets/spatial/starter_spatial_10_r1_opt1.png",
+      "/assets/spatial/starter_spatial_10_r1_opt2.png",
+      "/assets/spatial/starter_spatial_10_r1_opt3.png"
+    ],
+    "correctImageIndex": 3,
+    "visualHash": "7655e09523aa8241adb33ca88deefbd8",
+    "explanation": "Reflecting the folded-cut polygon across the diagonal (bottom-left to top-right) dashed mirror line reverses coordinates perpendicular to the mirror axis rather than rotating the shape.",
+    "strategyTip": "Points closest to the mirror axis stay closest on the opposite side after reflection.",
+    "hintLevels": {
+      "level1": "Identify the orientation of the red dashed mirror line.",
+      "level2": "Keep perpendicular distance from the mirror axis equal on the opposite side.",
+      "level3": "Verify asymmetric features flip across the axis instead of rotating."
+    },
+    "wrongAnswerExplanations": {
+      "0": "Option A fails to reflect perpendicular to the dashed mirror axis.",
+      "1": "Option B fails to reflect perpendicular to the dashed mirror axis.",
+      "2": "Option C fails to reflect perpendicular to the dashed mirror axis."
+    },
+    "revision": 1,
+    "source": "personal-starter-v1",
+    "reviewedAt": "2027-01-01T00:00:00.000Z",
+    "active": true
+  }
+]

@@ -11,6 +11,7 @@
     "seed:reset": "node src/scripts/seed.js --reset",
     "seed:placement": "node src/scripts/seedPlacement.js",
     "seed:all": "node src/scripts/seed.js && node src/scripts/seedPlacement.js",
+    "seed:personal": "node src/scripts/seed-personal.js",
     "generate:verbal": "node src/scripts/generate-questions.js --skill verbal --count 100",
     "generate:quantitative": "node src/scripts/generate-questions.js --skill quantitative --count 100",
     "generate:logical": "node src/scripts/generate-questions.js --skill logical --count 100",

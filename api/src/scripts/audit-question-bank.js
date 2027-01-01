@@ -184,6 +184,7 @@ async function runAuditCli(cliArgs) {
         input: { type: 'string', default: 'generated' },
         min: { type: 'string', default: '400' },
         max: { type: 'string', default: '600' },
+        profile: { type: 'string', default: 'full' },
       },
     }).values;
 
@@ -191,7 +192,10 @@ async function runAuditCli(cliArgs) {
   const maxTotal = parseInt(args.max, 10) || 600;
   let questions = [];
 
-  if (args.source === 'files') {
+  if (args.profile === 'starter' && args.source === 'files') {
+    const starterFile = path.resolve(__dirname, '../../content/starter.json');
+    questions = JSON.parse(fs.readFileSync(starterFile, 'utf8'));
+  } else if (args.source === 'files') {
     const inputDir = resolveInputPath(args.input);
     if (!fs.existsSync(inputDir)) {
       throw new Error(`Input directory not found: ${inputDir}`);
@@ -205,6 +209,49 @@ async function runAuditCli(cliArgs) {
     } finally {
       await mongoose.disconnect();
     }
+  }
+
+  if (args.profile === 'starter') {
+    const starterConcepts = [
+      'algebra-ratios',
+      'vocabulary-synonyms',
+      'deductive-syllogisms',
+      '2d-rotations-mirrors',
+    ];
+    const starterPublicDir = path.resolve(__dirname, '../../content/spatial');
+    const failures = [];
+    const bySkill = { verbal: 0, quantitative: 0, logical: 0, spatial: 0 };
+    const byConcept = Object.fromEntries(starterConcepts.map((c) => [c, 0]));
+    questions.forEach((q, idx) => {
+      if (!q.itemId || !q.revision || !q.source || !q.reviewedAt) {
+        failures.push(`Starter item[${idx}] missing revision/review metadata`);
+      }
+      if (bySkill[q.skill] !== undefined) bySkill[q.skill]++;
+      if (byConcept[q.conceptId] !== undefined) byConcept[q.conceptId]++;
+      if (q.type === 'spatial') {
+        for (const url of [q.imagePath, ...(q.imageOptions || [])]) {
+          const fullPath = resolveSpatialAssetPath(url, starterPublicDir);
+          if (!fs.existsSync(fullPath) || fs.statSync(fullPath).size === 0) {
+            failures.push(`Missing starter spatial asset: ${url}`);
+          }
+        }
+      }
+    });
+    if (questions.length !== 40) failures.push(`Expected 40 starter items, got ${questions.length}`);
+    for (const s of ['verbal', 'quantitative', 'logical', 'spatial']) {
+      if (bySkill[s] !== 10) failures.push(`Expected 10 ${s} items, got ${bySkill[s]}`);
+    }
+    for (const c of starterConcepts) {
+      if (byConcept[c] !== 10) failures.push(`Expected 10 ${c} items, got ${byConcept[c]}`);
+    }
+    const result = {
+      passed: failures.length === 0,
+      failures,
+      stats: { total: questions.length, bySkill, byConcept },
+      reportText: `Starter Bank Audit (${questions.length} total): ${JSON.stringify(bySkill)}`,
+    };
+    console.log(result.reportText);
+    return result;
   }
 
   const result = auditBank(questions, { minTotal, maxTotal });
