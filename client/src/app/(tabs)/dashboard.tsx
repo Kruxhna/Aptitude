@@ -101,7 +101,7 @@ export function deriveProfileDashboardMetrics(params: {
   }
 
   const completedPathLessons = pathStats?.completedCount ?? 0;
-  const lessonsCount = completedPathLessons > 0 ? completedPathLessons : historyDays.size;
+  const lessonsCount = completedPathLessons;
 
   const totalActiveMs = Array.isArray(history?.daily)
     ? history!.daily.reduce(

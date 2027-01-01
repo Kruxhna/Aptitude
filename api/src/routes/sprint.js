@@ -72,12 +72,17 @@ function sanitizeSprintTiming(responses, serverElapsedMs, clientTotalTimeMs, ran
   const scaledResponses = effectiveTotalTimeMs > sumEffectiveMs && sumEffectiveMs > 0
     ? clamped.map((response) => ({
         ...response,
-        timeMs: Math.min(
-          MAX_QUESTION_TIME_MS,
-          Math.max(MIN_QUESTION_TIME_MS, response.timeMs * (effectiveTotalTimeMs / sumEffectiveMs))
+        timeMs: Math.round(
+          Math.min(
+            MAX_QUESTION_TIME_MS,
+            Math.max(MIN_QUESTION_TIME_MS, response.timeMs * (effectiveTotalTimeMs / sumEffectiveMs))
+          )
         ),
       }))
-    : clamped;
+    : clamped.map((response) => ({
+        ...response,
+        timeMs: Math.round(response.timeMs),
+      }));
   const timingFlagged =
     hasSubMinimumResponse ||
     (safeElapsedMs > 0 && rawTotalMs < safeElapsedMs * 0.5);
@@ -373,9 +378,18 @@ router.get('/api/sprint', async (req, res, next) => {
       );
 
       if (engineResponse.questionIds && engineResponse.questionIds.length > 0) {
-        const fetched = await Question.find({ _id: { $in: engineResponse.questionIds } }).lean();
-        questions = orderByIds(fetched, engineResponse.questionIds);
-        hasEngineOverride = questions.length > 0;
+        const reportedSet = new Set(reportedIds);
+        const allowedEngineIds = engineResponse.questionIds
+          .map(String)
+          .filter((id) => !reportedSet.has(id));
+        if (allowedEngineIds.length > 0) {
+          const fetched = await Question.find({
+            _id: { $in: allowedEngineIds },
+            active: true,
+          }).lean();
+          questions = orderByIds(fetched, allowedEngineIds);
+          hasEngineOverride = !engineResponse.fallback && questions.length > 0;
+        }
       }
     }
 
@@ -647,7 +661,12 @@ router.post(
         return res.status(400).json({ error: 'Question does not belong to this sprint session' });
       }
 
-      const question = await Question.findById(questionId).lean();
+      let question = Array.isArray(sessionData.questionSnapshots)
+        ? sessionData.questionSnapshots.find((q) => String(q._id || q.id) === questionId)
+        : null;
+      if (!question) {
+        question = await Question.findById(questionId).lean();
+      }
       if (!question) {
         return res.status(404).json({ error: 'Question not found' });
       }

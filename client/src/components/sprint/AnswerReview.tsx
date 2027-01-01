@@ -49,6 +49,7 @@ export function AnswerReview({
   const [saved, setSaved] = useState(initialSaved);
   const [reported, setReported] = useState(initialReported);
   const [reason, setReason] = useState<string | null>(initialReason);
+  const [saveError, setSaveError] = useState<string | null>(null);
   const promptImg = resolveAssetUrl(item.imagePath);
   const seconds = Math.round(((item.activeMs ?? item.timeMs) || 0) / 1000);
   const statusLabel = item.correct
@@ -59,9 +60,16 @@ export function AnswerReview({
     ? '⏱ Timed out'
     : '✗ Incorrect';
 
-  const patchReview = (patch: { saved?: boolean; reported?: boolean; reason?: string | null }) => {
+  const patchReview = (
+    patch: { saved?: boolean; reported?: boolean; reason?: string | null },
+    rollback: () => void
+  ) => {
     if (!sprintId) return;
-    api.updateReviewItem(sprintId, item.questionId, patch).catch(() => {});
+    setSaveError(null);
+    api.updateReviewItem(sprintId, item.questionId, patch).catch(() => {
+      rollback();
+      setSaveError('Could not save change. Check your connection and try again.');
+    });
   };
 
   return (
@@ -149,9 +157,10 @@ export function AnswerReview({
               accessibilityRole="button"
               accessibilityLabel="Save for later"
               onPress={() => {
-                const next = !saved;
+                const prev = saved;
+                const next = !prev;
                 setSaved(next);
-                patchReview({ saved: next });
+                patchReview({ saved: next }, () => setSaved(prev));
               }}
             >
               <Text style={styles.actionChipText}>{saved ? 'Saved' : 'Save for later'}</Text>
@@ -161,9 +170,10 @@ export function AnswerReview({
               accessibilityRole="button"
               accessibilityLabel="Report question"
               onPress={() => {
-                const next = !reported;
+                const prev = reported;
+                const next = !prev;
                 setReported(next);
-                patchReview({ reported: next });
+                patchReview({ reported: next }, () => setReported(prev));
               }}
             >
               <Text style={styles.actionChipText}>{reported ? 'Reported' : 'Report question'}</Text>
@@ -179,9 +189,10 @@ export function AnswerReview({
                   accessibilityRole="button"
                   accessibilityState={{ selected: active }}
                   onPress={() => {
+                    const prev = reason;
                     const next = active ? null : tag;
                     setReason(next);
-                    patchReview({ reason: next });
+                    patchReview({ reason: next }, () => setReason(prev));
                   }}
                 >
                   <Text style={styles.tagText}>{tag}</Text>
@@ -189,6 +200,7 @@ export function AnswerReview({
               );
             })}
           </View>
+          {saveError ? <Text style={styles.saveError}>{saveError}</Text> : null}
         </View>
       ) : null}
 
@@ -252,4 +264,5 @@ const styles = StyleSheet.create({
   },
   tagChipActive: { backgroundColor: '#FFE5B4' },
   tagText: { fontSize: 11, color: colors.textMuted, fontWeight: '600' },
+  saveError: { fontSize: 12, color: colors.duoRedDark, fontWeight: '600' },
 });

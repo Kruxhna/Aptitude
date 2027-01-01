@@ -215,12 +215,6 @@ export default function GoalsScreen() {
               Get 1 gentle reminder a day for your GATE Aptitude sprint.
             </Text>
 
-            {saveError ? (
-        <Text style={[styles.subtitle, typography.body, { color: ONBOARDING_COLORS.statusWrong, marginBottom: 12 }]}>
-          {saveError}
-        </Text>
-      ) : null}
-
       <OnboardingButton
               label="Enable Notifications"
               variant="teal"

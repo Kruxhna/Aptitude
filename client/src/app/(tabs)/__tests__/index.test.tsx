@@ -59,6 +59,7 @@ jest.mock('react-native', () => {
       );
     },
     TouchableOpacity: ({ children }: any) => React.createElement('button', {}, children),
+    Pressable: ({ children }: any) => React.createElement('button', {}, children),
     RefreshControl: () => null,
     Platform: { OS: 'web', select: (options: any) => options.web ?? options.default },
     StyleSheet: { create: (s: any) => s },

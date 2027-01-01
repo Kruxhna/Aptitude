@@ -26,7 +26,9 @@ export default function SettingsScreen() {
   const { preferences, updatePreferences, setSoundEnabled, feedback } = useFeedback();
   const mascot = useMascot();
   const displayName = useUserStore((s) => s.displayName);
+  const dailyGoal = useUserStore((s) => s.dailyGoal);
   const socialOptOut = useUserStore((s) => s.socialOptOut);
+  const [goalError, setGoalError] = useState<string | null>(null);
   const {
     themeMode,
     isHighContrast,
@@ -92,6 +94,27 @@ export default function SettingsScreen() {
     await updatePreferences({ soundVolume: rounded });
     feedback.audio?.buttonTap?.();
     syncPreferencesToAPI({ soundVolume: rounded });
+  };
+
+  const handleDailyGoalSelect = async (minutes: 10 | 20 | 30) => {
+    const xpMap: Record<10 | 20 | 30, number> = { 10: 25, 20: 50, 30: 75 };
+    const dailyXPTarget = xpMap[minutes];
+    feedback.haptics?.selectionChange?.();
+    setGoalError(null);
+    const prevGoal = dailyGoal;
+    useUserStore.getState().setUserFromResponse({ dailyGoal: minutes, dailyXPTarget });
+    try {
+      const updated = await api.updateUserProfile({ dailyGoal: minutes });
+      if (updated) {
+        useUserStore.getState().setUserFromResponse({
+          dailyGoal: updated.dailyGoal ?? minutes,
+          dailyXPTarget: updated.dailyXPTarget ?? dailyXPTarget,
+        });
+      }
+    } catch {
+      useUserStore.getState().setUserFromResponse({ dailyGoal: prevGoal });
+      setGoalError('Could not save daily goal. Please try again.');
+    }
   };
 
   const handleSocialOptOutToggle = async (
@@ -290,7 +313,55 @@ export default function SettingsScreen() {
             />
           </View>
 
-          {/* 2. SPRINTY Companion */}
+          {/* 2. Daily Study Goal */}
+          <Text
+            accessibilityRole="header"
+            style={[styles.sectionEyebrow, typography.label, { color: settingsTheme.muted }]}
+          >
+            DAILY STUDY GOAL
+          </Text>
+          <View style={groupedCardStyle}>
+            <View style={{ flexDirection: 'row', gap: 8, padding: 14 }}>
+              {([
+                { min: 10 as const, xp: 25 },
+                { min: 20 as const, xp: 50 },
+                { min: 30 as const, xp: 75 },
+              ]).map((opt) => {
+                const selected = (dailyGoal || 20) === opt.min;
+                return (
+                  <Pressable
+                    key={opt.min}
+                    accessibilityRole="radio"
+                    accessibilityState={{ checked: selected }}
+                    onPress={() => handleDailyGoalSelect(opt.min)}
+                    style={{
+                      flex: 1,
+                      paddingVertical: 10,
+                      borderRadius: 14,
+                      alignItems: 'center',
+                      borderWidth: 1.5,
+                      borderColor: selected ? settingsTheme.coral : settingsTheme.cardBorder,
+                      backgroundColor: selected ? '#FFF1EA' : settingsTheme.inset,
+                    }}
+                  >
+                    <Text style={[typography.label, { color: settingsTheme.ink, fontSize: 14 }]}>
+                      {opt.min} min
+                    </Text>
+                    <Text style={[typography.body, { color: settingsTheme.muted, fontSize: 12 }]}>
+                      {opt.xp} XP/day
+                    </Text>
+                  </Pressable>
+                );
+              })}
+            </View>
+            {goalError ? (
+              <Text style={[typography.body, { color: '#DC2626', fontSize: 12, paddingHorizontal: 14, paddingBottom: 12 }]}>
+                {goalError}
+              </Text>
+            ) : null}
+          </View>
+
+          {/* 3. SPRINTY Companion */}
           <Text
             accessibilityRole="header"
             style={[styles.sectionEyebrow, typography.label, { color: settingsTheme.muted }]}

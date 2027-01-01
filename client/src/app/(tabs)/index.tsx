@@ -2,6 +2,7 @@ import React, { useState, useEffect, useRef, useCallback } from 'react';
 import {
   View,
   Text,
+  Pressable,
   StyleSheet,
   ScrollView,
   RefreshControl,
@@ -14,7 +15,6 @@ import { PathNode } from '../../api';
 import { usePathStore } from '../../stores/usePathStore';
 import { useUserStore } from '../../stores/useUserStore';
 import { LearningProgressCard } from '../../components/LearningProgressCard';
-import { HomeButton } from '../../components/home/HomeButton';
 import { LessonSearch } from '../../components/home/LessonSearch';
 import { HOME_COLORS } from '../../components/home/homeTheme';
 import { useHomeTypography } from '../../components/home/useHomeTypography';
@@ -376,9 +376,14 @@ export default function HomeScreen() {
     (nodeId?: string) => {
       feedback.haptics?.mediumTap?.();
       feedback.audio?.sprintStart?.();
-      navigateToSprint(nodeId);
+      const target = nodeId ? storeNodes.find((n) => n.id === nodeId) : null;
+      if (target && target.playable === false) {
+        navigateToSprint(undefined, 'test');
+        return;
+      }
+      navigateToSprint(nodeId, 'test', target?.questionCount);
     },
-    [feedback, navigateToSprint]
+    [feedback, navigateToSprint, storeNodes]
   );
 
   const handleTooltipStartSprint = useCallback(
@@ -525,15 +530,15 @@ export default function HomeScreen() {
               style={styles.pathHeader}
             >
               <Text accessibilityRole="header" style={[styles.sectionHeading, typography.heading]}>Learning path</Text>
-              <HomeButton
-                reducedMotion={reducedMotion}
+              <Pressable
                 onPress={() => router.push('/review' as any)}
+                accessibilityRole="button"
                 accessibilityLabel="Open review queue"
                 testID="home-review-btn"
                 style={styles.reviewLinkBtn}
               >
                 <Text style={[styles.reviewLinkText, typography.label]}>Review</Text>
-              </HomeButton>
+              </Pressable>
             </View>
             <View testID="stats-row" style={styles.statsRow}>
               {pathStats.map(({ icon, label, value, fill }) => (

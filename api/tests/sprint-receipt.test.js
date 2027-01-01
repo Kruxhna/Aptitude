@@ -185,4 +185,20 @@ describe('Durable Sprint Receipts & Transactional Commits (T06)', () => {
     expect(await GemTransaction.countDocuments({ userId: MOCK_USER_ID })).toBe(0);
     expect(await QuizSession.countDocuments({ userId: MOCK_USER_ID })).toBe(0);
   });
+
+  test('sanitizeSprintTiming rounds scaled response times to integers for FastAPI Pydantic', () => {
+    const { sanitizeSprintTiming } = require('../src/routes/sprint');
+    const result = sanitizeSprintTiming(
+      [
+        { questionId: 'q1', timeMs: 3100 },
+        { questionId: 'q2', timeMs: 2900 },
+      ],
+      10001,
+      6000,
+      true
+    );
+    for (const r of result.responses) {
+      expect(Number.isInteger(r.timeMs)).toBe(true);
+    }
+  });
 });

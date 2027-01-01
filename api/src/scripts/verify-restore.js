@@ -37,21 +37,31 @@ async function verifyRestore({ sourceConn, restoredConn, mediaDir }) {
 
   const QuestionModel =
     restoredConn.models.Question || restoredConn.model('Question', Question.schema);
-  const questions = await QuestionModel.find({ active: true })
-    .select('imagePath imageOptions')
-    .lean();
+  const SessionModel =
+    restoredConn.models.QuizSession || restoredConn.model('QuizSession', QuizSession.schema);
+  const ReviewModel =
+    restoredConn.models.ReviewItem || restoredConn.model('ReviewItem', ReviewItem.schema);
+
+  const [questions, sessions, reviews] = await Promise.all([
+    QuestionModel.find({ active: true }).select('imagePath imageOptions').lean(),
+    SessionModel.find({}).select('responses.imagePath responses.imageOptions').lean(),
+    ReviewModel.find({}).select('snapshot.imagePath snapshot.imageOptions').lean(),
+  ]);
 
   const referenced = new Set();
-  for (const q of questions) {
-    const promptName = extractMediaName(q.imagePath);
+  const collectMedia = (obj) => {
+    const promptName = extractMediaName(obj?.imagePath);
     if (promptName) referenced.add(promptName);
-    if (Array.isArray(q.imageOptions)) {
-      for (const opt of q.imageOptions) {
+    if (Array.isArray(obj?.imageOptions)) {
+      for (const opt of obj.imageOptions) {
         const name = extractMediaName(opt);
         if (name) referenced.add(name);
       }
     }
-  }
+  };
+  questions.forEach(collectMedia);
+  sessions.forEach((s) => (s.responses || []).forEach(collectMedia));
+  reviews.forEach((r) => collectMedia(r.snapshot));
 
   const missingImages = mediaDir
     ? Array.from(referenced)

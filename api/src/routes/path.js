@@ -115,8 +115,8 @@ router.get('/api/path/tree', async (req, res, next) => {
     const completedCount = computedNodes.filter(
       (n) => n.state === 'COMPLETED' || n.state === 'PERFECT' || n.state === 'REVIEW'
     ).length;
-    const trunkRemaining = computedNodes.some(
-      (n) => !n.isBranch && (n.state === 'CURRENT' || !n.unlocked)
+    const trunkRemaining = rawNodes.some(
+      (n) => !n.isBranch && (n._candidate || !n.unlocked)
     );
     const allCompleted = !trunkRemaining;
 

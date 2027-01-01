@@ -216,8 +216,20 @@ export default function SprintLauncherScreen() {
   );
 
   const handleTooltipStartSprint = useCallback(
-    (node: PathNode, selectedMode?: SprintMode) => {
-      launchSprint(durationType, selectedMode ?? mode, node.id);
+    (node: PathNode, selectedMode?: SprintMode, questionCount?: number) => {
+      const resolvedType: SprintDurationType =
+        questionCount === 5
+          ? 'quick'
+          : questionCount === 15
+          ? 'deep'
+          : questionCount === 10
+          ? 'standard'
+          : durationType;
+      if (node.playable === false) {
+        launchSprint(resolvedType, selectedMode ?? mode, undefined);
+        return;
+      }
+      launchSprint(resolvedType, selectedMode ?? mode, node.id);
     },
     [durationType, mode, launchSprint]
   );

@@ -43,7 +43,7 @@ export interface SplineSeriesData {
 const CHART_HEIGHT = 188;
 
 function clampPercent(val: number): number {
-  return Math.max(8, Math.min(100, Math.round(val)));
+  return Math.max(0, Math.min(100, Math.round(val)));
 }
 
 function formatAxisDateLabel(isoDate: string): string {

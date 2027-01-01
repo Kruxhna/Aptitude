@@ -51,7 +51,7 @@ async function flushSprintEffects(sprintId) {
   }
 
   if (remaining.includes('achievements')) {
-    enqueueJob(
+    await enqueueJob(
       JOB_TYPES.ACHIEVEMENT_EVAL,
       {
         userId: doc.userId.toString(),

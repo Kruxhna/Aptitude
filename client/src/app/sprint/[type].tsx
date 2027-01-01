@@ -314,7 +314,7 @@ export default function ActiveSprintScreen() {
 
   useEffect(() => {
     fetchSprint();
-  }, [type, paramMode, activeNodeId]);
+  }, [type, paramMode, activeNodeId, paramReviewSession]);
 
   const triggerQuestionEntryAnimation = () => {
     questionOpacity.value = 0;
@@ -408,7 +408,15 @@ export default function ActiveSprintScreen() {
     if (!activeUserId) return;
     loadDraft(activeUserId)
       .then((draft) => {
-        if (draft && draft.status === 'active' && draft.responses.length > 0 && draft.responses.length < draft.session.questions.length) {
+        if (!draft) return;
+        const hasPendingActive =
+          draft.status === 'active' &&
+          draft.responses.length > 0 &&
+          draft.responses.length < draft.session.questions.length;
+        const hasUnresolvedFinish =
+          (draft.status === 'pending' || draft.status === 'rejected' || draft.status === 'expired') &&
+          draft.responses.length > 0;
+        if (hasPendingActive || hasUnresolvedFinish) {
           setPendingDraft(draft);
         }
       })
@@ -499,6 +507,7 @@ export default function ActiveSprintScreen() {
     const timeSpent = Math.max(consumeForegroundMs(), timerSeconds * 1000);
     const nextResponses = timeOutQuestion(timeSpent);
     if (nextResponses.length === beforeLen) return;
+    persistDraftSafe(nextResponses, state.currentIndex);
   };
 
   const handleUseHint = async () => {
@@ -538,6 +547,7 @@ export default function ActiveSprintScreen() {
     const timeSpent = consumeForegroundMs();
     const committed = skipQuestion(timeSpent);
     if (committed.length === beforeLen) return;
+    persistDraftSafe(committed, Math.min(state.currentIndex + 1, (state.session?.questions.length || 1) - 1));
 
     feedback.haptics.mediumTap();
     feedback.audio.buttonTap();

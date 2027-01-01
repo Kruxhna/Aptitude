@@ -73,6 +73,7 @@ async function exportStudyData({ conn, userId, mediaDir }) {
       lastStudyDay: user.streak?.lastStudyDay || null,
     },
     progress: Array.isArray(user.pathProgress) ? user.pathProgress : [],
+    elo: user.elo || {},
     attempts: sessions,
     reviewItems,
     mediaManifest,
@@ -95,6 +96,10 @@ if (require.main === module) {
       const payload = await exportStudyData({ conn, userId, mediaDir });
       fs.writeFileSync(outFile, JSON.stringify(payload, null, 2));
       console.log(`Exported study data v${payload.version} to ${outFile} (${payload.attempts.length} attempts, ${payload.mediaManifest.length} media files).`);
+      if (payload.missingMedia.length > 0) {
+        console.error(`Missing media files (${payload.missingMedia.length}): ${payload.missingMedia.join(', ')}`);
+        process.exitCode = 1;
+      }
     } finally {
       await conn.close();
     }
