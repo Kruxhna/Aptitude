@@ -13,7 +13,17 @@ describe('Android cleartext traffic app config', () => {
   const originalNodeEnv = process.env.NODE_ENV;
   const originalBuildProfile = process.env.EAS_BUILD_PROFILE;
 
+  const originalUrl = process.env.EXPO_PUBLIC_API_URL;
+  beforeEach(()=>{ process.env.EXPO_PUBLIC_API_URL = 'https://study.test/api'; });
+
+  test.each(['','https://api.example.com/api','http://study.test/api','https://study.test'])('rejects an unusable preview endpoint %s',value=>{
+    process.env.EXPO_PUBLIC_API_URL = value;
+    expect(()=>loadAppConfig('production','preview')).toThrow(/EXPO_PUBLIC_API_URL/);
+  });
+
   afterAll(() => {
+    if (originalUrl) process.env.EXPO_PUBLIC_API_URL=originalUrl;
+    else delete process.env.EXPO_PUBLIC_API_URL;
     process.env.NODE_ENV = originalNodeEnv;
     if (originalBuildProfile) process.env.EAS_BUILD_PROFILE = originalBuildProfile;
     else delete process.env.EAS_BUILD_PROFILE;

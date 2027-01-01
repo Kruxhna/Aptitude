@@ -12,14 +12,10 @@ import { clearTokens, getTokens, saveTokens, getSessionOwner, setSessionOwner } 
  * 4. iOS Simulator / Web / Default: http://localhost:3000/api
  */
 export function getApiBaseUrl(): string {
-  if (process.env.EXPO_PUBLIC_API_URL) {
-    if (process.env.NODE_ENV === 'production' && !process.env.EXPO_PUBLIC_API_URL.startsWith('https://')) {
-      throw new Error('EXPO_PUBLIC_API_URL must use HTTPS in production builds');
-    }
-    return process.env.EXPO_PUBLIC_API_URL;
+  if (process.env.NODE_ENV === 'production') {
+    return require('../releaseEndpoint').validateReleaseEndpoint(process.env.EXPO_PUBLIC_API_URL);
   }
-  if (process.env.NODE_ENV === 'production') throw new Error('EXPO_PUBLIC_API_URL is required for production builds');
-
+  if (process.env.EXPO_PUBLIC_API_URL) return process.env.EXPO_PUBLIC_API_URL;
   if (Platform.OS === 'web') {
     return 'http://localhost:3000/api';
   }

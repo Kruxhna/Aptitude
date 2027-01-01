@@ -5,6 +5,11 @@ const isProductionBuild =
   buildProfile === 'preview' ||
   (!buildProfile && process.env.NODE_ENV === 'production');
 
+if (isProductionBuild) {
+  const { validateReleaseEndpoint } = require('./releaseEndpoint');
+  validateReleaseEndpoint(process.env.EXPO_PUBLIC_API_URL);
+}
+
 const plugins = staticConfig.plugins.map((plugin) => {
   if (!Array.isArray(plugin) || plugin[0] !== 'expo-build-properties') return plugin;
 

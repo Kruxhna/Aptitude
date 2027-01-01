@@ -23,7 +23,7 @@ Production stack: `api/Dockerfile.production`, `engine/Dockerfile.production`, `
 
 ## First personal setup
 
-Before switching stacks, back up your existing MongoDB database, seed manifest and
+Follow the [backup and restore guide](api/STUDY_BACKUP.md). Before switching stacks, back up your existing MongoDB database, seed manifest and
 `public/spatial`. Stop the old stack without removing volumes. This Compose file
 uses **new** volumes `aptitude_personal_mongo` and `aptitude_personal_redis`.
 Never run `docker compose down -v` on the original stack.
