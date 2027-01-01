@@ -245,6 +245,9 @@ export interface SprintSession {
   type: string;
   mode: SprintMode;
   nodeId?: string | null;
+  expiresAt: string;
+  timerEnabled: boolean;
+  isReview?: boolean;
   isOfflineFallback?: boolean;
   questionCount: number;
   questions: Question[];
@@ -499,6 +502,8 @@ function createOfflineSprintFallback(type: string, mode: SprintMode = 'test'): S
     sprintId: `offline_sprint_${Date.now()}`,
     type,
     mode,
+    expiresAt: new Date().toISOString(),
+    timerEnabled: false,
     isOfflineFallback: true,
     questionCount: 5,
     questions: [

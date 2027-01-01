@@ -251,33 +251,10 @@ export default function ActiveSprintScreen() {
     return Math.max(0, Number(entry?.quantity) || 0);
   });
 
-  // Granular atomic Zustand selectors
-  const session = useQuizStore((s) => s.session);
-  const currentIndex = useQuizStore((s) => s.currentIndex);
-  const selectedAnswer = useQuizStore((s) => s.selectedAnswer);
-  const isAnswered = useQuizStore((s) => s.isAnswered);
-  const isLastAnswerCorrect = useQuizStore((s) => s.isLastAnswerCorrect);
-  const sessionStreak = useQuizStore((s) => s.sessionStreak);
-  const hintsRemaining = useQuizStore((s) => s.hintsRemaining);
-  const eliminatedOptions = useQuizStore((s) => s.eliminatedOptions);
-  const activeHintText = useQuizStore((s) => s.activeHintText);
-  const showFeedback = useQuizStore((s) => s.showFeedback);
-  const showConfetti = useQuizStore((s) => s.showConfetti);
-  const isSubmitting = useQuizStore((s) => s.isSubmitting);
-  const responses = useQuizStore((s) => s.responses);
-
-  // Actions
-  const initSession = useQuizStore((s) => s.initSession);
-  const submitOptionAnswer = useQuizStore((s) => s.submitOptionAnswer);
-  const timeOutQuestion = useQuizStore((s) => s.timeOutQuestion);
-  const useHint = useQuizStore((s) => s.useHint);
-  const skipQuestion = useQuizStore((s) => s.skipQuestion);
-  const advanceToNextQuestion = useQuizStore((s) => s.advanceToNextQuestion);
-  const applyServerHint = useQuizStore((s) => s.applyServerHint);
-  const setShowConfetti = useQuizStore((s) => s.setShowConfetti);
-  const setSubmitting = useQuizStore((s) => s.setSubmitting);
-  const setSubmissionResult = useQuizStore((s) => s.setSubmissionResult);
-
+  const {session, currentIndex, responses, isSubmitting, eliminatedOptions, activeHintText,
+    initSession, commitResponse, advance} = useQuizStore();
+  const showFeedback = !!responses[currentIndex];
+  const selectedAnswer = responses[currentIndex]?.answer;
   // Horizontal fade-in animation for questions
   const questionOpacity = useSharedValue(1);
   const questionTranslateX = useSharedValue(0);
@@ -299,7 +276,7 @@ export default function ActiveSprintScreen() {
       setLoading(true);
       const sprintMode = (paramMode === 'learn' ? 'learn' : 'test') as SprintMode;
       const data = await fetchSprintSession(type, paramMode, activeNodeId);
-      initSession(data, type || 'standard', sprintMode);
+      initSession(data);
       questionStartTime.current = Date.now();
       triggerQuestionEntryAnimation();
     } catch (err: any) {
@@ -319,33 +296,17 @@ export default function ActiveSprintScreen() {
     ? PER_QUESTION_TIMERS[currentQuestion.skill] || 30
     : 30;
 
-  const handleAnswerSubmit = (answer: number) => {
-    if (selectedAnswer !== null || showFeedback || isAnswered) return;
-
-    const timeSpent = Math.max(100, Date.now() - questionStartTime.current);
-    const { isCorrect, isMilestone } = submitOptionAnswer(answer, timeSpent);
-
-    if (isCorrect) {
-      mascot.setEmotion('EXCITED_JUMP', 2500);
-      if (isMilestone) {
-        feedback.audio.levelUp();
-        feedback.haptics.successHeavy();
-      }
-    } else {
-      mascot.setEmotion('SAD_HEADSHAKE', 2500);
-    }
-  };
-
-  const handleTimeOut = () => {
-    if (selectedAnswer !== null || showFeedback || isAnswered) return;
-    timeOutQuestion(timerSeconds * 1000);
-    mascot.setEmotion('SAD_HEADSHAKE', 2500);
-    feedback.audio.wrong();
-    feedback.haptics.failureDoubleTap();
+  const handleAnswerSubmit = (answer: QuizResponseRecord['answer']) => {
+    if (!currentQuestion || useQuizStore.getState().responses !== responses || showFeedback) return;
+    const records = commitResponse({
+      questionId: currentQuestion._id || currentQuestion.id, answer,
+      timeMs: Math.max(0, Date.now() - questionStartTime.current),
+    });
+    if (answer === 'SKIPPED' || answer === null) handleAdvance(records);
   };
 
   const handleUseHint = async () => {
-    if (!session || !currentQuestion || hintLoading || hintLevel >= 3 || selectedAnswer !== null || showFeedback) return;
+    if (!session || !currentQuestion || hintLoading || hintLevel >= 3 || showFeedback) return;
     feedback.haptics.lightTap();
     feedback.audio.buttonTap();
     setHintError(null);
@@ -371,63 +332,24 @@ export default function ActiveSprintScreen() {
     if (typeof res.hintsRemaining === 'number') {
       setRankedHintBalance(res.hintsRemaining);
     }
-    applyServerHint(res.hint, res.eliminated, res.hintsRemaining);
+    useQuizStore.setState({ activeHintText: res.hint, eliminatedOptions: res.eliminated });
   };
 
-  const handleSkipQuestion = () => {
-    if (selectedAnswer !== null || showFeedback) return;
-    feedback.haptics.mediumTap();
-    feedback.audio.buttonTap();
-
-    const timeSpent = Math.max(100, Date.now() - questionStartTime.current);
-    skipQuestion(timeSpent);
-    handleAdvance();
-  };
-
-  const handleAdvance = () => {
-    mascot.setEmotion('IDLE_HOVER');
+  const handleAdvance = (records: readonly QuizResponseRecord[]) => {
+    advance(records, finishSprint);
     setHintLevel(0);
     setHintError(null);
-    const { isFinished } = advanceToNextQuestion();
-
-    if (isFinished) {
-      finishSprint();
-    } else {
-      questionStartTime.current = Date.now();
-      triggerQuestionEntryAnimation();
-    }
+    questionStartTime.current = Date.now();
   };
 
-  const finishSprint = async () => {
-    if (!session || isSubmitting) return;
-
-    setSubmitting(true);
+  const finishSprint = async (records: readonly QuizResponseRecord[]) => {
+    if (!session) return;
     const online = await isNetworkOnline();
-    const { result, queuedOffline } = await completeSprintSubmission({
-      session,
-      responses,
-      sprintType: type || 'standard',
-      activeNodeId,
-      online,
+    const { result } = await completeSprintSubmission({
+      session, responses: [...records], sprintType: type || 'standard', activeNodeId, online,
     });
-
-    setSubmissionResult(result);
-
-    if (queuedOffline && !online) {
-      setOfflineToastVisible(true);
-      setTimeout(() => {
-        setSubmitting(false);
-        router.replace({
-          pathname: '/sprint/results' as any,
-          params: { data: JSON.stringify(result) },
-        });
-      }, 800);
-      return;
-    }
-
-    setSubmitting(false);
     router.replace({
-      pathname: '/sprint/results' as any,
+      pathname: '/sprint/results',
       params: { data: JSON.stringify(result) },
     });
   };
@@ -489,13 +411,6 @@ export default function ActiveSprintScreen() {
 
   return (
     <SafeAreaView style={[styles.container, { backgroundColor: theme.background }]}>
-      {/* ── Confetti Milestone Celebration Overlay ── */}
-      <ConfettiOverlay
-        visible={showConfetti}
-        streakCount={sessionStreak}
-        onDismiss={() => setShowConfetti(false)}
-      />
-
       {/* ── Top Bar: Close + Progress + Streak Flame + Hints ── */}
       <View style={styles.topBar}>
         <TouchableOpacity
@@ -522,10 +437,7 @@ export default function ActiveSprintScreen() {
           />
         </View>
 
-        {/* Dynamic Streak Flame Counter */}
-        <View style={styles.streakWrap}>
-          <StreakFlame count={sessionStreak} size="sm" showLabel={true} />
-        </View>
+
       </View>
 
       {/* ── Top Auxiliary Actions: Progressive 3-Level Hint & Skip ── */}
@@ -540,7 +452,7 @@ export default function ActiveSprintScreen() {
             (hintLoading || hintLevel >= 3 || (session.mode !== 'learn' && rankedHintBalance <= 0 && !isLocalFallbackSession(session))) && { opacity: 0.5 },
           ]}
           onPress={handleUseHint}
-          disabled={hintLoading || hintLevel >= 3 || selectedAnswer !== null || showFeedback}
+          disabled={hintLoading || hintLevel >= 3 || showFeedback}
           accessible={true}
           accessibilityLabel={
             session.mode === 'learn'
@@ -563,10 +475,10 @@ export default function ActiveSprintScreen() {
           style={[
             styles.skipBtn,
             { backgroundColor: theme.card, borderColor: theme.cardBorder },
-            (selectedAnswer !== null || showFeedback) && { opacity: 0.4 },
+            (showFeedback) && { opacity: 0.4 },
           ]}
-          onPress={handleSkipQuestion}
-          disabled={selectedAnswer !== null || showFeedback}
+          onPress={() => handleAnswerSubmit('SKIPPED')}
+          disabled={showFeedback}
           accessible={true}
           accessibilityLabel="Skip question"
           accessibilityRole="button"
@@ -593,9 +505,9 @@ export default function ActiveSprintScreen() {
           <TimerBar
             key={`timer_${currentIndex}`}
             durationSeconds={timerSeconds}
-            isPaused={selectedAnswer !== null || showFeedback}
+            isPaused={showFeedback}
             isActive={!loading && !isSubmitting}
-            onTimeOut={handleTimeOut}
+            onTimeOut={() => handleAnswerSubmit(null)}
             onCriticalThreshold={() => {
               mascot.setEmotion('WORRIED_SWEAT', 4000);
             }}
@@ -619,11 +531,11 @@ export default function ActiveSprintScreen() {
       {/* ── Immediate Per-Option Quiz Feedback Modal ── */}
       <QuizFeedback
         visible={showFeedback}
-        isCorrect={Boolean(isLastAnswerCorrect)}
-        xp_gained={isLastAnswerCorrect ? 15 : 0}
+        isCorrect={false}
+        xp_gained={0}
         strategyTip={currentQuestion?.strategyTip}
         explanation={currentQuestion?.explanation}
-        onContinue={handleAdvance}
+        onContinue={() => handleAdvance(responses)}
       />
     </SafeAreaView>
   );
