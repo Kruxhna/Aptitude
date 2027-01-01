@@ -1,7 +1,7 @@
 const express = require('express');
 const mongoose = require('mongoose');
 const router = express.Router();
-const { User, Question, QuizSession, Friend } = require('../models');
+const { User, Question, QuizSession, Friend, ReviewItem } = require('../models');
 const engineClient = require('../services/engineClient');
 const redisClient = require('../config/redis');
 const { scoreAnswer } = require('../utils/scorer');
@@ -165,11 +165,13 @@ async function fillQuestionsWithGracefulExhaustion({
   existingQuestions = [],
   seenIds = [],
   activeIds = [],
+  reportedIds = [],
   nodeFilter = null,
   userElo = {},
 }) {
   const selected = [...existingQuestions];
   const currentSelectedIds = () => new Set(selected.map((q) => String(q._id)));
+  const hardExcludes = [...new Set(reportedIds.map(String).filter(Boolean))];
 
   let scopes;
   const isMixedNode = nodeFilter?.conceptId === 'gate-mastery-sprint';
@@ -202,11 +204,11 @@ async function fillQuestionsWithGracefulExhaustion({
     ];
   }
 
-  const orderedExcludes = [...new Set([...activeIds, ...seenIds].map(String).filter(Boolean))];
+  const orderedExcludes = [...new Set([...hardExcludes, ...activeIds, ...seenIds].map(String).filter(Boolean))];
 
   const appendFromScope = async (scope, excludeStringIds, maxAdd = targetCount - selected.length) => {
     if (selected.length >= targetCount || maxAdd <= 0) return;
-    const mergedExclude = [...new Set([...currentSelectedIds(), ...excludeStringIds])];
+    const mergedExclude = [...new Set([...currentSelectedIds(), ...hardExcludes, ...excludeStringIds])];
     const ninOids = toValidObjectIds(mergedExclude);
     const match = ninOids.length > 0 ? { ...scope, _id: { $nin: ninOids } } : { ...scope };
     const picked = await Question.aggregate([
@@ -231,15 +233,18 @@ async function fillQuestionsWithGracefulExhaustion({
     }
   }
 
-  // Tiers 1-2: Exclude all seen/active IDs across ordered scopes
+  // Tiers 1-2: Exclude all seen/active/reported IDs across ordered scopes
   for (const scope of scopes) {
     await appendFromScope(scope, orderedExcludes);
   }
 
-  // Tier 3: Recycle oldest-seen first strictly within the exact same scope priority
-  if (selected.length < targetCount && orderedExcludes.length > 0) {
-    const recentProtected = orderedExcludes.slice(0, RECENT_SEEN_PROTECT);
-    const oldestFirstOids = toValidObjectIds([...orderedExcludes].reverse());
+  // Tier 3: Recycle oldest-seen first strictly within the exact same scope priority (never recycle reported IDs)
+  const recyclableExcludes = [...new Set([...activeIds, ...seenIds].map(String).filter(Boolean))].filter(
+    (id) => !hardExcludes.includes(id)
+  );
+  if (selected.length < targetCount && recyclableExcludes.length > 0) {
+    const recentProtected = recyclableExcludes.slice(0, RECENT_SEEN_PROTECT);
+    const oldestFirstOids = toValidObjectIds([...recyclableExcludes].reverse());
 
     for (const scope of scopes) {
       if (selected.length >= targetCount) break;
@@ -307,6 +312,29 @@ router.get('/api/sprint', async (req, res, next) => {
     }
 
     const recentSeenIds = await getSeenQuestionIds(req.userId, { limit: SEEN_LIMIT });
+    // Suppress revisions the learner has reported from appearing in new sessions.
+    const reportedDocs = await ReviewItem.find({ userId: req.userId, reported: true })
+      .select('itemId revision lastQuestionId')
+      .lean();
+    let reportedIds = [];
+    if (reportedDocs.length > 0) {
+      const pairOr = reportedDocs.map((d) => ({ itemId: d.itemId, revision: d.revision }));
+      const directIds = reportedDocs
+        .map((d) => d.lastQuestionId)
+        .filter((id) => id && mongoose.Types.ObjectId.isValid(id))
+        .map((id) => new mongoose.Types.ObjectId(id));
+      const matchedReported = await Question.find({
+        $or: [...pairOr, ...(directIds.length > 0 ? [{ _id: { $in: directIds } }] : [])],
+      })
+        .select('_id')
+        .lean();
+      reportedIds = [
+        ...new Set([
+          ...matchedReported.map((q) => q._id.toString()),
+          ...reportedDocs.map((d) => d.lastQuestionId).filter(Boolean),
+        ]),
+      ];
+    }
     let activeSprintIds = [];
     try {
       const rawActive = await redisClient.get(activeSprintKey(req.userId));
@@ -318,7 +346,7 @@ router.get('/api/sprint', async (req, res, next) => {
       activeSprintIds = [];
     }
     const seenQuestionIds = [
-      ...new Set([...activeSprintIds, ...recentSeenIds].map(String).filter(Boolean)),
+      ...new Set([...reportedIds, ...activeSprintIds, ...recentSeenIds].map(String).filter(Boolean)),
     ].slice(0, SEEN_LIMIT);
 
     // 2. Call adaptive engine if in ELO-tracked mode, then run exact-scope fallback as needed
@@ -357,6 +385,7 @@ router.get('/api/sprint', async (req, res, next) => {
         existingQuestions: questions,
         seenIds: recentSeenIds,
         activeIds: activeSprintIds,
+        reportedIds,
         nodeFilter,
         userElo: user.elo,
       });

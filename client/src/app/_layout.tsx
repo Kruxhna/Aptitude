@@ -54,6 +54,10 @@ function AppNavigation() {
           options={{ title: 'History', headerShown: false }}
         />
         <Stack.Screen
+          name="review"
+          options={{ title: 'Review Queue', headerShown: false }}
+        />
+        <Stack.Screen
           name="friends"
           options={{ title: 'Friends', headerShown: false }}
         />

@@ -410,6 +410,18 @@ export default function DashboardScreen() {
                 reducedMotion={reducedMotion}
                 onPress={() => {
                   feedback.haptics?.lightTap?.();
+                  router.push('/review' as any);
+                }}
+                accessibilityLabel="Open Review Queue"
+                testID="profile-review-cta"
+                style={styles.secondaryQuickBtn}
+              >
+                <Text style={[styles.secondaryQuickText, typography.label]}>Review</Text>
+              </HomeButton>
+              <HomeButton
+                reducedMotion={reducedMotion}
+                onPress={() => {
+                  feedback.haptics?.lightTap?.();
                   router.push('/shop' as any);
                 }}
                 accessibilityLabel="Open Gem Shop and Boosts"

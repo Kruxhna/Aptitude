@@ -14,6 +14,7 @@ import { PathNode } from '../../api';
 import { usePathStore } from '../../stores/usePathStore';
 import { useUserStore } from '../../stores/useUserStore';
 import { LearningProgressCard } from '../../components/LearningProgressCard';
+import { HomeButton } from '../../components/home/HomeButton';
 import { LessonSearch } from '../../components/home/LessonSearch';
 import { HOME_COLORS } from '../../components/home/homeTheme';
 import { useHomeTypography } from '../../components/home/useHomeTypography';
@@ -524,6 +525,15 @@ export default function HomeScreen() {
               style={styles.pathHeader}
             >
               <Text accessibilityRole="header" style={[styles.sectionHeading, typography.heading]}>Learning path</Text>
+              <HomeButton
+                reducedMotion={reducedMotion}
+                onPress={() => router.push('/review' as any)}
+                accessibilityLabel="Open review queue"
+                testID="home-review-btn"
+                style={styles.reviewLinkBtn}
+              >
+                <Text style={[styles.reviewLinkText, typography.label]}>Review</Text>
+              </HomeButton>
             </View>
             <View testID="stats-row" style={styles.statsRow}>
               {pathStats.map(({ icon, label, value, fill }) => (
@@ -603,7 +613,20 @@ const styles = StyleSheet.create({
     paddingBottom: 14,
     overflow: 'hidden',
   },
-  pathHeader: { paddingHorizontal: 22, paddingBottom: 14 },
+  pathHeader: {
+    paddingHorizontal: 22,
+    paddingBottom: 14,
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+  },
+  reviewLinkBtn: {
+    backgroundColor: HOME_COLORS.tealSoft,
+    paddingHorizontal: 14,
+    paddingVertical: 8,
+    borderRadius: 999,
+  },
+  reviewLinkText: { color: HOME_COLORS.deepTeal, fontSize: 13 },
   sectionHeading: { color: HOME_COLORS.ink, fontSize: 32, letterSpacing: -0.6 },
   statsRow: {
     flexDirection: 'row', flexWrap: 'wrap', marginHorizontal: 18, gap: 7, marginBottom: 10,

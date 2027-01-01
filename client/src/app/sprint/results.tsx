@@ -228,7 +228,12 @@ export default function SprintResultsScreen() {
         </View>
       ) : (
         (resultsData.results || []).map((item: any, idx: number) => (
-          <AnswerReview key={item.questionId || idx} item={item} />
+          <AnswerReview
+            key={item.questionId || idx}
+            item={item}
+            sprintId={resultsData.sprintId || sprintId || null}
+            onRetryMissed={() => router.push('/review' as any)}
+          />
         ))
       )}
 

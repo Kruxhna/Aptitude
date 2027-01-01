@@ -1,12 +1,12 @@
 const crypto = require('crypto');
 const mongoose = require('mongoose');
-const { User, Question, QuizSession } = require('../models');
+const { User, Question, QuizSession, ReviewItem } = require('../models');
 const { checkReplicaPrimary } = require('../config/db');
 const redisClient = require('../config/redis');
 const engineClient = require('./engineClient');
 const { scoreAnswer } = require('../utils/scorer');
 const gamification = require('./gamification');
-const { studyDay } = require('../utils/studyDay');
+const { studyDay, shiftStudyDay } = require('../utils/studyDay');
 const { creditGems } = require('./economyService');
 const { getSprintModeConfig } = require('../config/sprintModes');
 const { getPathNodeById } = require('../config/pathTopology');
@@ -223,7 +223,8 @@ async function commitSprint({
     });
   }
 
-  const rawNodeId = sessionData.nodeId ?? null;
+  const isReview = Boolean(sessionData.isReview);
+  const rawNodeId = isReview ? null : sessionData.nodeId ?? null;
   const activeNodeId =
     rawNodeId !== null && rawNodeId !== undefined && rawNodeId !== ''
       ? String(rawNodeId)
@@ -257,7 +258,7 @@ async function commitSprint({
     let baseXp = totalCorrect * 15;
     let rated = false;
 
-    if (modeConfig.updateElo) {
+    if (!isReview && modeConfig.updateElo) {
       const sessionsCompleted = await QuizSession.countDocuments({
         userId,
         rated: true,
@@ -297,42 +298,54 @@ async function commitSprint({
           throw makeHttpError(403, 'Path node is locked', 'PATH_NODE_LOCKED');
         }
 
-        let xpMultiplier = modeConfig.xpMultiplier;
         const now = new Date();
-        const hasDoubleXp = (user.activeBoosts || []).some(
-          (b) => b.boostType === 'DOUBLE_XP' && new Date(b.expiresAt) > now
-        );
-        if (hasDoubleXp) xpMultiplier *= 2.0;
-
-        const averageTimeMs = totalQuestions > 0
-          ? timing.responses.reduce((sum, r) => sum + r.timeMs, 0) / totalQuestions
-          : 0;
-        const speedBonusXp =
-          !timing.timingFlagged && allCorrect && totalQuestions >= 5 && averageTimeMs < 12000
-            ? Math.max(1, Math.round(baseXp * 0.1))
-            : 0;
-        const xpEarned = Math.round(baseXp * xpMultiplier) + speedBonusXp;
-
-        const streakUpdates = gamification.calculateStreakUpdates(user, now);
         const userTimezone = user.timezone || 'UTC';
         const localStudyDay = studyDay(now, userTimezone);
-        user.streak.current = streakUpdates['streak.current'];
-        user.streak.freezesAvailable = streakUpdates['streak.freezesAvailable'];
-        user.streak.lastCompletedUTCDate = streakUpdates['streak.lastCompletedUTCDate'];
-        user.streak.lastStudyDay = streakUpdates['streak.lastStudyDay'];
-        user.xpTotal = (user.xpTotal || 0) + xpEarned;
-        user.weeklyXP = (user.weeklyXP || 0) + xpEarned;
-        if (modeConfig.updateElo) user.elo = eloAfter;
-
+        let xpMultiplier = isReview ? 0 : modeConfig.xpMultiplier;
+        let speedBonusXp = 0;
+        let xpEarned = 0;
+        let streakUpdates = {
+          'streak.current': user.streak?.current || 0,
+          'streak.freezesAvailable': user.streak?.freezesAvailable || 0,
+          'streak.lastCompletedUTCDate': user.streak?.lastCompletedUTCDate || null,
+          'streak.lastStudyDay': user.streak?.lastStudyDay || null,
+          freezeUsed: false,
+        };
         let pathProgressUpdate = null;
-        if (activeNodeId && accuracy >= 0.5) {
-          pathProgressUpdate = applyVerifiedNodeCompletion(user, activeNodeId, accuracy, xpEarned, sprintId);
+
+        if (!isReview) {
+          const hasDoubleXp = (user.activeBoosts || []).some(
+            (b) => b.boostType === 'DOUBLE_XP' && new Date(b.expiresAt) > now
+          );
+          if (hasDoubleXp) xpMultiplier *= 2.0;
+
+          const averageTimeMs = totalQuestions > 0
+            ? timing.responses.reduce((sum, r) => sum + r.timeMs, 0) / totalQuestions
+            : 0;
+          speedBonusXp =
+            !timing.timingFlagged && allCorrect && totalQuestions >= 5 && averageTimeMs < 12000
+              ? Math.max(1, Math.round(baseXp * 0.1))
+              : 0;
+          xpEarned = Math.round(baseXp * xpMultiplier) + speedBonusXp;
+
+          streakUpdates = gamification.calculateStreakUpdates(user, now);
+          user.streak.current = streakUpdates['streak.current'];
+          user.streak.freezesAvailable = streakUpdates['streak.freezesAvailable'];
+          user.streak.lastCompletedUTCDate = streakUpdates['streak.lastCompletedUTCDate'];
+          user.streak.lastStudyDay = streakUpdates['streak.lastStudyDay'];
+          user.xpTotal = (user.xpTotal || 0) + xpEarned;
+          user.weeklyXP = (user.weeklyXP || 0) + xpEarned;
+          if (modeConfig.updateElo) user.elo = eloAfter;
+
+          if (activeNodeId && accuracy >= 0.5) {
+            pathProgressUpdate = applyVerifiedNodeCompletion(user, activeNodeId, accuracy, xpEarned, sprintId);
+          }
+
+          await user.save({ session });
         }
 
-        await user.save({ session });
-
         const streakCount = Math.max(0, Math.floor(Number(user.streak.current) || 0));
-        const gemsEarned = computeGemsEarned(modeConfig, streakCount);
+        const gemsEarned = isReview ? 0 : computeGemsEarned(modeConfig, streakCount);
         const completedAt = now.toISOString();
         const quizSessionId = new mongoose.Types.ObjectId();
 
@@ -346,6 +359,75 @@ async function commitSprint({
             session,
           });
           totalGems = creditedUser.gems;
+        }
+
+        // Upsert mistake notebook / spaced retry state atomically with the receipt transaction.
+        for (const r of formattedResponses) {
+          const itemId = r.itemId || String(r.questionId);
+          const revision = r.revision ?? 1;
+          const snapshotPayload = {
+            questionId: String(r.questionId),
+            correct: Boolean(r.correct),
+            userAnswer: r.answer ?? null,
+            correctAnswer: r.correctAnswer ?? null,
+            explanation: r.explanation || '',
+            timeMs: Number(r.activeMs ?? r.timeMs) || 0,
+            activeMs: Number(r.activeMs ?? r.timeMs) || 0,
+            skill: r.skill || null,
+            conceptId: r.conceptId || null,
+            itemId,
+            revision,
+            type: r.type || 'mcq',
+            prompt: r.prompt || '',
+            options: Array.isArray(r.options) ? [...r.options] : [],
+            imagePath: r.imagePath || null,
+            imageOptions: Array.isArray(r.imageOptions) ? [...r.imageOptions] : [],
+          };
+
+          if (!r.correct) {
+            const defaultReason = r.answer === null || r.answer === undefined ? 'ran out of time' : 'missed';
+            await ReviewItem.findOneAndUpdate(
+              { userId, itemId, revision },
+              {
+                $set: {
+                  lastSprintId: sprintId,
+                  lastQuestionId: String(r.questionId),
+                  skill: r.skill || null,
+                  conceptId: r.conceptId || null,
+                  missed: true,
+                  retired: false,
+                  dueDay: shiftStudyDay(localStudyDay, 1),
+                  correctDays: [],
+                  snapshot: snapshotPayload,
+                },
+                $setOnInsert: {
+                  reason: defaultReason,
+                  saved: false,
+                  reported: false,
+                },
+              },
+              { upsert: true, session }
+            );
+          } else if (isReview) {
+            const existing = await ReviewItem.findOne({ userId, itemId, revision }).session(session);
+            if (existing && !existing.retired && !existing.reported) {
+              const days = Array.isArray(existing.correctDays) ? [...existing.correctDays] : [];
+              if (!days.includes(localStudyDay)) {
+                days.push(localStudyDay);
+                existing.correctDays = days;
+                if (days.length >= 2) {
+                  existing.retired = true;
+                  existing.dueDay = null;
+                } else {
+                  existing.dueDay = shiftStudyDay(localStudyDay, 3);
+                }
+                existing.lastSprintId = sprintId;
+                existing.lastQuestionId = String(r.questionId);
+                existing.snapshot = snapshotPayload;
+                await existing.save({ session });
+              }
+            }
+          }
         }
 
         const bulkOps = formattedResponses.map((r) => ({

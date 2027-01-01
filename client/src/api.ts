@@ -378,6 +378,34 @@ export interface SprintHistoryResponse {
   nextCursor: string | null;
 }
 
+export type ReviewFilter = 'due' | 'missed' | 'saved';
+
+export interface ReviewItem {
+  _id: string;
+  userId?: string;
+  itemId: string;
+  revision: number;
+  lastSprintId: string;
+  lastQuestionId?: string | null;
+  skill?: string | null;
+  conceptId?: string | null;
+  reason?: string | null;
+  saved: boolean;
+  reported: boolean;
+  missed?: boolean;
+  retired?: boolean;
+  dueDay?: string | null;
+  correctDays?: string[];
+  snapshot?: SprintResult | null;
+}
+
+export interface ReviewListResponse {
+  filter: ReviewFilter;
+  today?: string;
+  dueCount: number;
+  items: ReviewItem[];
+}
+
 // ─── Onboarding Types ──────────────────────────────────────────
 
 export interface OnboardingStatus {
@@ -927,6 +955,38 @@ export const api = {
   getPathTree: async (): Promise<PathTreeResponse> => {
     const response = await apiClient.get('/path/tree');
     return response.data;
+  },
+
+  // ─── Mistake Notebook & Review Queue ────────────────────────
+  getReviewItems: async (filter: ReviewFilter = 'due'): Promise<ReviewListResponse> => {
+    try {
+      const response = await apiClient.get('/review', { params: { filter } });
+      return response.data;
+    } catch (err) {
+      throw toApiError(err, 'Could not load review queue.');
+    }
+  },
+
+  updateReviewItem: async (
+    sprintId: string,
+    questionId: string,
+    patch: { saved?: boolean; reason?: string | null; reported?: boolean; reportNote?: string }
+  ): Promise<{ item: ReviewItem }> => {
+    try {
+      const response = await apiClient.put(`/review/${encodeURIComponent(sprintId)}/${encodeURIComponent(questionId)}`, patch);
+      return response.data;
+    } catch (err) {
+      throw toApiError(err, 'Could not update review item.');
+    }
+  },
+
+  startReviewSession: async (itemIds: string[]): Promise<SprintSession> => {
+    try {
+      const response = await apiClient.post('/review/start', { itemIds });
+      return response.data;
+    } catch (err) {
+      throw toApiError(err, 'Could not start review session.');
+    }
   },
 
 };

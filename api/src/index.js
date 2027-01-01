@@ -29,6 +29,7 @@ const mascotRoutes = require('./routes/mascot');
 const shopRoutes = require('./routes/shop');
 const notificationRoutes = require('./routes/notifications');
 const authRoutes = require('./routes/auth');
+const reviewRoutes = require('./routes/review');
 
 const app = express();
 const PORT = process.env.API_PORT || 3000;
@@ -73,6 +74,7 @@ app.use(pathRoutes);
 app.use(mascotRoutes);
 app.use(shopRoutes);
 app.use(notificationRoutes);
+app.use(reviewRoutes);
 
 // --- Error Handler ---
 app.use((err, req, res, next) => {

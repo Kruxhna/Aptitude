@@ -208,10 +208,11 @@ export async function completeSprintSubmission(params: {
 }
 
 export default function ActiveSprintScreen() {
-  const { type, mode: paramMode, nodeId: paramNodeId } = useLocalSearchParams<{
+  const { type, mode: paramMode, nodeId: paramNodeId, reviewSession: paramReviewSession } = useLocalSearchParams<{
     type: string;
     mode?: string;
     nodeId?: string | string[];
+    reviewSession?: string;
   }>();
   const activeNodeId = normalizeNodeIdParam(paramNodeId);
   const router = useRouter();
@@ -328,7 +329,12 @@ export default function ActiveSprintScreen() {
       setLoadError(null);
       setRecoveryState(null);
       const sprintMode = (paramMode === 'learn' ? 'learn' : 'test') as SprintMode;
-      const data = await fetchSprintSession(type, paramMode, activeNodeId);
+      let data: SprintSession;
+      if (paramReviewSession) {
+        data = JSON.parse(paramReviewSession);
+      } else {
+        data = await fetchSprintSession(type, paramMode, activeNodeId);
+      }
       finishingRef.current = false;
       questionDeadlinesRef.current = {};
       initSession(data, type || 'standard', sprintMode);

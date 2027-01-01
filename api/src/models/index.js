@@ -5,6 +5,7 @@ const PlacementQuestion = require('./PlacementQuestion');
 const Friend = require('./Friend');
 const LeagueHistory = require('./LeagueHistory');
 const GemTransaction = require('./GemTransaction');
+const ReviewItem = require('./ReviewItem');
 
 module.exports = {
   Question,
@@ -14,4 +15,5 @@ module.exports = {
   Friend,
   LeagueHistory,
   GemTransaction,
+  ReviewItem,
 };

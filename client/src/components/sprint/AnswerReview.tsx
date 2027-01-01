@@ -1,8 +1,10 @@
-import React from 'react';
-import { StyleSheet, Text, View } from 'react-native';
+import React, { useState } from 'react';
+import { Pressable, StyleSheet, Text, View } from 'react-native';
 import { Image } from 'expo-image';
-import { resolveAssetUrl, type SprintResult } from '../../api';
+import { api, resolveAssetUrl, type SprintResult } from '../../api';
 import { colors, duo } from '../../theme';
+
+const MISTAKE_TAGS = ['concept gap', 'calculation', 'misread', 'ran out of time'] as const;
 
 export function formatAnswerChoice(
   value: SprintResult['userAnswer'] | SprintResult['correctAnswer'],
@@ -27,10 +29,26 @@ export function formatAnswerChoice(
 
 export interface AnswerReviewProps {
   item: SprintResult;
+  sprintId?: string | null;
+  initialSaved?: boolean;
+  initialReported?: boolean;
+  initialReason?: string | null;
+  onRetryMissed?: () => void;
   footer?: React.ReactNode;
 }
 
-export function AnswerReview({ item, footer }: AnswerReviewProps) {
+export function AnswerReview({
+  item,
+  sprintId,
+  initialSaved = false,
+  initialReported = false,
+  initialReason = null,
+  onRetryMissed,
+  footer,
+}: AnswerReviewProps) {
+  const [saved, setSaved] = useState(initialSaved);
+  const [reported, setReported] = useState(initialReported);
+  const [reason, setReason] = useState<string | null>(initialReason);
   const promptImg = resolveAssetUrl(item.imagePath);
   const seconds = Math.round(((item.activeMs ?? item.timeMs) || 0) / 1000);
   const statusLabel = item.correct
@@ -40,6 +58,11 @@ export function AnswerReview({ item, footer }: AnswerReviewProps) {
     : item.userAnswer === null || item.userAnswer === undefined
     ? '⏱ Timed out'
     : '✗ Incorrect';
+
+  const patchReview = (patch: { saved?: boolean; reported?: boolean; reason?: string | null }) => {
+    if (!sprintId) return;
+    api.updateReviewItem(sprintId, item.questionId, patch).catch(() => {});
+  };
 
   return (
     <View
@@ -108,6 +131,67 @@ export function AnswerReview({ item, footer }: AnswerReviewProps) {
         </View>
       ) : null}
 
+      {sprintId ? (
+        <View style={styles.actionsBlock}>
+          <View style={styles.actionRow}>
+            {!item.correct && onRetryMissed ? (
+              <Pressable
+                style={styles.actionChip}
+                accessibilityRole="button"
+                accessibilityLabel="Retry missed"
+                onPress={onRetryMissed}
+              >
+                <Text style={styles.actionChipText}>Retry missed</Text>
+              </Pressable>
+            ) : null}
+            <Pressable
+              style={[styles.actionChip, saved && styles.actionChipActive]}
+              accessibilityRole="button"
+              accessibilityLabel="Save for later"
+              onPress={() => {
+                const next = !saved;
+                setSaved(next);
+                patchReview({ saved: next });
+              }}
+            >
+              <Text style={styles.actionChipText}>{saved ? 'Saved' : 'Save for later'}</Text>
+            </Pressable>
+            <Pressable
+              style={[styles.actionChip, reported && styles.actionChipWarn]}
+              accessibilityRole="button"
+              accessibilityLabel="Report question"
+              onPress={() => {
+                const next = !reported;
+                setReported(next);
+                patchReview({ reported: next });
+              }}
+            >
+              <Text style={styles.actionChipText}>{reported ? 'Reported' : 'Report question'}</Text>
+            </Pressable>
+          </View>
+          <View style={styles.tagRow}>
+            {MISTAKE_TAGS.map((tag) => {
+              const active = reason === tag;
+              return (
+                <Pressable
+                  key={tag}
+                  style={[styles.tagChip, active && styles.tagChipActive]}
+                  accessibilityRole="button"
+                  accessibilityState={{ selected: active }}
+                  onPress={() => {
+                    const next = active ? null : tag;
+                    setReason(next);
+                    patchReview({ reason: next });
+                  }}
+                >
+                  <Text style={styles.tagText}>{tag}</Text>
+                </Pressable>
+              );
+            })}
+          </View>
+        </View>
+      ) : null}
+
       {footer}
     </View>
   );
@@ -146,4 +230,26 @@ const styles = StyleSheet.create({
   explanationBox: { backgroundColor: colors.backgroundSoft, borderRadius: duo.radiusProgress, padding: 10, marginTop: 4 },
   explanationTitle: { color: colors.textMuted, fontSize: 12, fontWeight: '700', marginBottom: 2 },
   explanationText: { color: colors.text, fontSize: duo.fontCaption, lineHeight: 18 },
+  actionsBlock: { gap: 8, marginTop: 6 },
+  actionRow: { flexDirection: 'row', flexWrap: 'wrap', gap: 8 },
+  actionChip: {
+    paddingHorizontal: 10,
+    paddingVertical: 6,
+    borderRadius: 999,
+    borderWidth: 1,
+    borderColor: colors.cardBorder,
+    backgroundColor: '#FFFFFF',
+  },
+  actionChipActive: { backgroundColor: '#E9FAF7', borderColor: '#0EB5A3' },
+  actionChipWarn: { backgroundColor: '#FEE2E2', borderColor: '#EF4444' },
+  actionChipText: { fontSize: 12, fontWeight: '700', color: colors.text },
+  tagRow: { flexDirection: 'row', flexWrap: 'wrap', gap: 6 },
+  tagChip: {
+    paddingHorizontal: 8,
+    paddingVertical: 4,
+    borderRadius: 999,
+    backgroundColor: colors.backgroundSoft,
+  },
+  tagChipActive: { backgroundColor: '#FFE5B4' },
+  tagText: { fontSize: 11, color: colors.textMuted, fontWeight: '600' },
 });
