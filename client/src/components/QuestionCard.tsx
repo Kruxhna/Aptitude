@@ -33,6 +33,8 @@ export function QuestionCard({
 }: QuestionCardProps) {
   const [numericalInput, setNumericalInput] = useState('');
   const [hoveredOpt, setHoveredOpt] = useState<number | null>(null);
+  const [failedImages, setFailedImages] = useState<Record<string, boolean>>({});
+  const [imageRetryNonce, setImageRetryNonce] = useState(0);
   const { feedback } = useFeedback();
   const theme = useTheme();
 
@@ -43,6 +45,8 @@ export function QuestionCard({
   const questionKey = question?._id ?? question?.id;
   useEffect(() => {
     setNumericalInput('');
+    setFailedImages({});
+    setImageRetryNonce(0);
   }, [questionKey]);
 
   let isHighContrast = false;
@@ -266,6 +270,9 @@ export function QuestionCard({
   const renderSpatial = () => {
     const promptImageUri = resolveAssetUrl(question.imagePath);
     const hasImageOptions = question.imageOptions && question.imageOptions.length > 0;
+    const anyImageFailed = Boolean(failedImages.prompt) || Object.keys(failedImages).some((k) => failedImages[k]);
+    const cacheBust = (uri: string) =>
+      imageRetryNonce > 0 ? `${uri}${uri.includes('?') ? '&' : '?'}retry=${imageRetryNonce}` : uri;
 
     return (
       <View style={styles.spatialContainer}>
@@ -282,12 +289,35 @@ export function QuestionCard({
             ]}
           >
             <Image
-              source={{ uri: promptImageUri }}
+              source={{ uri: cacheBust(promptImageUri) }}
               style={styles.spatialPromptImage}
               contentFit="contain"
+              onError={() => setFailedImages((prev) => ({ ...prev, prompt: true }))}
             />
           </View>
         )}
+
+        {anyImageFailed ? (
+          <SpringPressable
+            accessibilityRole="button"
+            accessibilityLabel="Retry loading diagram"
+            onPress={() => {
+              setFailedImages({});
+              setImageRetryNonce((n) => n + 1);
+            }}
+            style={[
+              styles.submitBtn,
+              {
+                backgroundColor: theme.backgroundElement,
+                borderBottomColor: theme.cardBorder,
+              },
+            ]}
+          >
+            <Text style={[styles.submitBtnText, { color: theme.text }]}>
+              Diagram unavailable · Tap to retry
+            </Text>
+          </SpringPressable>
+        ) : null}
 
         {/* Spatial Options Grid (Image options or text options) */}
         {hasImageOptions ? (
@@ -307,6 +337,7 @@ export function QuestionCard({
               const isNeutralSelected = state === 'selected';
               const isDimmed = state === 'dimmed' || isEliminated;
               const optUri = resolveAssetUrl(imgPath);
+              const optionFailed = Boolean(failedImages[`opt_${index}`]);
 
               let cardBg = theme.card;
               let cardBorder = theme.cardBorder;
@@ -329,14 +360,19 @@ export function QuestionCard({
               return (
                 <SpringPressable
                   key={index}
-                  disabled={isAnswered || isEliminated}
+                  disabled={isAnswered || isEliminated || anyImageFailed || optionFailed}
                   accessible={true}
                   accessibilityRole="radio"
                   accessibilityLabel={`Option ${optKey}`}
-                  accessibilityState={{ checked: isSelected, disabled: isAnswered || isEliminated }}
+                  accessibilityState={{
+                    checked: isSelected,
+                    disabled: isAnswered || isEliminated || anyImageFailed || optionFailed,
+                  }}
                   accessibilityActions={[{ name: 'activate' }]}
                   onAccessibilityAction={(event) => {
-                    if (event.nativeEvent.actionName === 'activate') handleOptionPress(index);
+                    if (event.nativeEvent.actionName === 'activate' && !anyImageFailed && !optionFailed) {
+                      handleOptionPress(index);
+                    }
                   }}
                   onPress={() => handleOptionPress(index)}
                   style={[
@@ -374,9 +410,10 @@ export function QuestionCard({
                   </View>
                   {optUri && (
                     <Image
-                      source={{ uri: optUri }}
+                      source={{ uri: cacheBust(optUri) }}
                       style={styles.spatialOptionImage}
                       contentFit="contain"
+                      onError={() => setFailedImages((prev) => ({ ...prev, [`opt_${index}`]: true }))}
                     />
                   )}
                 </SpringPressable>
