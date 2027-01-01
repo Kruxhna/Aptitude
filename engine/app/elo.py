@@ -11,12 +11,12 @@ def expected_score(user_rating: float, question_difficulty: float) -> float:
     """Calculate the expected score (probability of getting it right)."""
     return 1.0 / (1.0 + 10.0 ** ((question_difficulty - user_rating) / 400.0))
 
-def calculate_speed_factor(time_ms: int, skill: str, is_correct: bool) -> float:
+def calculate_speed_factor(time_ms: int, skill: str, is_correct: bool, par_seconds: float | None = None) -> float:
     """Calculate the speed multiplier for correct answers."""
     if not is_correct:
         return 1.0
         
-    budget_sec = TIME_BUDGETS_SEC.get(skill, 60.0)
+    budget_sec = par_seconds or TIME_BUDGETS_SEC.get(skill, 60.0)
     time_sec = time_ms / 1000.0
     remaining = max(0.0, budget_sec - time_sec)
     mapped_factor = 0.5 + (remaining / budget_sec)
@@ -34,6 +34,7 @@ def calculate_rating_change(
     skill: str,
     sessions_completed: int,
     k_factor_override: float | None = None,
+    par_seconds: float | None = None,
 ) -> float:
     """Calculate the complete ELO delta.
 
@@ -44,7 +45,7 @@ def calculate_rating_change(
     expected = expected_score(user_rating, question_difficulty)
     actual = 1.0 if is_correct else 0.0
     k_factor = k_factor_override if k_factor_override is not None else compute_k_factor(sessions_completed)
-    speed_mult = calculate_speed_factor(time_ms, skill, is_correct)
+    speed_mult = calculate_speed_factor(time_ms, skill, is_correct, par_seconds)
 
     # Standard delta
     delta = k_factor * (actual - expected)
@@ -86,6 +87,7 @@ def update_ratings(
             skill=skill,
             sessions_completed=sessions_completed,
             k_factor_override=k_factor_override,
+            par_seconds=resp.get('parTimeSeconds'),
         )
 
         new_ratings[skill] += delta

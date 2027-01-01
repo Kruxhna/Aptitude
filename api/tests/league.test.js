@@ -7,7 +7,7 @@ const http = require('http');
 const express = require('express');
 const mongoose = require('mongoose');
 const axios = require('axios');
-const { MongoMemoryServer } = require('mongodb-memory-server');
+const startReplica = require('./helpers/startReplica');
 
 const {
   computeTierForXP,
@@ -174,7 +174,7 @@ describe('League Service', () => {
     let baseUrl;
 
     beforeAll(async () => {
-      mongoServer = await MongoMemoryServer.create();
+      mongoServer = await startReplica();
       await mongoose.connect(mongoServer.getUri());
 
       const testApp = express();

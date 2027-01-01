@@ -140,6 +140,7 @@ module.exports = {
   objectIdSchema,
   ianaTimezoneSchema,
   sprintSubmitSchema,
+  sprintCheckSchema: z.object({ sprintId:nonEmptyString(200), questionId:objectIdSchema, answer:answerSchema }),
   sprintHintSchema,
   shopItemSchema,
   placementSubmitSchema,

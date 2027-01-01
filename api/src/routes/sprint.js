@@ -1,21 +1,20 @@
 const express = require('express');
 const mongoose = require('mongoose');
 const router = express.Router();
-const { User, Question, QuizSession, Friend } = require('../models');
+const { User, Question, QuizSession } = require('../models');
 const engineClient = require('../services/engineClient');
 const redisClient = require('../config/redis');
-const { scoreAnswer } = require('../utils/scorer');
-const gamification = require('../services/gamification');
-const leagueService = require('../services/leagueService');
-const { creditGems } = require('../services/economyService');
+const { issueSprint, getSession, grade, failure } = require('../services/sprintSession');
+const { commitSprint } = require('../services/commitSprint');
+const { MIN_QUESTION_TIME_MS, MAX_QUESTION_TIME_MS, CLOCK_SKEW_GRACE_MS, sanitizeSprintTiming } = require('../services/sprintTiming');
 const { getSprintModeConfig } = require('../config/sprintModes');
 const { getNodeQuestionFilter, getPathNodeById } = require('../config/pathTopology');
-const { enqueueJob, JOB_TYPES } = require('../config/queue');
+
 const { sprintSubmitLimiter } = require('../middleware/rateLimiter');
 const { requireIdempotency } = require('../middleware/idempotency');
 const { validateBody } = require('../middleware/validate');
 const { sprintSubmitSchema, sprintHintSchema } = require('../validation/schemas');
-const { getSeenQuestionIds, recordSeenQuestions } = require('../services/seenQuestions');
+const { getSeenQuestionIds } = require('../services/seenQuestions');
 const { isNodeUnlocked } = require('../services/pathProgressService');
 
 const VALID_SPRINT_TYPES = new Set(['quick', 'standard', 'deep']);
@@ -23,72 +22,6 @@ const VALID_MODES = new Set(['learn', 'test', 'battle']);
 const SKILL_KEYS = ['verbal', 'quantitative', 'logical', 'spatial'];
 const SEEN_LIMIT = 100;
 const RECENT_SEEN_PROTECT = 15;
-const MIN_QUESTION_TIME_MS = 500;
-const MAX_QUESTION_TIME_MS = 300000;
-const CLOCK_SKEW_GRACE_MS = 2000;
-
-function sanitizeSprintTiming(responses, serverElapsedMs, clientTotalTimeMs, ranked = false) {
-  const safeElapsedMs = Math.max(0, Number(serverElapsedMs) || 0);
-  const rawTotalMs = Number.isFinite(Number(clientTotalTimeMs)) && Number(clientTotalTimeMs) > 0
-    ? Number(clientTotalTimeMs)
-    : responses.reduce((sum, response) => sum + Number(response.timeMs), 0);
-  const minPlausibleTotalMs = responses.length * MIN_QUESTION_TIME_MS;
-  const hasSubMinimumResponse = responses.some(
-    (response) => Number(response.timeMs) < MIN_QUESTION_TIME_MS
-  );
-  const instantRankedSubmission =
-    ranked &&
-    responses.length >= 2 &&
-    safeElapsedMs >= CLOCK_SKEW_GRACE_MS &&
-    safeElapsedMs < minPlausibleTotalMs;
-  const wildlyInconsistentTotal =
-    safeElapsedMs >= 5000 && rawTotalMs > 0 && rawTotalMs < safeElapsedMs * 0.25;
-
-  if ((ranked && hasSubMinimumResponse) || instantRankedSubmission || wildlyInconsistentTotal) {
-    const error = new Error('Invalid sprint timing detected');
-    error.status = 400;
-    error.code = 'ANTICHEAT_TIMING';
-    throw error;
-  }
-
-  const clamped = responses.map((response) => ({
-    ...response,
-    timeMs: Math.max(
-      MIN_QUESTION_TIME_MS,
-      Math.min(Number(response.timeMs), MAX_QUESTION_TIME_MS)
-    ),
-  }));
-  const sumEffectiveMs = clamped.reduce((sum, response) => sum + response.timeMs, 0);
-  const effectiveTotalTimeMs = Math.max(
-    sumEffectiveMs,
-    Math.min(safeElapsedMs, responses.length * MAX_QUESTION_TIME_MS)
-  );
-  const scaledResponses = effectiveTotalTimeMs > sumEffectiveMs && sumEffectiveMs > 0
-    ? clamped.map((response) => ({
-        ...response,
-        timeMs: Math.min(
-          MAX_QUESTION_TIME_MS,
-          Math.max(MIN_QUESTION_TIME_MS, response.timeMs * (effectiveTotalTimeMs / sumEffectiveMs))
-        ),
-      }))
-    : clamped;
-  const timingFlagged =
-    hasSubMinimumResponse ||
-    (safeElapsedMs > 0 && rawTotalMs < safeElapsedMs * 0.5);
-  const severeTimingFlagged =
-    hasSubMinimumResponse ||
-    (safeElapsedMs > 0 && rawTotalMs < safeElapsedMs * 0.5);
-
-  return {
-    responses: scaledResponses,
-    effectiveTotalTimeMs,
-    rawTotalMs,
-    timingFlagged,
-    severeTimingFlagged,
-    serverElapsedMs: safeElapsedMs,
-  };
-}
-
 function activeSprintKey(userId) {
   return `active_sprint:${userId}`;
 }
@@ -98,45 +31,6 @@ function toValidObjectIds(ids = []) {
     .map((id) => String(id || '').trim())
     .filter((id) => mongoose.Types.ObjectId.isValid(id))
     .map((id) => new mongoose.Types.ObjectId(id));
-}
-
-function normalizeRatings(raw = {}) {
-  const out = {};
-  for (const skill of SKILL_KEYS) {
-    const val = Number(raw?.[skill]);
-    out[skill] = Number.isFinite(val) ? val : 1000;
-  }
-  return out;
-}
-
-function toPlainExplanations(raw) {
-  if (!raw) return null;
-  return raw instanceof Map ? Object.fromEntries(raw) : raw;
-}
-
-/**
- * Compute Gem reward for a completed sprint from the declarative mode config.
- * - Learn mode: awardsGems=false -> 0
- * - Ranked test mode: gemRewardPerStreak * current daily streak
- * - Battle mode win rewards are handled by battleEngine (BATTLE_WIN); no
- *   per-streak completion reward is configured here.
- */
-function computeGemsEarned(modeConfig, streakCount) {
-  if (!modeConfig || !modeConfig.awardsGems) return 0;
-
-  const perStreak = Number(modeConfig.gemRewardPerStreak);
-  if (Number.isFinite(perStreak) && perStreak > 0) {
-    const safeStreak = Math.max(0, Math.floor(Number(streakCount) || 0));
-    const reward = perStreak * safeStreak;
-    return Number.isFinite(reward) && reward > 0 ? Math.floor(reward) : 0;
-  }
-
-  const baseReward = Number(modeConfig.gemCompletionReward ?? modeConfig.baseGemReward ?? 0);
-  if (Number.isFinite(baseReward) && baseReward > 0) {
-    return Math.floor(baseReward);
-  }
-
-  return 0;
 }
 
 function orderByIds(docs, orderedIds) {
@@ -350,413 +244,44 @@ router.get('/api/sprint', async (req, res, next) => {
       });
     }
 
-    // 3. Shape question payload based on mode configuration
-    const shapedQuestions = questions.map((q) => {
-      const base = {
-        _id: q._id,
-        id: q._id,
-        text: q.text,
-        type: q.type,
-        skill: q.skill,
-        difficulty: q.difficulty,
-        options: q.options,
-        imageOptions: q.imageOptions,
-        imagePath: q.imagePath,
-        parTimeSeconds: q.parTimeSeconds || 30,
-      };
-
-      if (modeConfig.includeScaffolding) {
-        base.strategyTip = q.strategyTip || null;
-        base.tipDuration = q.tipDuration || 3;
-        base.tipAnimation = q.tipAnimation || 'springIn';
-        base.hintLevels = q.hintLevels || null;
-        base.conceptId = q.conceptId || null;
-      }
-
-      return base;
-    });
-
-    const sprintId = `sprint_${req.userId}_${Date.now()}`;
-    const sessionData = {
-      userId: req.userId.toString(),
-      questionIds: questions.map((q) => q._id.toString()),
-      sprintType: type,
-      mode,
-      nodeId: rawNodeId,
-      skillFilter: nodeFilter?.skill || null,
-      conceptId: nodeFilter?.conceptId || null,
-      topic: nodeFilter?.topic || null,
-      createdAt: Date.now(),
-    };
-
-    // Store in Redis (30-minute expiry)
-    await redisClient.set(`sprint:${sprintId}`, JSON.stringify(sessionData), 'EX', 1800);
-    await redisClient.set(activeSprintKey(req.userId), JSON.stringify(sessionData.questionIds), 'EX', 1800);
-
-    res.json({
-      sprintId,
-      type,
-      mode,
-      questionCount: shapedQuestions.length,
-      questions: shapedQuestions,
-    });
+    if (!questions.length) throw failure(422, 'NO_CONTENT', 'No practice questions are available yet.');
+    res.json(await issueSprint({userId:req.userId,questions,type,mode,nodeId:rawNodeId}));
   } catch (err) {
     next(err);
   }
 });
 
-/**
- * POST /api/sprint/submit
- * Submit sprint responses and evaluate stats, XP, streaks, and async achievements.
- */
-router.post(
-  '/api/sprint/submit',
-  validateBody(sprintSubmitSchema),
-  sprintSubmitLimiter,
-  requireIdempotency(86400),
-  async (req, res, next) => {
-    try {
-      const { sprintId, responses } = req.body;
+router.post('/api/sprint/check', validateBody(require('../validation/schemas').sprintCheckSchema), async (req,res) => {
+  const {sprintId,questionId,answer} = req.body;
+  const session = await getSession(req.userId,sprintId);
+  if (session.mode !== 'learn') throw failure(403,'CHECK_DISABLED','Answers are graded at the end of ranked practice.');
+  const q = session.questions?.find(item=>String(item._id)===questionId);
+  if (!q) throw failure(400,'UNKNOWN_QUESTION','Question not in this session.');
+  res.json(grade(q,answer));
+});
 
-      if (!sprintId) return res.status(400).json({ error: 'Missing sprintId' });
-      if (!responses || !Array.isArray(responses) || responses.length === 0) {
-        return res.status(400).json({ error: 'Invalid or empty responses array' });
-      }
+router.post('/api/sprint/submit', validateBody(sprintSubmitSchema), sprintSubmitLimiter, async (req,res) => {
+  res.json(await commitSprint({...req.body,userId:req.userId}));
+});
 
-      // 1. Verify Redis session
-      const sessionDataStr = await redisClient.get(`sprint:${sprintId}`);
-      if (!sessionDataStr) {
-        return res.status(409).json({ error: 'Sprint session expired or already submitted' });
-      }
-      const sessionData = JSON.parse(sessionDataStr);
-      if (sessionData.userId !== req.userId.toString()) {
-        return res.status(403).json({ error: 'Unauthorized sprint session' });
-      }
-
-      const rawMode = sessionData.mode || req.body.mode;
-      const mode = VALID_MODES.has(rawMode) ? rawMode : 'test';
-      const sprintType = VALID_SPRINT_TYPES.has(sessionData.sprintType)
-        ? sessionData.sprintType
-        : 'standard';
-      const modeConfig = getSprintModeConfig(mode);
-
-      // Verify responses only contain questions from this sprint
-      const sessionQuestionIds = new Set(sessionData.questionIds || []);
-      if (responses.some((r) => !sessionQuestionIds.has(r.questionId))) {
-        return res.status(400).json({ error: 'Responses contain questions not in this sprint session' });
-      }
-      if (new Set(responses.map((response) => response.questionId)).size !== responses.length) {
-        return res.status(400).json({ error: 'Duplicate question IDs are not allowed' });
-      }
-      if (
-        sessionData.nodeId &&
-        (responses.length !== sessionQuestionIds.size ||
-          responses.some((response) => !sessionQuestionIds.has(response.questionId)))
-      ) {
-        return res.status(400).json({
-          error: 'All questions in a path sprint session must be submitted',
-          code: 'INCOMPLETE_PATH_SUBMISSION',
-        });
-      }
-
-      const serverElapsedMs = Math.max(0, Date.now() - Number(sessionData.createdAt || Date.now()));
-      const timing = sanitizeSprintTiming(
-        responses,
-        serverElapsedMs,
-        req.body.timeTotalMs,
-        mode === 'test' || mode === 'battle'
-      );
-
-      // 2. Fetch user
-      const user = await User.findById(req.userId);
-      if (!user) return res.status(404).json({ error: 'User not found' });
-
-      if (sessionData.nodeId && !getPathNodeById(sessionData.nodeId)) {
-        const error = new Error('Unknown path node');
-        error.status = 400;
-        error.code = 'UNKNOWN_PATH_NODE';
-        return next(error);
-      }
-      if (sessionData.nodeId && !isNodeUnlocked(sessionData.nodeId, user.pathProgress)) {
-        const error = new Error('Path node is locked');
-        error.status = 403;
-        error.code = 'PATH_NODE_LOCKED';
-        return next(error);
-      }
-
-      // 3. Fetch questions, score answers
-      const questionIds = responses.map((r) => r.questionId);
-      const questions = await Question.find({ _id: { $in: questionIds } }).lean();
-      if (questions.length !== sessionQuestionIds.size) {
-        return res.status(400).json({ error: 'One or more sprint questions are no longer available' });
-      }
-      const questionMap = {};
-      questions.forEach((q) => {
-        questionMap[q._id.toString()] = q;
-      });
-
-      const results = [];
-      const formattedResponses = [];
-      const bulkOps = [];
-
-      for (let responseIndex = 0; responseIndex < responses.length; responseIndex += 1) {
-        const r = responses[responseIndex];
-        const q = questionMap[r.questionId];
-        if (!q) continue;
-
-        const answer = r.answer !== undefined ? r.answer : r.selectedAnswer;
-        const timeMs = timing.responses[responseIndex].timeMs;
-
-        const { correct, correctAnswer } = scoreAnswer(q, answer);
-
-        results.push({
-          questionId: r.questionId,
-          correct,
-          userAnswer: answer,
-          correctAnswer,
-          explanation: q.explanation,
-          timeMs,
-          skill: q.skill,
-          strategyTip: modeConfig.includeScaffolding ? q.strategyTip || null : undefined,
-          wrongAnswerExplanations:
-            modeConfig.includeScaffolding && !correct && q.wrongAnswerExplanations
-              ? toPlainExplanations(q.wrongAnswerExplanations)
-              : undefined,
-        });
-
-        formattedResponses.push({
-          questionId: r.questionId,
-          skill: q.skill,
-          questionDifficulty: q.difficulty,
-          answer,
-          correct,
-          timeMs,
-        });
-
-        bulkOps.push({
-          updateOne: {
-            filter: { _id: q._id },
-            update: { $inc: { timesAnswered: 1, timesCorrect: correct ? 1 : 0 } },
-          },
-        });
-      }
-
-      if (bulkOps.length > 0) await Question.bulkWrite(bulkOps);
-
-      // 4. ELO Rating Calculation
-      const eloSnapshot = user.elo?.toObject ? user.elo.toObject() : user.elo;
-      const eloBefore = normalizeRatings(eloSnapshot);
-      let eloAfter = { ...eloBefore };
-      const eloDeltas = { verbal: 0, quantitative: 0, logical: 0, spatial: 0 };
-      let baseXp = results.filter((r) => r.correct).length * 15;
-
-      if (modeConfig.updateElo) {
-        const engineResponse = await engineClient.updateRating(
-          req.userId.toString(),
-          formattedResponses,
-          eloBefore,
-          0
-        );
-
-        const rawRatings = engineResponse.newRatings?.ratings || engineResponse.newRatings;
-        eloAfter = rawRatings ? normalizeRatings(rawRatings) : { ...eloBefore };
-         if (!timing.severeTimingFlagged) {
-           baseXp = Number.isFinite(Number(engineResponse.xpEarned))
-             ? Number(engineResponse.xpEarned)
-             : baseXp;
-         }
-
-        for (const skill of SKILL_KEYS) {
-          eloDeltas[skill] = Math.round(eloAfter[skill] - eloBefore[skill]);
-        }
-
-        user.elo = eloAfter;
-      }
-
-      // 5. XP Calculation with Boosts
-      let xpMultiplier = modeConfig.xpMultiplier;
-
-      // Check active double XP boosts
-      const now = new Date();
-      const hasDoubleXp = (user.activeBoosts || []).some(
-        (b) => b.boostType === 'DOUBLE_XP' && new Date(b.expiresAt) > now
-      );
-      if (hasDoubleXp) {
-        xpMultiplier *= 2.0;
-      }
-
-      const totalQuestionsBeforeSpeed = results.length;
-      const averageTimeMs = totalQuestionsBeforeSpeed > 0
-        ? timing.responses.reduce((sum, response) => sum + response.timeMs, 0) / totalQuestionsBeforeSpeed
-        : 0;
-      const speedBonusXp = !timing.timingFlagged &&
-        accuracyForSpeed(results) &&
-        totalQuestionsBeforeSpeed >= 5 &&
-        averageTimeMs < 12000
-        ? Math.max(1, Math.round(baseXp * 0.1))
-        : 0;
-      const xpEarned = Math.round(baseXp * xpMultiplier) + speedBonusXp;
-
-      // Streak Updates
-      const streakUpdates = gamification.calculateStreakUpdates(user);
-      user.streak.current = streakUpdates['streak.current'];
-      user.streak.freezesAvailable = streakUpdates['streak.freezesAvailable'];
-      user.streak.lastCompletedUTCDate = streakUpdates['streak.lastCompletedUTCDate'];
-
-      user.xpTotal = (user.xpTotal || 0) + xpEarned;
-      user.weeklyXP = (user.weeklyXP || 0) + xpEarned;
-
-      // Ranked Sprint Gem reward (never affects xpTotal)
-      const streakCount = Math.max(0, Math.floor(Number(user.streak.current) || 0));
-      const gemsEarned = computeGemsEarned(modeConfig, streakCount);
-
-      // Leaderboard Updates (Unified source of truth via leagueService)
-      const tier = user.currentLeague || 'Bronze';
-      const leagueId = tier;
-      await leagueService.updateLeagueZSET(req.userId, tier, xpEarned);
-
-      const friendships = await Friend.find({
-        status: 'accepted',
-        $or: [{ userId: req.userId }, { friendId: req.userId }],
-      }).lean();
-
-      const friendIds = [
-        ...new Set(
-          friendships
-            .map((f) =>
-              String(f.userId) === String(req.userId)
-                ? String(f.friendId)
-                : String(f.userId)
-            )
-            .filter((id) => id !== String(req.userId))
-        ),
-      ];
-
-      await leagueService.updateFriendLeaderboards(req.userId, friendIds, xpEarned);
-
-      // 6. Summary metrics
-      const totalQuestions = results.length;
-      const totalCorrect = results.filter((r) => r.correct).length;
-      const accuracy = totalQuestions > 0 ? totalCorrect / totalQuestions : 0;
-      const timeTotalMs = timing.effectiveTotalTimeMs;
-
-      // Path Node Progress Update
-      const rawNodeId = sessionData.nodeId ?? null;
-      const activeNodeId =
-        rawNodeId !== null && rawNodeId !== undefined && rawNodeId !== ''
-          ? String(rawNodeId)
-          : null;
-      await user.save();
-
-      let pathProgressUpdate = null;
-      if (activeNodeId && accuracy >= 0.5) {
-        const { recordVerifiedNodeCompletion } = require('../services/pathProgressService');
-        pathProgressUpdate = await recordVerifiedNodeCompletion({
-          userId: req.userId,
-          nodeId: activeNodeId,
-          accuracy,
-          xpEarned,
-          sessionId: sprintId,
-        });
-      }
-
-      // 7. Async Evaluation Pipeline via BullMQ Queue (Phase 0/2 Architecture)
-      enqueueJob(
-        JOB_TYPES.ACHIEVEMENT_EVAL,
-        {
-          userId: user._id.toString(),
-          sessionResult: {
-            accuracy,
-            totalQuestions,
-            totalCorrect,
-            results,
-          },
-          context: {
-            timestamp: new Date(),
-            timingFlagged: timing.timingFlagged,
-            sprintId,
-          },
-        },
-        { idempotencyKey: `achievement_eval:${sprintId}` }
-      );
-
-      // Save Quiz Session Document
-      const quizSession = await QuizSession.create({
-        userId: req.userId,
-        sprintType,
-        mode,
-        nodeId: activeNodeId,
-        responses: formattedResponses.map((r) => ({
-          questionId: r.questionId,
-          answer: r.answer,
-          correct: r.correct,
-          timeMs: r.timeMs,
-        })),
-        totalTimeMs: timeTotalMs,
-        ratingsAfter: eloAfter,
-        accuracy,
-        xpEarned,
-        completedAt: new Date(),
-      });
-
-      // Credit ranked sprint Gem rewards with audit logging
-      let totalGems = user.gems || 0;
-      if (gemsEarned > 0) {
-        const { user: creditedUser } = await creditGems({
-          userId: req.userId,
-          amount: gemsEarned,
-          reason: 'SPRINT_REWARD',
-          metadata: {
-            sessionId: quizSession._id,
-            mode,
-            sprintType,
-            streakCount,
-          },
-        });
-        totalGems = creditedUser.gems;
-      }
-
-      await redisClient.del(activeSprintKey(req.userId)).catch(() => {});
-      await recordSeenQuestions(
-        req.userId,
-        formattedResponses.map((r) => r.questionId)
-      );
-      await redisClient.del(`sprint:${sprintId}`);
-
-      res.json({
-        message: 'Sprint evaluated successfully',
-        mode,
-        accuracy,
-        totalCorrect,
-        totalQuestions,
-        xpEarned,
-        xpMultiplier,
-        xpTotal: user.xpTotal,
-        gemsEarned,
-        gems: totalGems,
-        totalGems,
-        timingFlagged: timing.timingFlagged,
-        speedBonusXp,
-        effectiveTotalTimeMs: timing.effectiveTotalTimeMs,
-        pathProgressUpdate,
-        streak: {
-          current: user.streak.current,
-          currentStreak: user.streak.current,
-          freezesAvailable: user.streak.freezesAvailable,
-          freezeUsed: streakUpdates.freezeUsed,
-        },
-        leagueId,
-        eloBefore,
-        eloAfter,
-        eloDeltas,
-        ratingDeltas: eloDeltas,
-        results,
-      });
-    } catch (err) {
-      next(err);
-    }
+router.get('/api/sprint/history', async (req,res) => {
+  const filter = {userId:req.userId};
+  if (req.query.cursor) {
+    if (!mongoose.isObjectIdOrHexString(req.query.cursor)) throw failure(400,'BAD_CURSOR','Invalid page cursor.');
+    filter._id = {$lt:new mongoose.Types.ObjectId(req.query.cursor)};
   }
-);
+  const rows = await QuizSession.find(filter,'sprintId completedAt mode sprintType nodeId accuracy xpEarned receipt.totalQuestions receipt.totalCorrect receipt.marksThirds')
+    .sort({_id:-1}).limit(21).lean();
+  res.json({
+    items:rows.slice(0,20).map(({receipt,...row})=>({...row,...receipt,verified:Boolean(receipt)})),
+    nextCursor:rows.length>20 ? String(rows[19]._id) : null,
+  });
+});
+router.get('/api/sprint/history/:sprintId',async(req,res)=>{
+  const row=await QuizSession.findOne({userId:req.userId,sprintId:req.params.sprintId},'receipt').lean();
+  if (!row?.receipt) throw failure(404,'NO_RECEIPT','Original result unavailable.');
+  res.json(row.receipt);
+});
 
 function pickEliminatedOptions(question) {
   if (!question || (question.type !== 'mcq' && question.type !== 'spatial')) {
@@ -811,7 +336,7 @@ router.post(
         return res.status(400).json({ error: 'Question does not belong to this sprint session' });
       }
 
-      const question = await Question.findById(questionId).lean();
+      const question = sessionData.questions?.find(q=>String(q._id) === questionId) || await Question.findById(questionId).lean();
       if (!question) {
         return res.status(404).json({ error: 'Question not found' });
       }
@@ -889,6 +414,3 @@ module.exports.MAX_QUESTION_TIME_MS = MAX_QUESTION_TIME_MS;
 module.exports.CLOCK_SKEW_GRACE_MS = CLOCK_SKEW_GRACE_MS;
 module.exports.sanitizeSprintTiming = sanitizeSprintTiming;
 
-function accuracyForSpeed(results) {
-  return results.length > 0 && results.every((result) => result.correct);
-}

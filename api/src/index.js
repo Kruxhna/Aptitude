@@ -86,6 +86,7 @@ async function start() {
     if (!process.env.CORS_ORIGINS) throw new Error('CORS_ORIGINS is required in production');
   }
   await connectDB();
+  await require('./models/QuizSession').init();
 
   // Initialize BullMQ Queue & Worker Handlers
   initQueue();
@@ -106,6 +107,11 @@ async function start() {
   } catch (err) {
     console.error('[Startup] Failed to register repeatable jobs:', err.message);
   }
+
+  const recover = () => require('./services/sprintEffects').retryEffects()
+    .catch(err => console.warn('Pending sprint updates:', err.message));
+  recover();
+  setInterval(recover, 60000).unref();
 
   // Initialize 1v1 WebSocket Battle Engine
   initBattleEngine(server);

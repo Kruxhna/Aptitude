@@ -11,7 +11,7 @@ function isNodeUnlocked(nodeId, progress = []) {
   return PATH_TOPOLOGY.slice(0, index).filter((item) => !item.isBranch).every((item) => completed.has(item.id));
 }
 
-async function recordVerifiedNodeCompletion({ userId, nodeId, accuracy, xpEarned = 0, sessionId = null }) {
+async function recordVerifiedNodeCompletion({ userId, nodeId, accuracy, xpEarned = 0, sessionId = null, session = null }) {
   const node = getPathNodeById(nodeId);
   if (!node) {
     const error = new Error('Unknown path node');
@@ -20,7 +20,7 @@ async function recordVerifiedNodeCompletion({ userId, nodeId, accuracy, xpEarned
     throw error;
   }
 
-  const user = await User.findById(userId);
+  const user = await User.findById(userId).session(session);
   if (!user) {
     const error = new Error('User not found');
     error.status = 404;

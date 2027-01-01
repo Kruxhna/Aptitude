@@ -33,3 +33,9 @@ async def test_xp_speed_bonus():
     )
     res = await update_rating(request)
     assert res["xpEarned"] == 13
+
+def test_timeout_and_tenth_session():
+    from app.elo import compute_k_factor
+    item = ResponseItem(questionId='q1', skill='logical', answer=None, correct=False, timeMs=30000)
+    assert item.answer is None
+    assert compute_k_factor(10) == 20

@@ -1,7 +1,7 @@
 const http = require('http');
 const mongoose = require('mongoose');
 const axios = require('axios');
-const { MongoMemoryServer } = require('mongodb-memory-server');
+const startReplica = require('./helpers/startReplica');
 
 const { scoreAnswer } = require('../src/utils/scorer');
 const app = require('../src/index');
@@ -114,7 +114,7 @@ describe('Scorer Utility & Numerical Tolerance', () => {
     let baseUrl;
 
     beforeAll(async () => {
-      mongoServer = await MongoMemoryServer.create();
+      mongoServer = await startReplica();
       await mongoose.connect(mongoServer.getUri());
 
       httpServer = http.createServer(app);

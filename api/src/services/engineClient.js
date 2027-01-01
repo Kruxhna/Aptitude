@@ -111,9 +111,10 @@ async function updateRating(userId, responses, currentRatings, sessionsCompleted
 
 function fallbackUpdateRating(responses = [], currentRatings = {}) {
   let xpEarned = 0;
-  const PAR_TIME_MS = 30000;
+
   for (const resp of responses) {
     if (resp.correct) {
+      const PAR_TIME_MS = (resp.parTimeSeconds || 30) * 1000;
       const timeMs = resp.timeMs || PAR_TIME_MS;
       let multiplier = 1.0;
       if (timeMs < PAR_TIME_MS) {

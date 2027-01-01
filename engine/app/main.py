@@ -44,7 +44,8 @@ class ResponseItem(BaseModel):
     questionId: str
     skill: str
     questionDifficulty: float = Field(default=1000.0)
-    answer: str | int | float
+    answer: str | int | float | None
+    parTimeSeconds: float = Field(default=30, gt=0)
     correct: bool
     timeMs: int = Field(ge=0)
 
@@ -135,6 +136,7 @@ async def update_rating(request: UpdateRatingRequest):
     xp_earned = 0
     for resp in responses_list:
         if resp.get('correct'):
+            PAR_TIME_MS = resp['parTimeSeconds'] * 1000
             time_ms = resp.get('timeMs', PAR_TIME_MS)
             multiplier = 1.0
             if time_ms < PAR_TIME_MS:

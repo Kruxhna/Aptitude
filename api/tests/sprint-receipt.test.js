@@ -1,0 +1,70 @@
+const startReplica = require('./helpers/startReplica');
+const mongoose = require('mongoose');
+const request = require('supertest');
+const app = require('../src/index');
+const { User, Question, QuizSession, GemTransaction } = require('../src/models');
+const redis = require('../src/config/redis');
+const { MOCK_USER_ID: uid } = require('../src/middleware/mockUser');
+const engine = require('../src/services/engineClient');
+let db;
+beforeAll(async () => {
+  db = await startReplica();
+  await mongoose.connect(db.getUri());
+  await Promise.all(Object.values(mongoose.models).map(model => model.init()));
+}, 75000);
+afterAll(async () => { await mongoose.disconnect(); await db?.stop(); }, 30000);
+beforeEach(async () => {
+  await redis.flushdb();
+  for (const c of Object.values(mongoose.connection.collections)) await c.deleteMany({});
+  await User.create({ _id:uid,authId:'study-local',displayName:'Study' });
+  await Question.insertMany(Array.from({length:5}, (_,i)=>({
+    skill:'quantitative', conceptId:'algebra-ratios',text:'Question '+i, type:'mcq',
+    options:['2','105','110','115'],correctOptionIndex:2,explanation:'Original solution',
+  })));
+  jest.spyOn(engine,'calculateNext').mockResolvedValue({questionIds:[]});
+  jest.spyOn(engine,'updateRating').mockImplementation(async (id,responses,elo)=>({newRatings:elo,xpEarned:50}));
+});
+afterEach(()=>jest.restoreAllMocks());
+async function start(mode='test'){
+  const {body:{sprintId,questions}} = await request(app).get('/api/sprint?type=quick&nodeId=node-1&mode='+mode).expect(200);
+  expect(questions).toHaveLength(5);
+  expect(questions[0].correctOptionIndex).toBeUndefined();
+  return {sprintId,responses:questions.map(q=>({questionId:q.id,answer:2,timeMs:3000}))};
+}
+const submit=payload=>request(app).post('/api/sprint/submit').send(payload);
+test('learn checks an immutable snapshot; ranked is neutral and an incomplete list is rejected',async()=>{
+  const check = p => request(app).post('/api/sprint/check').send({sprintId:p.sprintId,questionId:p.responses[0].questionId,answer:2});
+  await check(await start()).expect(403);
+  const p=await start('learn');
+  await Question.updateMany({},{$set:{correctOptionIndex:1,explanation:'Changed'}});
+  expect((await check(p).expect(200)).body).toMatchObject({correct:true,correctAnswer:2,explanation:'Original solution'});
+  expect(await QuizSession.countDocuments()).toBe(0);
+  await submit({...p,responses:p.responses.slice(1)}).expect(400);
+  p.responses[4].answer='SKIPPED';
+  expect((await submit(p).expect(200)).body.totalCorrect).toBe(4);
+});
+test('concurrent commits, lost reply and replay after cache expiry pay exactly once',async()=>{
+  const p=await start();
+  const [a,b]=await Promise.all([submit(p),submit(p)]);
+  expect([a.status,b.status]).toEqual([200,200]);
+  expect(a.body).toEqual(b.body);
+  await redis.flushdb();
+  expect((await submit(p).expect(200)).body).toEqual(a.body);
+  const user=await User.findById(uid);
+  expect(user.xpTotal).toBe(a.body.xpEarned);
+  expect(user.pathProgress[0].timesCompleted).toBe(1);
+  expect(await QuizSession.countDocuments()).toBe(1);
+  expect(await GemTransaction.countDocuments()).toBe(1);
+  expect(await Question.countDocuments({timesAnswered:1})).toBe(5);
+  p.responses[0].answer=1;
+  await submit(p).expect(409);
+});
+test('a failed receipt write rolls back all changes and supports a retry',async()=>{
+  const p=await start();
+  jest.spyOn(QuizSession,'create').mockRejectedValueOnce(new Error('write failed'));
+  await submit(p).expect(500);
+  expect((await User.findById(uid)).xpTotal).toBe(0);
+  expect(await Question.countDocuments({timesAnswered:1})).toBe(0);
+  expect(await GemTransaction.countDocuments()).toBe(0);
+  await submit(p).expect(200);
+});
