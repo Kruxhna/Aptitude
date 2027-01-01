@@ -44,7 +44,7 @@ class ResponseItem(BaseModel):
     questionId: str
     skill: str
     questionDifficulty: float = Field(default=1000.0)
-    answer: str | int | float
+    answer: Optional[str | int | float] = None
     correct: bool
     timeMs: int = Field(ge=0)
 

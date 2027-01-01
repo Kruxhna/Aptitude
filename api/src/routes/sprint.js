@@ -449,13 +449,14 @@ router.post(
         return res.status(400).json({ error: 'Duplicate question IDs are not allowed' });
       }
       if (
-        sessionData.nodeId &&
-        (responses.length !== sessionQuestionIds.size ||
-          responses.some((response) => !sessionQuestionIds.has(response.questionId)))
+        responses.length !== sessionQuestionIds.size ||
+        responses.some((response) => !sessionQuestionIds.has(response.questionId))
       ) {
         return res.status(400).json({
-          error: 'All questions in a path sprint session must be submitted',
-          code: 'INCOMPLETE_PATH_SUBMISSION',
+          error: sessionData.nodeId
+            ? 'All questions in a path sprint session must be submitted'
+            : 'All questions in a sprint session must be submitted',
+          code: sessionData.nodeId ? 'INCOMPLETE_PATH_SUBMISSION' : 'INCOMPLETE_SPRINT_SUBMISSION',
         });
       }
 

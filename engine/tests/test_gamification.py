@@ -33,3 +33,32 @@ async def test_xp_speed_bonus():
     )
     res = await update_rating(request)
     assert res["xpEarned"] == 13
+
+
+@pytest.mark.anyio
+async def test_timeout_none_answer_accepted():
+    request = UpdateRatingRequest(
+        userId="test_user",
+        currentRatings=SkillRatings(),
+        responses=[
+            ResponseItem(
+                questionId="q1",
+                skill="quantitative",
+                questionDifficulty=1000.0,
+                answer=None,
+                correct=False,
+                timeMs=30000,
+            ),
+            ResponseItem(
+                questionId="q2",
+                skill="quantitative",
+                questionDifficulty=1000.0,
+                answer="SKIPPED",
+                correct=False,
+                timeMs=2000,
+            ),
+        ],
+    )
+    res = await update_rating(request)
+    assert res["xpEarned"] == 0
+    assert res["newRatings"]["quantitative"] < 1000

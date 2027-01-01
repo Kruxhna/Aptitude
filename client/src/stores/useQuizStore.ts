@@ -31,15 +31,16 @@ export interface QuizState {
 
   // Actions
   initSession: (session: SprintSession, sprintType?: string, mode?: SprintMode) => void;
+  commitResponse: (record: QuizResponseRecord) => readonly QuizResponseRecord[];
   submitOptionAnswer: (
     answer: QuizAnswer,
     timeSpentMs: number
-  ) => { isCorrect: boolean; streakCount: number; isMilestone: boolean };
-  timeOutQuestion: (timerDurationMs: number) => void;
+  ) => { isCorrect: boolean; streakCount: number; isMilestone: boolean; responses: readonly QuizResponseRecord[] };
+  timeOutQuestion: (timerDurationMs: number) => readonly QuizResponseRecord[];
   useHint: () => { hintText: string | null; eliminated: number[] };
   applyServerHint: (hint: string, eliminated?: number[], hintsRemaining?: number | null) => void;
-  skipQuestion: (timeSpentMs: number) => void;
-  advanceToNextQuestion: () => { isFinished: boolean; nextIndex: number };
+  skipQuestion: (timeSpentMs: number) => readonly QuizResponseRecord[];
+  advanceToNextQuestion: () => { isFinished: boolean; nextIndex: number; responses: readonly QuizResponseRecord[] };
   setShowFeedback: (show: boolean) => void;
   setShowConfetti: (show: boolean) => void;
   setSubmitting: (submitting: boolean) => void;
@@ -95,15 +96,52 @@ export const useQuizStore = create<QuizState>((set, get) => ({
     });
   },
 
-  submitOptionAnswer: (answer: QuizAnswer, timeSpentMs: number) => {
-    const { session, currentIndex, selectedAnswer, showFeedback, sessionStreak, responses } =
-      get();
-
-    if (selectedAnswer !== null || showFeedback || !session) {
-      return { isCorrect: false, streakCount: sessionStreak, isMilestone: false };
+  commitResponse: (record: QuizResponseRecord) => {
+    const { session, currentIndex, selectedAnswer, showFeedback, responses } = get();
+    if (!session || selectedAnswer !== null || showFeedback) {
+      return Object.freeze([...responses]);
     }
 
     const currentQuestion: Question | undefined = session.questions[currentIndex];
+    const currentId = currentQuestion?._id || currentQuestion?.id || `q_${currentIndex}`;
+    if (!currentQuestion || record.questionId !== currentId) {
+      return Object.freeze([...responses]);
+    }
+    if (responses.some((r) => r.questionId === currentId)) {
+      return Object.freeze([...responses]);
+    }
+
+    const nextResponses = Object.freeze([
+      ...responses,
+      {
+        questionId: currentId,
+        answer: record.answer,
+        timeMs: Math.max(100, record.timeMs),
+      },
+    ]);
+    set({ responses: nextResponses as QuizResponseRecord[] });
+    return nextResponses;
+  },
+
+  submitOptionAnswer: (answer: QuizAnswer, timeSpentMs: number) => {
+    const { session, currentIndex, sessionStreak, responses } = get();
+    if (!session) {
+      return { isCorrect: false, streakCount: sessionStreak, isMilestone: false, responses: Object.freeze([...responses]) };
+    }
+
+    const currentQuestion: Question | undefined = session.questions[currentIndex];
+    const questionId = currentQuestion?._id || currentQuestion?.id || `q_${currentIndex}`;
+    const prevLength = responses.length;
+    const nextResponses = get().commitResponse({
+      questionId,
+      answer,
+      timeMs: timeSpentMs,
+    });
+
+    if (nextResponses.length === prevLength) {
+      return { isCorrect: false, streakCount: sessionStreak, isMilestone: false, responses: nextResponses };
+    }
+
     const correct =
       currentQuestion?.correctAnswer !== undefined
         ? answer === currentQuestion.correctAnswer
@@ -112,15 +150,6 @@ export const useQuizStore = create<QuizState>((set, get) => ({
     const nextStreak = correct ? sessionStreak + 1 : 0;
     const isMilestone = correct && (nextStreak === 5 || (nextStreak > 5 && nextStreak % 5 === 0));
 
-    const nextResponses = [
-      ...responses,
-      {
-        questionId: currentQuestion?._id || currentQuestion?.id || `q_${currentIndex}`,
-        answer,
-        timeMs: Math.max(100, timeSpentMs),
-      },
-    ];
-
     set({
       selectedAnswer: answer,
       isAnswered: true,
@@ -128,25 +157,27 @@ export const useQuizStore = create<QuizState>((set, get) => ({
       sessionStreak: nextStreak,
       showFeedback: true,
       showConfetti: isMilestone,
-      responses: nextResponses,
     });
 
-    return { isCorrect: correct, streakCount: nextStreak, isMilestone };
+    return { isCorrect: correct, streakCount: nextStreak, isMilestone, responses: nextResponses };
   },
 
   timeOutQuestion: (timerDurationMs: number) => {
-    const { session, currentIndex, selectedAnswer, showFeedback, responses } = get();
-    if (selectedAnswer !== null || showFeedback || !session) return;
+    const { session, currentIndex, responses } = get();
+    if (!session) return Object.freeze([...responses]);
 
     const currentQuestion: Question | undefined = session.questions[currentIndex];
-    const nextResponses = [
-      ...responses,
-      {
-        questionId: currentQuestion?._id || currentQuestion?.id || `q_${currentIndex}`,
-        answer: null,
-        timeMs: timerDurationMs,
-      },
-    ];
+    const questionId = currentQuestion?._id || currentQuestion?.id || `q_${currentIndex}`;
+    const prevLength = responses.length;
+    const nextResponses = get().commitResponse({
+      questionId,
+      answer: null,
+      timeMs: timerDurationMs,
+    });
+
+    if (nextResponses.length === prevLength) {
+      return nextResponses;
+    }
 
     set({
       selectedAnswer: 'TIMEOUT',
@@ -154,8 +185,9 @@ export const useQuizStore = create<QuizState>((set, get) => ({
       isLastAnswerCorrect: false,
       sessionStreak: 0,
       showFeedback: true,
-      responses: nextResponses,
     });
+
+    return nextResponses;
   },
 
   useHint: () => {
@@ -203,26 +235,23 @@ export const useQuizStore = create<QuizState>((set, get) => ({
   },
 
   skipQuestion: (timeSpentMs: number) => {
-    const { session, currentIndex, selectedAnswer, showFeedback, responses } = get();
-    if (selectedAnswer !== null || showFeedback || !session) return;
+    const { session, currentIndex, responses } = get();
+    if (!session) return Object.freeze([...responses]);
 
     const currentQuestion: Question | undefined = session.questions[currentIndex];
-    const nextResponses = [
-      ...responses,
-      {
-        questionId: currentQuestion?._id || currentQuestion?.id || `q_${currentIndex}`,
-        answer: 'SKIPPED' as const,
-        timeMs: Math.max(100, timeSpentMs),
-      },
-    ];
-
-    set({ responses: nextResponses });
+    const questionId = currentQuestion?._id || currentQuestion?.id || `q_${currentIndex}`;
+    return get().commitResponse({
+      questionId,
+      answer: 'SKIPPED',
+      timeMs: timeSpentMs,
+    });
   },
 
   advanceToNextQuestion: () => {
-    const { session, currentIndex } = get();
+    const { session, currentIndex, responses } = get();
     const total = session?.questions.length ?? 0;
     const isFinished = !session || currentIndex + 1 >= total;
+    const snapshot = Object.freeze([...responses]);
 
     set({
       showFeedback: false,
@@ -236,6 +265,7 @@ export const useQuizStore = create<QuizState>((set, get) => ({
     return {
       isFinished,
       nextIndex: isFinished ? currentIndex : currentIndex + 1,
+      responses: snapshot,
     };
   },
 

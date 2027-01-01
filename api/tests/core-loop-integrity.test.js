@@ -183,4 +183,83 @@ describe('Core Loop Integrity Contracts (M1)', () => {
     expect(node1.state).toBe('PERFECT');
     expect(node2.state).toBe('CURRENT');
   });
+
+  test('free sprint rejects missing or duplicate entries and keeps skipped distinct from timed-out', async () => {
+    await User.create({
+      _id: MOCK_USER_ID,
+      authId: 'auth_free_completeness',
+      displayName: 'Free Learner',
+      currentLeague: 'Bronze',
+      elo: { verbal: 1000, quantitative: 1000, logical: 1000, spatial: 1000 },
+      pathProgress: [],
+    });
+
+    const q1 = await Question.create({
+      text: 'Free Q1',
+      type: 'mcq',
+      skill: 'quantitative',
+      difficulty: 1000,
+      options: ['1', '2', '3', '4'],
+      correctOptionIndex: 0,
+      explanation: '0 is correct.',
+      active: true,
+    });
+    const q2 = await Question.create({
+      text: 'Free Q2',
+      type: 'mcq',
+      skill: 'quantitative',
+      difficulty: 1000,
+      options: ['1', '2', '3', '4'],
+      correctOptionIndex: 1,
+      explanation: '1 is correct.',
+      active: true,
+    });
+
+    jest.spyOn(engineClient, 'calculateNext').mockResolvedValue({
+      questionIds: [q1._id.toString(), q2._id.toString()],
+    });
+    jest.spyOn(engineClient, 'updateRating').mockResolvedValue({
+      newRatings: { verbal: 1000, quantitative: 980, logical: 1000, spatial: 1000 },
+      xpEarned: 0,
+    });
+
+    const startRes = await axios.get(`${baseUrl}/api/sprint`, {
+      params: { type: 'quick', mode: 'test' },
+    });
+
+    const missingRes = await axios
+      .post(`${baseUrl}/api/sprint/submit`, {
+        sprintId: startRes.data.sprintId,
+        responses: [{ questionId: q1._id.toString(), answer: 0, timeMs: 2000 }],
+      })
+      .catch((err) => err.response);
+    expect(missingRes.status).toBe(400);
+    expect(missingRes.data.code).toBe('INCOMPLETE_SPRINT_SUBMISSION');
+
+    const dupRes = await axios
+      .post(`${baseUrl}/api/sprint/submit`, {
+        sprintId: startRes.data.sprintId,
+        responses: [
+          { questionId: q1._id.toString(), answer: 0, timeMs: 2000 },
+          { questionId: q1._id.toString(), answer: 0, timeMs: 2000 },
+        ],
+      })
+      .catch((err) => err.response);
+    expect(dupRes.status).toBe(400);
+
+    const validRes = await axios.post(
+      `${baseUrl}/api/sprint/submit`,
+      {
+        sprintId: startRes.data.sprintId,
+        responses: [
+          { questionId: q1._id.toString(), answer: 'SKIPPED', timeMs: 1500 },
+          { questionId: q2._id.toString(), answer: null, timeMs: 30000 },
+        ],
+      },
+      { headers: { 'Idempotency-Key': 'free-complete-001' } }
+    );
+    expect(validRes.status).toBe(200);
+    expect(validRes.data.results[0].userAnswer).toBe('SKIPPED');
+    expect(validRes.data.results[1].userAnswer).toBeNull();
+  });
 });

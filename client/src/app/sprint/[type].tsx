@@ -17,12 +17,12 @@ import Animated, {
   Easing,
 } from 'react-native-reanimated';
 import { api, ApiError, Question, SprintMode, SprintSession, SprintSubmissionResponse } from '../../api';
-import { useQuizStore, QuizResponseRecord } from '../../stores/useQuizStore';
+import { useQuizStore } from '../../stores/useQuizStore';
 import { useUserStore } from '../../stores/useUserStore';
 import { usePathStore } from '../../stores/usePathStore';
 import { enqueueOfflineSprint, isNetworkOnline } from '../../services/syncQueue';
 import { prefetchQuestionImages } from '../../services/imagePrefetch';
-import { mapShortcutKeyToIndex, type QuizAnswer } from '../../services/quizAnswer';
+import { mapShortcutKeyToIndex, type QuizAnswer, type QuizResponseRecord } from '../../services/quizAnswer';
 import { QuestionCard } from '../../components/QuestionCard';
 import { TimerBar } from '../../components/TimerBar';
 import { QuizFeedback } from '../../components/QuizFeedback';
@@ -291,6 +291,7 @@ export default function ActiveSprintScreen() {
   const questionOpacity = useSharedValue(1);
   const questionTranslateX = useSharedValue(0);
   const questionStartTime = useRef<number>(Date.now());
+  const finishingRef = useRef(false);
 
   useEffect(() => {
     fetchSprint();
@@ -308,6 +309,7 @@ export default function ActiveSprintScreen() {
       setLoading(true);
       const sprintMode = (paramMode === 'learn' ? 'learn' : 'test') as SprintMode;
       const data = await fetchSprintSession(type, paramMode, activeNodeId);
+      finishingRef.current = false;
       initSession(data, type || 'standard', sprintMode);
       questionStartTime.current = Date.now();
       triggerQuestionEntryAnimation();
@@ -329,10 +331,13 @@ export default function ActiveSprintScreen() {
     : 30;
 
   const handleAnswerSubmit = (answer: QuizAnswer) => {
-    if (selectedAnswer !== null || showFeedback || isAnswered) return;
+    const state = useQuizStore.getState();
+    if (finishingRef.current || state.selectedAnswer !== null || state.showFeedback || state.isAnswered) return;
 
+    const beforeLen = state.responses.length;
     const timeSpent = Math.max(100, Date.now() - questionStartTime.current);
-    const { isCorrect, isMilestone } = submitOptionAnswer(answer, timeSpent);
+    const { isCorrect, isMilestone, responses: nextResponses } = submitOptionAnswer(answer, timeSpent);
+    if (nextResponses.length === beforeLen) return;
 
     if (isCorrect) {
       mascot.setEmotion('EXCITED_JUMP', 2500);
@@ -367,8 +372,11 @@ export default function ActiveSprintScreen() {
   }, [currentQuestion, selectedAnswer, showFeedback, isAnswered, handleAnswerSubmit]);
 
   const handleTimeOut = () => {
-    if (selectedAnswer !== null || showFeedback || isAnswered) return;
-    timeOutQuestion(timerSeconds * 1000);
+    const state = useQuizStore.getState();
+    if (finishingRef.current || state.selectedAnswer !== null || state.showFeedback || state.isAnswered) return;
+    const beforeLen = state.responses.length;
+    const nextResponses = timeOutQuestion(timerSeconds * 1000);
+    if (nextResponses.length === beforeLen) return;
     mascot.setEmotion('SAD_HEADSHAKE', 2500);
     feedback.audio.wrong();
     feedback.haptics.failureDoubleTap();
@@ -405,37 +413,42 @@ export default function ActiveSprintScreen() {
   };
 
   const handleSkipQuestion = () => {
-    if (selectedAnswer !== null || showFeedback) return;
+    const state = useQuizStore.getState();
+    if (finishingRef.current || state.selectedAnswer !== null || state.showFeedback) return;
+    const beforeLen = state.responses.length;
+    const timeSpent = Math.max(100, Date.now() - questionStartTime.current);
+    const committed = skipQuestion(timeSpent);
+    if (committed.length === beforeLen) return;
+
     feedback.haptics.mediumTap();
     feedback.audio.buttonTap();
-
-    const timeSpent = Math.max(100, Date.now() - questionStartTime.current);
-    skipQuestion(timeSpent);
-    handleAdvance();
+    handleAdvance(committed);
   };
 
-  const handleAdvance = () => {
+  const handleAdvance = (overrideResponses?: readonly QuizResponseRecord[]) => {
     mascot.setEmotion('IDLE_HOVER');
     setHintLevel(0);
     setHintError(null);
-    const { isFinished } = advanceToNextQuestion();
+    const { isFinished, responses: storeSnapshot } = advanceToNextQuestion();
 
     if (isFinished) {
-      finishSprint();
+      void finishSprint(overrideResponses ?? storeSnapshot);
     } else {
       questionStartTime.current = Date.now();
       triggerQuestionEntryAnimation();
     }
   };
 
-  const finishSprint = async () => {
-    if (!session || isSubmitting) return;
+  const finishSprint = async (finalResponses: readonly QuizResponseRecord[]) => {
+    const activeSession = useQuizStore.getState().session || session;
+    if (!activeSession || finishingRef.current || useQuizStore.getState().isSubmitting) return;
 
+    finishingRef.current = true;
     setSubmitting(true);
     const online = await isNetworkOnline();
     const { result, queuedOffline } = await completeSprintSubmission({
-      session,
-      responses,
+      session: activeSession,
+      responses: [...finalResponses],
       sprintType: type || 'standard',
       activeNodeId,
       online,
@@ -653,7 +666,7 @@ export default function ActiveSprintScreen() {
         xp_gained={isLastAnswerCorrect ? 15 : 0}
         strategyTip={currentQuestion?.strategyTip}
         explanation={currentQuestion?.explanation}
-        onContinue={handleAdvance}
+        onContinue={() => handleAdvance()}
       />
     </SafeAreaView>
   );
