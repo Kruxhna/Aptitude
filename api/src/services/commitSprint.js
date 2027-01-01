@@ -8,6 +8,8 @@ const { isNodeUnlocked, recordVerifiedNodeCompletion } = require('./pathProgress
 const { creditGems } = require('./economyService');
 const { flushSprintEffects } = require('./sprintEffects');
 const engine = require('./engineClient');
+const { recordReview } = require('./notebook');
+const { studyDay } = require('../utils/studyDay');
 
 function replay(row, submission) {
   if (row.submission !== submission) throw failure(409,'SUBMISSION_CONFLICT','Different answers have already been saved.');
@@ -111,7 +113,10 @@ async function commitSprint({userId,sprintId,responses,timeTotalMs}) {
         const gemsEarned = isReview ? 0 : computeGemsEarned(config,streakCount);
         if (gemsEarned) await creditGems({userId,amount:gemsEarned,metadata:{sessionId:_id,mode,sprintType,streakCount},session});
         const gems = user.gems + gemsEarned;
+        const day = studyDay(completedAt,user.timezone);
+        await recordReview({userId,sprintId,results,day,isReview,session});
         const result = JSON.parse(JSON.stringify({
+          studyDay:day,timezone:user.timezone,
           sprintId,completedAt,mode,isReview,rated,nodeId,message:'Sprint evaluated successfully',accuracy,totalCorrect,totalQuestions,
           xpEarned,xpMultiplier,xpTotal:user.xpTotal,gems,gemsEarned,totalGems:gems,
           timingFlagged:timing.timingFlagged,speedBonusXp,effectiveTotalTimeMs:timing.effectiveTotalTimeMs,pathProgressUpdate,
@@ -119,7 +124,7 @@ async function commitSprint({userId,sprintId,responses,timeTotalMs}) {
           leagueId:user.currentLeague,eloBefore,eloAfter,eloDeltas,ratingDeltas:eloDeltas,results,
         }));
         await QuizSession.create([{
-          studyDay:updates['streak.lastStudyDay'],timezone:user.timezone,
+          studyDay:day,timezone:user.timezone,
           _id,...key,mode,rated,isReview,sprintType,nodeId,submission,receipt:result,effectsPending:true,
           responses:recorded,totalTimeMs:timing.effectiveTotalTimeMs,ratingsAfter:eloAfter,accuracy,xpEarned,completedAt,
         }],{session});

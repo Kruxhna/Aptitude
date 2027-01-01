@@ -57,6 +57,7 @@ app.use('/assets/spatial', express.static(path.join(publicDir, 'spatial'), stati
 app.use(healthRoutes);
 app.use(authRoutes);
 app.use(sprintRoutes);
+app.use(require('./routes/review'));
 app.use(userRoutes);
 app.use(leaderboardRoutes);
 app.use(analyticsRoutes.router);

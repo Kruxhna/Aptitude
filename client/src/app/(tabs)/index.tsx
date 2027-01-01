@@ -473,6 +473,10 @@ export default function HomeScreen() {
         }
       >
         <SprintResumeCard />
+        <View style={{width:panelWidth,alignSelf:'center',marginVertical:8}}>
+          <Text accessibilityRole="link" onPress={()=>router.push('/review' as any)}
+            style={[typography.label,{color:HOME_COLORS.deepTeal,padding:14,textAlign:'center'}]}>Mistake notebook →</Text>
+        </View>
         <View
           testID="home-layout"
           onLayout={({ nativeEvent }) => { contentOffsets.current.layoutY = nativeEvent.layout.y; }}

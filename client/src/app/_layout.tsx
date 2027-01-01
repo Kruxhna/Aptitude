@@ -37,6 +37,7 @@ function AppNavigation() {
           },
         }}
       >
+        <Stack.Screen name="review" options={{title:"Mistake notebook"}} />
         <Stack.Screen name="history" options={{title:"Practice history"}} />
         <Stack.Screen name="(tabs)" options={{ headerShown: false }} />
         <Stack.Screen name="auth/login" options={{ headerShown: false }} />

@@ -116,3 +116,36 @@ test('a retry cannot move previously seen items forward or hide a pipeline failu
   pipe.exec=async()=>[[new Error('try later')]];
   await expect(recordSeenQuestions(uid,['b'],{...prior,redis:{pipeline:()=>pipe}})).rejects.toThrow('try later');
 });
+
+test('notebook deduplicates misses, retires on different days, hides reports and preserves bookmarks',async()=>{
+  const ReviewItem = require('../src/models/ReviewItem');
+  const p=await start('learn');
+  const [miss,good]=p.responses;
+  miss.answer='SKIPPED';
+  const first=(await submit(p).expect(200)).body;
+  await submit(p).expect(200);
+  const items=async filter=>(await request(app).get('/api/review?filter='+filter).expect(200)).body.items;
+  expect(await items('missed')).toHaveLength(1);
+  expect(await items('due')).toHaveLength(0);
+  const edit=(id,patch)=>request(app).put('/api/review/'+p.sprintId+'/'+id).send(patch);
+  await edit(good.questionId,{saved:true}).expect(200);
+  expect(await items('saved')).toHaveLength(1);
+  const review=async()=>{
+    const {body}=await request(app).post('/api/review/start').send({questionIds:[miss.questionId]}).expect(200);
+    expect(body.questions[0].correctOptionIndex).toBeUndefined();
+    const result=(await submit({sprintId:body.sprintId,responses:[{...miss,answer:2}]}).expect(200)).body;
+    expect(result).toMatchObject({isReview:true,xpEarned:0,rated:false,gemsEarned:0,xpTotal:first.xpTotal});
+  };
+  await review();
+  await review();
+  const [row]=await items('missed');
+  expect(row.correctDays).toHaveLength(1);
+  await ReviewItem.updateOne({_id:row._id},{$set:{correctDays:['2020-01-01'],dueDay:'2020-01-04'}});
+  expect(await items('due')).toHaveLength(1);
+  await review();
+  expect((await items('missed'))[0].dueDay).toBeUndefined();
+  await edit(miss.questionId,{reported:true}).expect(200);
+  await request(app).post('/api/review/start').send({questionIds:[miss.questionId]}).expect(422);
+  await Question.updateOne({_id:good.questionId},{$set:{active:false}});
+  expect((await items('saved'))[0].available).toBe(false);
+});

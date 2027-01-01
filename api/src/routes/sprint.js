@@ -17,6 +17,8 @@ const { sprintSubmitSchema, sprintHintSchema } = require('../validation/schemas'
 const { getSeenQuestionIds } = require('../services/seenQuestions');
 const { isNodeUnlocked } = require('../services/pathProgressService');
 
+const { reportedIds } = require('../services/notebook');
+
 const VALID_SPRINT_TYPES = new Set(['quick', 'standard', 'deep']);
 const VALID_MODES = new Set(['learn', 'test', 'battle']);
 const SKILL_KEYS = ['verbal', 'quantitative', 'logical', 'spatial'];
@@ -53,6 +55,7 @@ async function fillQuestionsWithGracefulExhaustion({
   existingQuestions = [],
   seenIds = [],
   activeIds = [],
+  excluded = [],
   nodeFilter = null,
   userElo = {},
 }) {
@@ -94,7 +97,7 @@ async function fillQuestionsWithGracefulExhaustion({
 
   const appendFromScope = async (scope, excludeStringIds) => {
     if (selected.length >= targetCount) return;
-    const mergedExclude = [...new Set([...currentSelectedIds(), ...excludeStringIds])];
+    const mergedExclude = [...new Set([...currentSelectedIds(), ...excluded, ...excludeStringIds])];
     const ninOids = toValidObjectIds(mergedExclude);
     const match = ninOids.length > 0 ? { ...scope, _id: { $nin: ninOids } } : { ...scope };
     const picked = await Question.aggregate([
@@ -130,7 +133,7 @@ async function fillQuestionsWithGracefulExhaustion({
           if (selected.length >= targetCount) break;
           const idStr = oid.toString();
           const doc = byId.get(idStr);
-          if (doc && !already.has(idStr)) {
+          if (doc && !excluded.includes(idStr) && !already.has(idStr)) {
             selected.push(doc);
             already.add(idStr);
           }
@@ -190,6 +193,7 @@ router.get('/api/sprint', async (req, res, next) => {
       return res.status(403).json({ error: 'Path node is locked', code: 'PATH_NODE_LOCKED' });
     }
 
+    const excluded = (await reportedIds(req.userId)).map(String);
     const recentSeenIds = await getSeenQuestionIds(req.userId, { limit: SEEN_LIMIT });
     let activeSprintIds = [];
     try {
@@ -229,7 +233,7 @@ router.get('/api/sprint', async (req, res, next) => {
       );
 
       if (engineResponse.questionIds && engineResponse.questionIds.length > 0) {
-        const fetched = await Question.find({ _id: { $in: engineResponse.questionIds } }).lean();
+        const fetched = await Question.find({ active:true, _id: { $in: engineResponse.questionIds, $nin:excluded } }).lean();
         questions = orderByIds(fetched, engineResponse.questionIds);
       }
     }
@@ -240,6 +244,7 @@ router.get('/api/sprint', async (req, res, next) => {
         existingQuestions: questions,
         seenIds: recentSeenIds,
         activeIds: activeSprintIds,
+        excluded,
         nodeFilter,
         userElo: user.elo,
       });
@@ -271,7 +276,7 @@ router.get('/api/sprint/history', async (req,res) => {
     if (!mongoose.isObjectIdOrHexString(req.query.cursor)) throw failure(400,'BAD_CURSOR','Invalid page cursor.');
     filter._id = {$lt:new mongoose.Types.ObjectId(req.query.cursor)};
   }
-  const rows = await QuizSession.find(filter,'sprintId completedAt mode sprintType nodeId accuracy xpEarned receipt.totalQuestions receipt.totalCorrect receipt.marksThirds')
+  const rows = await QuizSession.find(filter,'sprintId completedAt mode isReview sprintType nodeId accuracy xpEarned receipt.totalQuestions receipt.totalCorrect receipt.marksThirds')
     .sort({_id:-1}).limit(21).lean();
   res.json({
     items:rows.slice(0,20).map(({receipt,...row})=>({...row,...receipt,verified:Boolean(receipt)})),

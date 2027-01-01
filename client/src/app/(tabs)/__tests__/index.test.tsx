@@ -35,6 +35,7 @@ let mockUserState = {
   fetchUserProfile: mockFetchUserProfile,
 };
 
+jest.mock('../../../components/SprintResumeCard',()=>({SprintResumeCard:()=>null}));
 jest.mock('react-native', () => {
   const React = require('react');
   return {
