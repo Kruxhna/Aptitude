@@ -13,6 +13,7 @@ import { useRouter } from 'expo-router';
 import { PathNode } from '../../api';
 import { usePathStore } from '../../stores/usePathStore';
 import { useUserStore } from '../../stores/useUserStore';
+import { SprintResumeCard } from '../../components/SprintResumeCard';
 import { LearningProgressCard } from '../../components/LearningProgressCard';
 import { LessonSearch } from '../../components/home/LessonSearch';
 import { HOME_COLORS } from '../../components/home/homeTheme';
@@ -471,6 +472,7 @@ export default function HomeScreen() {
           <RefreshControl refreshing={refreshing} onRefresh={onRefresh} tintColor={HOME_COLORS.deepTeal} />
         }
       >
+        <SprintResumeCard />
         <View
           testID="home-layout"
           onLayout={({ nativeEvent }) => { contentOffsets.current.layoutY = nativeEvent.layout.y; }}

@@ -334,6 +334,11 @@ export default function DashboardScreen() {
           </View>
 
           {/* Stepped Ribbon Progress Performance Card */}
+          <Pressable accessibilityRole="button" onPress={()=>router.push('/history' as any)}
+            style={{padding:16,backgroundColor:'#fff',borderRadius:18}}>
+            <Text style={[styles.skillsTitle,typography.heading]}>Practice history →</Text>
+          </Pressable>
+
           <ProgressPerformanceCard
             history={history}
             progress={progress}
