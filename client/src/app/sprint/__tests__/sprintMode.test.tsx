@@ -181,7 +181,7 @@ describe('Learn vs Ranked Sprint Scaffolding', () => {
     );
     expect(result.ok).toBe(true);
     if (result.ok) {
-      expect(result.eliminated).toEqual(['Transient', 'Fleeting']);
+      expect(result.eliminated).toEqual([0, 2]);
       expect(result.hint).toBe('Eliminate synonyms.');
       expect(result.hintsRemaining).toBe(4);
     }

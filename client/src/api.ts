@@ -1,4 +1,5 @@
 import axios from 'axios';
+import type { QuizResponseRecord } from './services/quizAnswer';
 import { Platform } from 'react-native';
 import Constants from 'expo-constants';
 import { clearTokens, getTokens, saveTokens } from './services/authStorage';
@@ -59,7 +60,7 @@ export function resolveAssetUrl(path?: string | null): string | undefined {
   return `${BASE_HOST_URL}${cleanPath}`;
 }
 
-const apiClient = axios.create({
+export const apiClient = axios.create({
   baseURL: API_URL,
   timeout: 8000,
 });
@@ -218,6 +219,7 @@ export interface Question {
   type: 'mcq' | 'numerical' | 'spatial';
   skill: 'verbal' | 'quantitative' | 'logical' | 'spatial';
   text: string;
+  topic?: string;
   prompt?: string;
   explanation?: string;
   correctAnswer?: string | number;
@@ -658,7 +660,7 @@ export const api = {
   submitSprint: async (
     payload: {
       sprintId: string;
-      responses: any[];
+      responses: readonly QuizResponseRecord[];
     },
     idempotencyKey?: string
   ): Promise<SprintSubmissionResponse> => {

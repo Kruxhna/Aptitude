@@ -68,7 +68,7 @@ export function isLocalFallbackSession(
 }
 
 export type RequestSprintHintResult =
-  | { ok: true; hint: string; eliminated: string[]; hintsRemaining: number | null; charged: boolean }
+  | { ok: true; hint: string; eliminated: number[]; hintsRemaining: number | null; charged: boolean }
   | { ok: false; code?: string; message: string };
 
 export async function requestSprintHint(params: {
@@ -84,20 +84,14 @@ export async function requestSprintHint(params: {
       question.hintLevels?.[`level${level}` as 'level1' | 'level2' | 'level3'] ||
       question.strategyTip ||
       'Eliminate clearly impossible distractors first.';
-    let eliminated: string[] = [];
-    if (level === 3 && question.options && question.options.length >= 3 && question.correctAnswer !== undefined) {
-      eliminated = question.options.filter((opt) => opt !== question.correctAnswer).slice(0, 2);
-    }
+    const eliminated: number[] = [];
     return { ok: true, hint: fallbackHint, eliminated, hintsRemaining: null, charged: false };
   }
 
   try {
     const idempotencyKey = `hint_${sprintId}_${questionId}_${level}_${Date.now()}`;
     const res = await api.requestHint({ sprintId, questionId, level }, idempotencyKey);
-    const eliminated =
-      question.type === 'spatial' && question.imageOptions?.length
-        ? (res.eliminatedOptionIndexes || []).map((idx) => String.fromCharCode(65 + idx))
-        : res.eliminatedOptions || [];
+    const eliminated = res.eliminatedOptionIndexes || [];
     return {
       ok: true,
       hint: res.hint,
@@ -325,7 +319,7 @@ export default function ActiveSprintScreen() {
     ? PER_QUESTION_TIMERS[currentQuestion.skill] || 30
     : 30;
 
-  const handleAnswerSubmit = (answer: any) => {
+  const handleAnswerSubmit = (answer: number) => {
     if (selectedAnswer !== null || showFeedback || isAnswered) return;
 
     const timeSpent = Math.max(100, Date.now() - questionStartTime.current);
@@ -341,27 +335,6 @@ export default function ActiveSprintScreen() {
       mascot.setEmotion('SAD_HEADSHAKE', 2500);
     }
   };
-
-  useEffect(() => {
-    const options = currentQuestion?.options;
-    if (Platform.OS !== 'web' || !currentQuestion || !options?.length) return;
-    const handleShortcut = (event: KeyboardEvent) => {
-      const target = event.target as HTMLElement | null;
-      const tag = target?.tagName?.toLowerCase();
-      if (
-        tag === 'input' || tag === 'textarea' || target?.isContentEditable ||
-        target?.closest('[role="dialog"], [aria-modal="true"]') ||
-        !/^[1-4]$/.test(event.key) || selectedAnswer !== null || showFeedback || isAnswered
-      ) return;
-      const optionIndex = Number(event.key) - 1;
-      if (optionIndex < options.length) {
-        event.preventDefault();
-        handleAnswerSubmit(options[optionIndex]);
-      }
-    };
-    window.addEventListener('keydown', handleShortcut);
-    return () => window.removeEventListener('keydown', handleShortcut);
-  }, [currentQuestion, selectedAnswer, showFeedback, isAnswered, handleAnswerSubmit]);
 
   const handleTimeOut = () => {
     if (selectedAnswer !== null || showFeedback || isAnswered) return;

@@ -116,8 +116,8 @@ describe('BattleArenaScreen', () => {
     expect(out.cards[0].props.question.correctAnswer).toBeUndefined();
     expect(out.cards[0].props.question.correctImageIndex).toBeUndefined();
 
-    // Spatial option "B" maps to index 1 on server submission
-    out.cards[0].props.onAnswer('B');
+    // QuestionCard already supplies the selected index.
+    out.cards[0].props.onAnswer(1);
     expect(mockSubmitAnswer).toHaveBeenCalledWith('battle_123', 0, 1);
   });
 

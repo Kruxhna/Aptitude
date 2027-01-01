@@ -6,11 +6,8 @@ import {
   SprintSubmissionResponse,
 } from '../api';
 
-export interface QuizResponseRecord {
-  questionId: string;
-  answer: any;
-  timeMs: number;
-}
+import type { QuizResponseRecord } from '../services/quizAnswer';
+export type { QuizResponseRecord } from '../services/quizAnswer';
 
 export interface QuizState {
   session: SprintSession | null;
@@ -22,7 +19,7 @@ export interface QuizState {
   isLastAnswerCorrect: boolean | null;
   sessionStreak: number;
   hintsRemaining: number;
-  eliminatedOptions: string[];
+  eliminatedOptions: number[];
   activeHintText: string | null;
   responses: QuizResponseRecord[];
   showFeedback: boolean;
@@ -35,12 +32,12 @@ export interface QuizState {
   // Actions
   initSession: (session: SprintSession, sprintType?: string, mode?: SprintMode) => void;
   submitOptionAnswer: (
-    answer: any,
+    answer: number,
     timeSpentMs: number
   ) => { isCorrect: boolean; streakCount: number; isMilestone: boolean };
   timeOutQuestion: (timerDurationMs: number) => void;
-  useHint: () => { hintText: string | null; eliminated: string[] };
-  applyServerHint: (hint: string, eliminated?: string[], hintsRemaining?: number | null) => void;
+  useHint: () => { hintText: string | null; eliminated: number[] };
+  applyServerHint: (hint: string, eliminated?: number[], hintsRemaining?: number | null) => void;
   skipQuestion: (timeSpentMs: number) => void;
   advanceToNextQuestion: () => { isFinished: boolean; nextIndex: number };
   setShowFeedback: (show: boolean) => void;
@@ -98,7 +95,7 @@ export const useQuizStore = create<QuizState>((set, get) => ({
     });
   },
 
-  submitOptionAnswer: (answer: any, timeSpentMs: number) => {
+  submitOptionAnswer: (answer: number, timeSpentMs: number) => {
     const { session, currentIndex, selectedAnswer, showFeedback, sessionStreak, responses } =
       get();
 
@@ -110,7 +107,7 @@ export const useQuizStore = create<QuizState>((set, get) => ({
     const correct =
       currentQuestion?.correctAnswer !== undefined
         ? answer === currentQuestion.correctAnswer
-        : answer !== 'TIMEOUT' && answer !== 'SKIPPED';
+        : false;
 
     const nextStreak = correct ? sessionStreak + 1 : 0;
     const isMilestone = correct && (nextStreak === 5 || (nextStreak > 5 && nextStreak % 5 === 0));
@@ -172,11 +169,11 @@ export const useQuizStore = create<QuizState>((set, get) => ({
 
     const allOptions = currentQuestion.options || [];
     const correct = currentQuestion.correctAnswer;
-    let newlyEliminated: string[] = [];
+    let newlyEliminated: number[] = [];
 
     // Local elimination is only safe for offline fallback questions carrying correctAnswer.
     if (allOptions.length >= 3 && correct !== undefined) {
-      const wrongOptions = allOptions.filter((opt) => opt !== correct);
+      const wrongOptions = allOptions.map((_, i) => i).filter((i) => i !== correct);
       const shuffled = [...wrongOptions].sort(() => Math.random() - 0.5);
       newlyEliminated = shuffled.slice(0, 2);
     }
@@ -195,7 +192,7 @@ export const useQuizStore = create<QuizState>((set, get) => ({
     return { hintText: hintClue, eliminated: newlyEliminated };
   },
 
-  applyServerHint: (hint: string, eliminated: string[] = [], hintsRemaining = null) => {
+  applyServerHint: (hint: string, eliminated: number[] = [], hintsRemaining = null) => {
     set((state) => ({
       activeHintText: hint,
       eliminatedOptions: eliminated.length > 0 ? eliminated : state.eliminatedOptions,
@@ -212,7 +209,7 @@ export const useQuizStore = create<QuizState>((set, get) => ({
       ...responses,
       {
         questionId: currentQuestion?._id || currentQuestion?.id || `q_${currentIndex}`,
-        answer: 'SKIPPED',
+        answer: 'SKIPPED' as const,
         timeMs: Math.max(100, timeSpentMs),
       },
     ];
