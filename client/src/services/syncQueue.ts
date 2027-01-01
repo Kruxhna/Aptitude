@@ -5,10 +5,15 @@ import { api, SprintSubmissionResponse } from '../api';
 import { useUserStore } from '../stores/useUserStore';
 import { usePathStore } from '../stores/usePathStore';
 
-const OFFLINE_QUEUE_KEY = '@gate_aptitude_offline_sprint_queue_v1';
+const OFFLINE_QUEUE_KEY_PREFIX = '@gate_aptitude_offline_sprint_queue_v2:';
+export const LEGACY_OFFLINE_QUEUE_KEY = '@gate_aptitude_offline_sprint_queue_v1';
+const MAX_RETRIES = 5;
+
+export type QueuedSprintStatus = 'pending' | 'rejected' | 'expired';
 
 export interface OfflineSprintSubmission {
   queueId: string;
+  userId?: string;
   sprintId: string;
   type: string;
   nodeId?: string;
@@ -22,28 +27,35 @@ export interface OfflineSprintSubmission {
   optimisticXp: number;
   timestamp: number;
   retryCount: number;
+  status?: QueuedSprintStatus;
+  reason?: string;
+  nextRetryAt?: number;
 }
 
 let isSyncing = false;
 
-/**
- * Checks if the device has active network connectivity and reachability.
- */
+function resolveActiveUserId(explicitUserId?: string | null): string | null {
+  return explicitUserId ?? useUserStore.getState().userId ?? null;
+}
+
+function queueKeyFor(userId: string): string {
+  return `${OFFLINE_QUEUE_KEY_PREFIX}${userId}`;
+}
+
 export async function isNetworkOnline(): Promise<boolean> {
   try {
     const state = await NetInfo.fetch();
     return Boolean(state.isConnected && (state.isInternetReachable ?? true));
   } catch {
-    return true; // Default fallback to attempt request
+    return true;
   }
 }
 
-/**
- * Retrieves all pending sprint submissions stored offline.
- */
-export async function getOfflineQueue(): Promise<OfflineSprintSubmission[]> {
+export async function getOfflineQueue(userId?: string | null): Promise<OfflineSprintSubmission[]> {
+  const targetUserId = resolveActiveUserId(userId);
+  if (!targetUserId) return [];
   try {
-    const json = await AsyncStorage.getItem(OFFLINE_QUEUE_KEY);
+    const json = await AsyncStorage.getItem(queueKeyFor(targetUserId));
     if (!json) return [];
     const parsed = JSON.parse(json);
     return Array.isArray(parsed) ? parsed : [];
@@ -53,76 +65,68 @@ export async function getOfflineQueue(): Promise<OfflineSprintSubmission[]> {
   }
 }
 
-/**
- * Persists the offline queue array to AsyncStorage.
- */
-async function saveOfflineQueue(queue: OfflineSprintSubmission[]): Promise<void> {
-  try {
-    await AsyncStorage.setItem(OFFLINE_QUEUE_KEY, JSON.stringify(queue));
-  } catch (err) {
-    console.warn('[SyncQueue] Failed to save offline queue:', err);
-  }
+async function saveOfflineQueue(userId: string, queue: OfflineSprintSubmission[]): Promise<void> {
+  await AsyncStorage.setItem(queueKeyFor(userId), JSON.stringify(queue));
 }
 
-/**
- * Enqueues a completed sprint session for deferred background sync.
- */
 export async function enqueueOfflineSprint(
   payload: Omit<OfflineSprintSubmission, 'queueId' | 'timestamp' | 'retryCount'>
 ): Promise<OfflineSprintSubmission> {
+  const ownerId = resolveActiveUserId(payload.userId);
   const item: OfflineSprintSubmission = {
     ...payload,
-    queueId: `offline_sprint_${Date.now()}_${Math.random().toString(36).substring(2, 7)}`,
+    userId: ownerId ?? undefined,
+    queueId: payload.sprintId,
     timestamp: Date.now(),
     retryCount: 0,
+    status: payload.status || 'pending',
+    nextRetryAt: 0,
   };
+
+  if (!ownerId) {
+    console.warn(`[SyncQueue] Refusing to queue sprint ${item.sprintId} without a learner identity.`);
+    return item;
+  }
 
   if (item.sprintId.startsWith('offline_sprint_')) {
     console.warn(`[SyncQueue] Ignoring local fallback session ${item.sprintId} for server sync.`);
     return item;
   }
 
-  const queue = await getOfflineQueue();
-  queue.push(item);
-  await saveOfflineQueue(queue);
-
-  // Apply optimistic XP/streak only — preserve last saved path count until server confirmation
-  const userStore = useUserStore.getState();
-  userStore.optimisticAddXp(item.optimisticXp);
-  if (item.totalCorrect > 0) {
-    userStore.optimisticIncrementStreak();
+  const queue = await getOfflineQueue(ownerId);
+  const existingIdx = queue.findIndex((entry) => entry.sprintId === item.sprintId);
+  if (existingIdx >= 0) {
+    queue[existingIdx] = item;
+  } else {
+    queue.push(item);
   }
-  userStore.setPendingSync(true);
+  await saveOfflineQueue(ownerId, queue);
 
-  console.log(`[SyncQueue] Enqueued sprint ${item.sprintId}. Pending queue size: ${queue.length}`);
+  // Never award fake optimistic XP/streak before server receipt confirmation.
+  useUserStore.getState().setPendingSync(true);
   return item;
 }
 
-/**
- * Removes a successfully synced item from the persistent offline queue.
- */
-export async function removeQueuedItem(queueId: string): Promise<void> {
-  const queue = await getOfflineQueue();
-  const filtered = queue.filter((item) => item.queueId !== queueId);
-  await saveOfflineQueue(filtered);
+export async function removeQueuedItem(queueId: string, userId?: string | null): Promise<void> {
+  const ownerId = resolveActiveUserId(userId);
+  if (!ownerId) return;
+  const queue = await getOfflineQueue(ownerId);
+  const filtered = queue.filter((item) => item.queueId !== queueId && item.sprintId !== queueId);
+  await saveOfflineQueue(ownerId, filtered);
+  const hasPending = filtered.some((i) => (i.status || 'pending') === 'pending');
+  useUserStore.getState().setPendingSync(hasPending);
 }
 
-/**
- * Flushes all pending offline sprint submissions to the API.
- * Reconciles local user stats with server response when confirmed.
- */
 export async function flushOfflineQueue(): Promise<{ syncedCount: number; failedCount: number }> {
-  if (isSyncing) {
-    return { syncedCount: 0, failedCount: 0 };
-  }
+  if (isSyncing) return { syncedCount: 0, failedCount: 0 };
+
+  const activeUserId = resolveActiveUserId();
+  if (!activeUserId) return { syncedCount: 0, failedCount: 0 };
 
   const online = await isNetworkOnline();
-  if (!online) {
-    console.log('[SyncQueue] Device is offline. Skipping queue flush.');
-    return { syncedCount: 0, failedCount: 0 };
-  }
+  if (!online) return { syncedCount: 0, failedCount: 0 };
 
-  const queue = await getOfflineQueue();
+  const queue = await getOfflineQueue(activeUserId);
   if (queue.length === 0) {
     useUserStore.getState().setPendingSync(false);
     return { syncedCount: 0, failedCount: 0 };
@@ -132,31 +136,41 @@ export async function flushOfflineQueue(): Promise<{ syncedCount: number; failed
   let syncedCount = 0;
   let failedCount = 0;
   const remainingQueue: OfflineSprintSubmission[] = [];
+  const now = Date.now();
 
   try {
-    console.log(`[SyncQueue] Starting flush of ${queue.length} offline sprint(s)...`);
-
     for (const item of queue) {
-      if (item.sprintId.startsWith('offline_sprint_')) {
+      if (item.sprintId.startsWith('offline_sprint_')) continue;
+      if (item.userId && item.userId !== activeUserId) {
+        remainingQueue.push(item);
+        continue;
+      }
+
+      const itemStatus = item.status || 'pending';
+      if (itemStatus !== 'pending') {
+        remainingQueue.push(item);
+        continue;
+      }
+
+      if (item.nextRetryAt && now < item.nextRetryAt) {
+        remainingQueue.push(item);
         continue;
       }
 
       try {
+        // Always send sprintId as Idempotency-Key across first attempt and retries.
         const response: SprintSubmissionResponse = await api.submitSprint(
           {
             sprintId: item.sprintId,
             responses: item.responses,
           },
-          item.queueId
+          item.sprintId
         );
 
         if (response) {
           syncedCount++;
-          console.log(`[SyncQueue] Successfully synced sprint ${item.sprintId}. Server accuracy: ${response.accuracy}`);
-
-          // Update user store with verified server state (path completion was already written once by session-bound submit)
           const userStore = useUserStore.getState();
-          if (response.xpTotal) {
+          if (typeof response.xpTotal === 'number') {
             userStore.setUserFromResponse({
               xpTotal: response.xpTotal,
               streak: response.streak,
@@ -165,63 +179,89 @@ export async function flushOfflineQueue(): Promise<{ syncedCount: number; failed
           }
         }
       } catch (err: any) {
-        console.warn(`[SyncQueue] Failed to sync sprint ${item.sprintId}:`, err?.message || err);
         failedCount++;
         const status = err?.response?.status ?? err?.status;
+        const code = err?.response?.data?.code ?? err?.code;
+        const reason =
+          err?.response?.data?.error || err?.message || 'Submission could not be saved.';
+
+        if (status === 401) {
+          // Pause retries until the learner signs back in; do not mutate retryCount or drop.
+          remainingQueue.push(item);
+          continue;
+        }
+
+        if (status === 410 || code === 'SPRINT_EXPIRED') {
+          remainingQueue.push({
+            ...item,
+            status: 'expired',
+            reason,
+          });
+          continue;
+        }
+
         const isPermanentClientError =
-          typeof status === 'number' && [400, 403, 404, 409, 410, 422].includes(status);
-        // Drop permanent 4xx client/conflict rejections immediately so one stale item cannot wedge retries.
+          typeof status === 'number' && [400, 403, 404, 409, 422].includes(status);
         if (isPermanentClientError) {
-          console.error(`[SyncQueue] Dropping non-retryable (${status}) item ${item.queueId}.`);
-        } else if (item.retryCount < 5) {
-          remainingQueue.push({ ...item, retryCount: item.retryCount + 1 });
+          remainingQueue.push({
+            ...item,
+            status: 'rejected',
+            reason,
+          });
+          continue;
+        }
+
+        const nextRetryCount = (item.retryCount || 0) + 1;
+        if (nextRetryCount >= MAX_RETRIES) {
+          remainingQueue.push({
+            ...item,
+            retryCount: nextRetryCount,
+            status: 'rejected',
+            reason: `Retry limit reached: ${reason}`,
+          });
         } else {
-          console.error(`[SyncQueue] Discarding item ${item.queueId} after max retries.`);
+          const backoffMs = Math.min(60_000, 1000 * Math.pow(2, nextRetryCount));
+          remainingQueue.push({
+            ...item,
+            retryCount: nextRetryCount,
+            status: 'pending',
+            reason,
+            nextRetryAt: Date.now() + backoffMs,
+          });
         }
       }
     }
 
-    await saveOfflineQueue(remainingQueue);
-    useUserStore.getState().setPendingSync(remainingQueue.length > 0);
+    await saveOfflineQueue(activeUserId, remainingQueue);
+    const stillPending = remainingQueue.some((i) => (i.status || 'pending') === 'pending');
+    useUserStore.getState().setPendingSync(stillPending);
 
-    // Refresh path tree once after an accepted batch so cache reflects server completions
     if (syncedCount > 0) {
       await usePathStore.getState().fetchPathTree(true).catch((err) =>
         console.warn('[SyncQueue] Path tree refresh after sync failed:', err?.message || err)
       );
     }
 
-    console.log(`[SyncQueue] Flush finished. Synced: ${syncedCount}, Failed: ${failedCount}, Remaining: ${remainingQueue.length}`);
     return { syncedCount, failedCount };
   } finally {
     isSyncing = false;
   }
 }
 
-/**
- * Initializes automatic network state listener to auto-flush offline queue on reconnect.
- * Returns an unsubscribe teardown function.
- */
 export function initSyncQueueListener(): () => void {
   const unsubscribe = NetInfo.addEventListener((state: NetInfoState) => {
     const isOnline = Boolean(state.isConnected && (state.isInternetReachable ?? true));
     if (isOnline) {
-      console.log('[SyncQueue] Network restored. Triggering background sync...');
-      flushOfflineQueue().catch((err) =>
-        console.warn('[SyncQueue] Background sync error:', err)
-      );
+      flushOfflineQueue().catch(() => {});
     }
   });
 
   const appStateSubscription = AppState.addEventListener('change', (state: AppStateStatus) => {
     if (state === 'active') {
-      flushOfflineQueue().catch((err) =>
-        console.warn('[SyncQueue] Foreground sync error:', err)
-      );
+      flushOfflineQueue().catch(() => {});
     }
   });
 
-  // Also trigger an initial sync check on app launch
   flushOfflineQueue().catch(() => {});
 
   return () => {

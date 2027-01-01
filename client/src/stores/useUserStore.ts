@@ -215,6 +215,12 @@ export const useUserStore = create<UserState>()(
 
       resetUser: () => {
         set(DEFAULT_USER_STATE);
+        try {
+          require('./usePathStore').usePathStore.getState().resetPath();
+        } catch {}
+        try {
+          require('./useQuizStore').useQuizStore.getState().resetQuiz();
+        } catch {}
       },
     }),
     {

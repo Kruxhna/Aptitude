@@ -12,6 +12,7 @@ export interface PathStats {
 }
 
 export interface PathState {
+  activeUserId: string | null;
   nodes: PathNode[];
   stats: PathStats | null;
   lastFetchedAt: number | null;
@@ -19,6 +20,7 @@ export interface PathState {
   error: string | null;
 
   // Actions
+  setActiveUser: (userId: string | null) => void;
   fetchPathTree: (forceRefresh?: boolean) => Promise<void>;
   setPathTreeData: (data: PathTreeResponse) => void;
   optimisticCompleteNode: (nodeId: string, accuracy?: number) => void;
@@ -32,11 +34,19 @@ let inFlightPathPromise: Promise<void> | null = null;
 export const usePathStore = create<PathState>()(
   persist(
     (set, get) => ({
+      activeUserId: null,
       nodes: [],
       stats: null,
       lastFetchedAt: null,
       isLoading: false,
       error: null,
+
+      setActiveUser: (userId: string | null) => {
+        if (get().activeUserId && get().activeUserId !== userId) {
+          get().resetPath();
+        }
+        set({ activeUserId: userId });
+      },
 
       fetchPathTree: async (forceRefresh = false) => {
         const { lastFetchedAt } = get();
@@ -143,6 +153,7 @@ export const usePathStore = create<PathState>()(
         pathRequestSeq += 1;
         inFlightPathPromise = null;
         set({
+          activeUserId: null,
           nodes: [],
           stats: null,
           lastFetchedAt: null,
@@ -155,6 +166,7 @@ export const usePathStore = create<PathState>()(
       name: '@gate_aptitude_path_store_v1',
       storage: createJSONStorage(() => AsyncStorage),
       partialize: (state) => ({
+        activeUserId: state.activeUserId,
         nodes: state.nodes,
         stats: state.stats,
         lastFetchedAt: state.lastFetchedAt,

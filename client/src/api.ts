@@ -260,6 +260,9 @@ export interface SprintCheckResponse {
 
 export interface SprintSubmissionResponse {
   message: string;
+  sprintId?: string;
+  completedAt?: string;
+  rated?: boolean;
   mode: SprintMode;
   accuracy: number;
   totalCorrect: number;
@@ -499,76 +502,6 @@ export interface EquipCostumeResponse {
   gems?: number;
 }
 
-// ─── Offline Fallback Sprint Generator ─────────────────────────
-
-function createOfflineSprintFallback(type: string, mode: SprintMode = 'test'): SprintSession {
-  return {
-    id: `offline_sprint_${Date.now()}`,
-    sprintId: `offline_sprint_${Date.now()}`,
-    type,
-    mode,
-    isOfflineFallback: true,
-    questionCount: 5,
-    questions: [
-      {
-        id: 'off_q1',
-        _id: 'off_q1',
-        type: 'mcq',
-        skill: 'quantitative',
-        text: 'If a car travels 240 km in 3 hours, what is its average speed in m/s?',
-        options: ['20 m/s', '22.2 m/s', '25 m/s', '80 m/s'],
-        correctAnswer: '22.2 m/s',
-        explanation: 'Speed = 240 km / 3 h = 80 km/h. Convert to m/s: 80 * (5/18) = 22.22 m/s.',
-        strategyTip: 'To convert km/h to m/s quickly, multiply by 5/18.',
-      },
-      {
-        id: 'off_q2',
-        _id: 'off_q2',
-        type: 'mcq',
-        skill: 'verbal',
-        text: 'Choose the word that is most nearly OPPOSITE in meaning to EPHEMERAL:',
-        options: ['Transient', 'Permanent', 'Fleeting', 'Momentary'],
-        correctAnswer: 'Permanent',
-        explanation: 'Ephemeral means lasting for a very short time. The opposite is Permanent.',
-        strategyTip: 'Look for root clues: "epi" (upon) + "hemera" (day) = lasting only a day.',
-      },
-      {
-        id: 'off_q3',
-        _id: 'off_q3',
-        type: 'mcq',
-        skill: 'logical',
-        text: 'Find the missing number in the sequence: 2, 6, 12, 20, 30, ?',
-        options: ['40', '42', '44', '48'],
-        correctAnswer: '42',
-        explanation: 'Differences are +4, +6, +8, +10, +12. So 30 + 12 = 42 (or n*(n+1)).',
-        strategyTip: 'Check consecutive first and second differences in series puzzles.',
-      },
-      {
-        id: 'off_q4',
-        _id: 'off_q4',
-        type: 'mcq',
-        skill: 'spatial',
-        text: 'A standard cube has 6 faces numbered 1 to 6. Opposite faces sum to 7. If face 3 is on top, what is on the bottom?',
-        options: ['2', '4', '5', '6'],
-        correctAnswer: '4',
-        explanation: 'Opposite faces sum to 7. Therefore, 7 - 3 = 4.',
-        strategyTip: 'On standard dice, opposite face pairs are (1,6), (2,5), (3,4).',
-      },
-      {
-        id: 'off_q5',
-        _id: 'off_q5',
-        type: 'mcq',
-        skill: 'quantitative',
-        text: 'The price of an item is increased by 20% and then decreased by 20%. What is the net change?',
-        options: ['No change', '4% increase', '4% decrease', '2% decrease'],
-        correctAnswer: '4% decrease',
-        explanation: 'Net change = x + y + (xy/100) = 20 - 20 - (400/100) = -4%.',
-        strategyTip: 'Equal percentage increase and decrease x% always results in an x^2/100 percent decrease.',
-      },
-    ],
-  };
-}
-
 // ─── API Client Object ───────────────────────────────────────────────────────
 
 export class ApiError extends Error {
@@ -660,8 +593,7 @@ export const api = {
       const response = await apiClient.get('/sprint', { params });
       return response.data;
     } catch (err) {
-      console.warn('[api.getSprint] Failed to fetch remote sprint. Serving offline fallback quiz:', err);
-      return createOfflineSprintFallback(type, mode);
+      throw toApiError(err, 'Could not load sprint. Check your connection and retry.');
     }
   },
 
@@ -722,17 +654,8 @@ export const api = {
     try {
       const response = await apiClient.get('/leagues/current');
       return response.data;
-    } catch {
-      return {
-        currentLeague: 'Bronze',
-        weeklyXP: 18,
-        nextTier: 'Silver',
-        progressPercent: 12,
-        threshold: { min: 0, max: 50 },
-        rank: 3,
-        recentHistory: [],
-        isOfflineFallback: true,
-      };
+    } catch (err) {
+      throw toApiError(err, 'Could not load league status.');
     }
   },
 
@@ -742,18 +665,8 @@ export const api = {
     try {
       const response = await apiClient.get('/leagues/leaderboard', { params: { league } });
       return response.data;
-    } catch {
-      return {
-        league,
-        isOfflineFallback: true,
-        leaderboard: [
-          { rank: 1, userId: 'offline_lb_1', displayName: 'Vineet', weeklyXP: 48, currentLeague: league },
-          { rank: 2, userId: 'offline_lb_2', displayName: 'Priya', weeklyXP: 39, currentLeague: league },
-          { rank: 3, userId: 'offline_lb_3', displayName: 'You', weeklyXP: 28, currentLeague: league, isYou: true },
-          { rank: 4, userId: 'offline_lb_4', displayName: 'Alex', weeklyXP: 21, currentLeague: league },
-          { rank: 5, userId: 'offline_lb_5', displayName: 'Riya', weeklyXP: 14, currentLeague: league },
-        ],
-      };
+    } catch (err) {
+      throw toApiError(err, 'Could not load league leaderboard.');
     }
   },
 
@@ -761,15 +674,8 @@ export const api = {
     try {
       const response = await apiClient.get('/friends/leaderboard');
       return response.data;
-    } catch {
-      return {
-        isOfflineFallback: true,
-        leaderboard: [
-          { rank: 1, userId: 'offline_fr_1', displayName: 'Priya', weeklyXP: 44, currentLeague: 'Silver' },
-          { rank: 2, userId: 'offline_fr_2', displayName: 'You', weeklyXP: 28, currentLeague: 'Bronze', isYou: true },
-          { rank: 3, userId: 'offline_fr_3', displayName: 'Karan', weeklyXP: 19, currentLeague: 'Bronze' },
-        ],
-      };
+    } catch (err) {
+      throw toApiError(err, 'Could not load friend leaderboard.');
     }
   },
 
@@ -797,8 +703,8 @@ export const api = {
     try {
       const response = await apiClient.get('/onboarding/status');
       return response.data;
-    } catch {
-      return { placementCompleted: true, goalsSet: true, onboardingCompleted: true };
+    } catch (err) {
+      throw toApiError(err, 'Could not load onboarding status.');
     }
   },
 

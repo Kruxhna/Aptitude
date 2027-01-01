@@ -17,7 +17,7 @@ export function ConnectivityPill() {
     <View pointerEvents="none" style={styles.wrap} accessibilityLiveRegion="polite">
       <View style={styles.pill}>
         <View style={styles.dot} />
-        <Text style={styles.label}>Offline · progress will sync when connected</Text>
+        <Text style={styles.label}>Offline · pending attempts stay on this device</Text>
       </View>
     </View>
   );

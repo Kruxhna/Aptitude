@@ -46,6 +46,7 @@ jest.mock('../../api', () => ({
 jest.mock('../../stores/useUserStore', () => ({
   useUserStore: {
     getState: () => ({
+      userId: 'user_default',
       optimisticAddXp: mockOptimisticAddXp,
       optimisticIncrementStreak: mockOptimisticIncrementStreak,
       setPendingSync: mockSetPendingSync,
@@ -160,7 +161,7 @@ describe('syncQueue path refresh and single completion write', () => {
     expect(mockSetPendingSync).toHaveBeenLastCalledWith(true);
   });
 
-  test('flushOfflineQueue drops non-retryable 409 expired sessions without keeping pending banner stuck', async () => {
+  test('flushOfflineQueue retains non-retryable 409/410 attempts as rejected/expired instead of silently dropping', async () => {
     await enqueueOfflineSprint({
       sprintId: 'sprint_user_expired',
       type: 'standard',
@@ -172,14 +173,16 @@ describe('syncQueue path refresh and single completion write', () => {
     });
 
     mockSubmitSprint.mockRejectedValueOnce({
-      response: { status: 409 },
+      response: { status: 409, data: { error: 'Conflict with prior receipt' } },
       message: 'Sprint session expired or already submitted',
     });
 
     const res = await flushOfflineQueue();
 
     expect(res).toEqual({ syncedCount: 0, failedCount: 1 });
-    expect(await getOfflineQueue()).toEqual([]);
+    const retained = await getOfflineQueue();
+    expect(retained).toHaveLength(1);
+    expect(retained[0].status).toBe('rejected');
     expect(mockSetPendingSync).toHaveBeenLastCalledWith(false);
     expect(mockFetchPathTree).not.toHaveBeenCalled();
   });
@@ -255,5 +258,70 @@ describe('syncQueue path refresh and single completion write', () => {
     expect(remaining[0].retryCount).toBe(1);
     expect(mockSetPendingSync).toHaveBeenLastCalledWith(true);
     expect(mockFetchPathTree).toHaveBeenCalledTimes(1);
+  });
+
+  test('a pending retry belongs to its author: B never replays A; A retains 400/410 and reconciles 0 XP', async () => {
+    const userState = { userId: 'user_A' };
+    const userStore = require('../../stores/useUserStore').useUserStore;
+    const origGetState = userStore.getState;
+    userStore.getState = () => ({
+      ...origGetState(),
+      userId: userState.userId,
+    });
+
+    try {
+      await enqueueOfflineSprint({
+        sprintId: 'sprint_author_A',
+        userId: 'user_A',
+        type: 'standard',
+        responses: [{ questionId: 'q1', answer: 2, timeMs: 3000 }],
+        totalQuestions: 1,
+        totalCorrect: 1,
+        optimisticXp: 15,
+      } as any);
+
+      // B signs in: must NEVER submit A's pending sprint
+      userState.userId = 'user_B';
+      await flushOfflineQueue();
+      expect(mockSubmitSprint).not.toHaveBeenCalled();
+
+      // A returns and gets 0 XP confirmed receipt -> must still reconcile user store
+      userState.userId = 'user_A';
+      mockSubmitSprint.mockResolvedValueOnce({
+        sprintId: 'sprint_author_A',
+        accuracy: 0,
+        xpEarned: 0,
+        xpTotal: 0,
+        streak: { current: 1, freezesAvailable: 1 },
+        eloAfter: { quantitative: 990 },
+      });
+      await flushOfflineQueue();
+      expect(mockSubmitSprint).toHaveBeenCalledTimes(1);
+      expect(mockSubmitSprint.mock.calls[0][1]).toBe('sprint_author_A');
+      expect(mockSetUserFromResponse).toHaveBeenCalledWith({
+        xpTotal: 0,
+        streak: { current: 1, freezesAvailable: 1 },
+        elo: { quantitative: 990 },
+      });
+
+      // Permanent rejection (400 / 410) must be retained with status/reason, NOT silently dropped
+      await enqueueOfflineSprint({
+        sprintId: 'sprint_rejected_410',
+        userId: 'user_A',
+        type: 'standard',
+        responses: [{ questionId: 'q1', answer: 0, timeMs: 3000 }],
+        totalQuestions: 1,
+        totalCorrect: 0,
+        optimisticXp: 0,
+      } as any);
+      mockSubmitSprint.mockRejectedValueOnce({
+        response: { status: 410, data: { code: 'SPRINT_EXPIRED', error: 'Sprint session expired' } },
+      });
+      await flushOfflineQueue();
+      const retained = await getOfflineQueue('user_A' as any);
+      expect(retained.some((item: any) => item.sprintId === 'sprint_rejected_410' && item.status === 'expired')).toBe(true);
+    } finally {
+      userStore.getState = origGetState;
+    }
   });
 });

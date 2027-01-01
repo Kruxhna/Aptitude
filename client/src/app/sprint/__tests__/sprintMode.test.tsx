@@ -69,6 +69,11 @@ jest.mock('../../../stores/useUserStore', () => ({
 jest.mock('../../../stores/usePathStore', () => ({
   usePathStore: { getState: () => ({ fetchPathTree: jest.fn() }) },
 }));
+jest.mock('../../../services/sprintDraft', () => ({
+  saveDraft: jest.fn().mockResolvedValue(undefined),
+  loadDraft: jest.fn().mockResolvedValue(null),
+  clearDraft: jest.fn().mockResolvedValue(undefined),
+}));
 jest.mock('../../../services/syncQueue', () => ({
   enqueueOfflineSprint: jest.fn(),
   isNetworkOnline: jest.fn().mockResolvedValue(true),

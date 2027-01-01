@@ -46,6 +46,11 @@ jest.mock('../../../stores/useUserStore', () => ({
 jest.mock('../../../stores/usePathStore', () => ({
   usePathStore: { getState: () => ({ fetchPathTree: mockFetchPathTree }) },
 }));
+jest.mock('../../../services/sprintDraft', () => ({
+  saveDraft: jest.fn().mockResolvedValue(undefined),
+  loadDraft: jest.fn().mockResolvedValue(null),
+  clearDraft: jest.fn().mockResolvedValue(undefined),
+}));
 jest.mock('../../../services/syncQueue', () => ({
   enqueueOfflineSprint: (...args: any[]) => mockEnqueueOfflineSprint(...args),
   isNetworkOnline: jest.fn().mockResolvedValue(true),
@@ -139,10 +144,10 @@ describe('completeSprintSubmission', () => {
       online: true,
     });
 
-    expect(mockSubmitSprint).toHaveBeenCalledWith({
-      sprintId: 'sprint_user_555',
-      responses: sampleResponses,
-    });
+    expect(mockSubmitSprint).toHaveBeenCalledWith(
+      { sprintId: 'sprint_user_555', responses: sampleResponses },
+      'sprint_user_555'
+    );
     expect(mockFetchPathTree).toHaveBeenCalledWith(true);
     expect(out.result).toEqual(serverResp);
     expect(out.queuedOffline).toBe(false);
@@ -219,7 +224,46 @@ describe('completeSprintSubmission', () => {
     expect(mockEnqueueOfflineSprint).not.toHaveBeenCalled();
     expect(mockFetchPathTree).not.toHaveBeenCalled();
     expect(out.queuedOffline).toBe(false);
-    expect(out.result.totalQuestions).toBe(1);
+    expect(out.result).toBeNull();
+    expect(out.status).toBe('rejected');
+  });
+
+  test('offline or rejected server sprint returns pending/rejected status without fabricating fake scores', async () => {
+    mockSubmitSprint.mockRejectedValueOnce({
+      response: { status: 400, data: { code: 'INCOMPLETE_SPRINT_SUBMISSION', error: 'Incomplete' } },
+    });
+
+    const rejected = await completeSprintSubmission({
+      session: sampleSession,
+      responses: sampleResponses,
+      sprintType: 'standard',
+      activeNodeId: 'node-2-branch-spatial',
+      online: true,
+    });
+    expect(rejected.result).toBeNull();
+    expect(rejected.status).toBe('rejected');
+    expect(mockEnqueueOfflineSprint).not.toHaveBeenCalled();
+
+    // First send uses sprintId as Idempotency-Key
+    mockSubmitSprint.mockResolvedValueOnce({
+      sprintId: 'sprint_user_555',
+      accuracy: 1,
+      xpTotal: 100,
+      streak: { current: 2, freezesAvailable: 1 },
+      eloAfter: {},
+      results: [],
+    });
+    await completeSprintSubmission({
+      session: sampleSession,
+      responses: sampleResponses,
+      sprintType: 'standard',
+      activeNodeId: 'node-2-branch-spatial',
+      online: true,
+    });
+    expect(mockSubmitSprint).toHaveBeenLastCalledWith(
+      { sprintId: 'sprint_user_555', responses: sampleResponses },
+      'sprint_user_555'
+    );
   });
 });
 

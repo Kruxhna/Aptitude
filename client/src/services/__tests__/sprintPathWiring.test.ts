@@ -52,13 +52,10 @@ describe('api.getSprint nodeId query wiring', () => {
     });
   });
 
-  test('offline fallback sprint marks isOfflineFallback as true', async () => {
+  test('getSprint throws explicit ApiError on network failure instead of serving substitute demo questions', async () => {
     mockGet.mockRejectedValueOnce(new Error('Network Error'));
 
-    const session = await api.getSprint('standard', 'test', 'node-3');
-
-    expect(session.sprintId.startsWith('offline_sprint_')).toBe(true);
-    expect(session.isOfflineFallback).toBe(true);
+    await expect(api.getSprint('standard', 'test', 'node-3')).rejects.toThrow(/Cannot reach the server/i);
   });
 
   test('api.updateUserProfile sends only the profile patch to the protected endpoint', async () => {
