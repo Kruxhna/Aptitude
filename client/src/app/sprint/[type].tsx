@@ -1,12 +1,12 @@
 import React, { useEffect, useRef, useState } from 'react';
-import { AppState, KeyboardAvoidingView, Platform, ScrollView, StyleSheet, View } from 'react-native';
+import { AppState, BackHandler, KeyboardAvoidingView, Platform, ScrollView, StyleSheet, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { useLocalSearchParams, useRouter } from 'expo-router';
-import { api, ApiError, Question, SprintCheck, SprintMode, SprintSession, SprintSubmissionResponse } from '../../api';
+import { api, apiClient, ApiError, SprintCheck, SprintMode, SprintSession } from '../../api';
 import { useQuizStore, QuizResponseRecord } from '../../stores/useQuizStore';
 import { useUserStore } from '../../stores/useUserStore';
-import { usePathStore } from '../../stores/usePathStore';
-import { enqueueOfflineSprint, isNetworkOnline } from '../../services/syncQueue';
+import { flushOfflineQueue } from '../../services/syncQueue';
+import { SprintDraft, loadDraft, saveDraft, discardDraft, onDraftChange } from '../../services/sprintDraft';
 import { QuestionCard } from '../../components/QuestionCard';
 import { TimerBar } from '../../components/TimerBar';
 import { QuizFeedback } from '../../components/QuizFeedback';
@@ -32,15 +32,6 @@ export async function fetchSprintSession(
     : api.getSprint(sprintType, sprintMode);
 }
 
-export function isLocalFallbackSession(
-  session: Pick<SprintSession, 'sprintId' | 'id' | 'isOfflineFallback'> | null | undefined
-): boolean {
-  if (!session) return false;
-  if (session.isOfflineFallback) return true;
-  const sid = session.sprintId || session.id || '';
-  return sid.startsWith('offline_sprint_');
-}
-
 export type RequestSprintHintResult =
   | { ok: true; hint: string; eliminated: number[]; hintsRemaining: number | null; charged: boolean }
   | { ok: false; code?: string; message: string };
@@ -48,22 +39,11 @@ export type RequestSprintHintResult =
 export async function requestSprintHint(params: {
   sprintId: string;
   questionId: string;
-  question: Question;
   level: 1 | 2 | 3;
-  isOffline: boolean;
 }): Promise<RequestSprintHintResult> {
-  const { sprintId, questionId, question, level, isOffline } = params;
-  if (isOffline) {
-    const fallbackHint =
-      question.hintLevels?.[`level${level}` as 'level1' | 'level2' | 'level3'] ||
-      question.strategyTip ||
-      'Eliminate clearly impossible distractors first.';
-    const eliminated: number[] = [];
-    return { ok: true, hint: fallbackHint, eliminated, hintsRemaining: null, charged: false };
-  }
-
+  const { sprintId, questionId, level } = params;
   try {
-    const idempotencyKey = `hint_${sprintId}_${questionId}_${level}_${Date.now()}`;
+    const idempotencyKey = `hint_${sprintId}_${questionId}_${level}_v1`;
     const res = await api.requestHint({ sprintId, questionId, level }, idempotencyKey);
     const eliminated = res.eliminatedOptionIndexes || [];
     return {
@@ -81,128 +61,6 @@ export async function requestSprintHint(params: {
   }
 }
 
-function buildLocalSprintResult(
-  session: SprintSession,
-  responses: QuizResponseRecord[],
-  message: string
-): SprintSubmissionResponse {
-  const totalCorrect = responses.filter((r) => {
-    const q = session.questions.find(
-      (item) => item._id === r.questionId || item.id === r.questionId
-    );
-    return q?.correctAnswer !== undefined ? r.answer === q.correctAnswer : false;
-  }).length;
-
-  const totalQ = session.questions.length;
-  const accuracy = totalQ > 0 ? totalCorrect / totalQ : 0;
-  const xpEarned = totalCorrect * 15;
-  const userState = useUserStore.getState();
-
-  return {
-    message,
-    mode: session.mode || 'test',
-    accuracy,
-    totalCorrect,
-    totalQuestions: totalQ,
-    xpEarned,
-    xpMultiplier: 1.0,
-    xpTotal: userState.totalXp,
-    streak: {
-      current: userState.currentStreak,
-      freezesAvailable: 1,
-    },
-    eloBefore: userState.elo,
-    eloAfter: userState.elo,
-    eloDeltas: {},
-    ratingDeltas: {},
-    results: session.questions.map((q, idx) => {
-      const resp = responses[idx];
-      const correct = q.correctAnswer !== undefined ? resp?.answer === q.correctAnswer : false;
-      return {
-        questionId: q._id || q.id,
-        correct,
-        userAnswer: resp?.answer ?? 'N/A',
-        correctAnswer: q.correctAnswer ?? 'N/A',
-        explanation: q.explanation || 'Reviewed offline.',
-        timeMs: resp?.timeMs || 5000,
-        skill: q.skill,
-        strategyTip: q.strategyTip,
-      };
-    }),
-  };
-}
-
-export async function completeSprintSubmission(params: {
-  session: SprintSession;
-  responses: QuizResponseRecord[];
-  sprintType: string;
-  activeNodeId?: string;
-  online: boolean;
-}): Promise<{ result: SprintSubmissionResponse; queuedOffline: boolean }> {
-  const { session, responses, sprintType, activeNodeId, online } = params;
-  const resolvedNodeId = activeNodeId || normalizeNodeIdParam(session.nodeId ?? undefined);
-
-  // Local fallback quizzes cannot supply server-confirmed path completions or enqueue server replay
-  if (isLocalFallbackSession(session)) {
-    return {
-      result: buildLocalSprintResult(
-        session,
-        responses,
-        'Local practice completed — connect online to record path progress'
-      ),
-      queuedOffline: false,
-    };
-  }
-
-  const sprintId = session.sprintId || session.id || `sprint_${Date.now()}`;
-
-  const queueServerSessionOffline = async (message: string) => {
-    const localResult = buildLocalSprintResult(session, responses, message);
-    await enqueueOfflineSprint({
-      sprintId,
-      type: sprintType || 'standard',
-      nodeId: resolvedNodeId,
-      responses,
-      totalQuestions: localResult.totalQuestions,
-      totalCorrect: localResult.totalCorrect,
-      optimisticXp: localResult.xpEarned,
-    });
-    return { result: localResult, queuedOffline: true };
-  };
-
-  if (!online) {
-    return queueServerSessionOffline('Completed Offline — Queued for sync');
-  }
-
-  try {
-    const submissionResult = await api.submitSprint({
-      sprintId,
-      responses,
-    });
-
-    if (submissionResult.xpTotal) {
-      useUserStore.getState().setUserFromResponse({
-        xpTotal: submissionResult.xpTotal,
-        streak: submissionResult.streak,
-        elo: submissionResult.eloAfter,
-      });
-    }
-
-    if (resolvedNodeId) {
-      try {
-        await usePathStore.getState().fetchPathTree(true);
-      } catch (refreshErr: any) {
-        console.warn('[finishSprint] Path tree refresh failed independently:', refreshErr?.message || refreshErr);
-      }
-    }
-
-    return { result: submissionResult, queuedOffline: false };
-  } catch (err) {
-    console.warn('[finishSprint] API error, saving server session to offline queue:', err);
-    return queueServerSessionOffline('Saved offline — syncing when back online');
-  }
-}
-
 function Action({ label, onPress, disabled }: { label: string; onPress: () => void; disabled?: boolean }) {
   const theme = useTheme();
   return <SpringPressable disabled={disabled} onPress={onPress} accessibilityRole="button" accessibilityLabel={label}
@@ -212,49 +70,178 @@ function Action({ label, onPress, disabled }: { label: string; onPress: () => vo
 }
 
 export default function ActiveSprintScreen() {
-  const { type, mode, nodeId } = useLocalSearchParams<{ type: string; mode?: string; nodeId?: string }>();
+  const userId = useUserStore(s => s.userId);
+  return userId ? <LearnerSprint key={userId} userId={userId} /> : null;
+}
+
+function snapshot(status: SprintDraft['status'] = 'active'): SprintDraft {
+  const { session, currentIndex, responses, deadline, elapsedMs, hintLevel, activeHintText, eliminatedOptions } =
+    useQuizStore.getState();
+  if (!session) throw new Error('No session');
+  return { session, currentIndex, responses, deadline, elapsedMs, hintLevel, activeHintText, eliminatedOptions, status };
+}
+
+function LearnerSprint({ userId }: { userId: string }) {
+  const { type, mode, nodeId, reviewIds, resume } = useLocalSearchParams<{
+    type: string; mode?: string; nodeId?: string; reviewIds?: string; resume?: string;
+  }>();
   const router = useRouter();
   const { session, currentIndex, isSubmitting, initSession, resetQuiz } = useQuizStore();
   const [error, setError] = useState('');
   const [retry, setRetry] = useState(0);
+  const [existing, setExisting] = useState<SprintDraft | null>(null);
+  const [writeError, setWriteError] = useState<SprintDraft | null>(null);
+  const [confirm, setConfirm] = useState(false);
+  const [syncing, setSyncing] = useState(false);
+  const live = useRef(false);
   const theme = useTheme();
+  const mounted = () => live.current && useUserStore.getState().userId === userId;
+  const leave = () => router.canGoBack() ? router.back() : router.replace('/(tabs)');
+  const results = (sprintId: string) => router.replace({ pathname: '/sprint/results', params: { sprintId } });
+  const restore = (draft: SprintDraft) => {
+    const { session, currentIndex, responses, deadline, elapsedMs, hintLevel, activeHintText, eliminatedOptions } = draft;
+    useQuizStore.setState({ session, currentIndex, responses, deadline, elapsedMs, isSubmitting: false,
+      hintLevel: hintLevel ?? 0, activeHintText: activeHintText ?? null, eliminatedOptions: eliminatedOptions ?? [] });
+    setExisting(null);
+  };
 
-  useEffect(() => {
-    let live = true;
-    setError('');
-    fetchSprintSession(type, mode, nodeId).then(data => {
-      if (live) initSession(data);
-    }).catch(() => { if (live) setError('Could not start this sprint. Connect and try again.'); });
-    return () => { live = false; resetQuiz(); };
-  }, [type, mode, nodeId, retry, initSession, resetQuiz]);
+  const sync = async (draft: SprintDraft, manual = false) => {
+    setSyncing(true);
+    try {
+      const updated = await flushOfflineQueue(userId, manual);
+      if (!mounted()) return;
+      if (updated?.status === 'saved') results(updated.session.sprintId);
+      else setExisting(updated ?? draft);
+    } catch {
+      if (mounted()) setWriteError(draft);
+    } finally {
+      if (mounted()) setSyncing(false);
+    }
+  };
+
+  const persist = async (draft: SprintDraft) => {
+    try {
+      await saveDraft(userId, draft);
+    } catch {
+      if (mounted()) setWriteError(draft);
+      return false;
+    }
+    if (!mounted()) return false;
+    setWriteError(null);
+    if (draft.status === 'pending') await sync(draft);
+    if (draft.status === 'expired') setExisting(draft);
+    return true;
+  };
 
   const finishSprint = async (records: readonly QuizResponseRecord[]) => {
-    if (!session) return;
-    const online = await isNetworkOnline();
-    const { result } = await completeSprintSubmission({
-      session, responses: [...records], sprintType: type, activeNodeId: nodeId, online,
+    await persist({ ...snapshot('pending'), responses: records });
+  };
+
+  useEffect(() => {
+    let cancelled = false;
+    live.current = true;
+    setError('');
+    const start = async () => {
+      const draft = await loadDraft(userId);
+      if (cancelled || !mounted()) return;
+      if (draft && draft.status !== 'saved') {
+        if (draft.status === 'active' && resume === draft.session.sprintId) restore(draft);
+        else setExisting(draft);
+        return;
+      }
+      if (resume && !retry) {
+        if (draft?.status === 'saved' && draft.session.sprintId === resume) results(resume);
+        else setError('This draft is no longer available. Retry to start a new sprint.');
+        return;
+      }
+      const data = reviewIds
+        ? (await apiClient.post<SprintSession>('/review/start', { questionIds: reviewIds.split(',') })).data
+        : await fetchSprintSession(type, mode, nodeId);
+      if (cancelled || !mounted()) return;
+      if (!data?.sprintId || !data.questions?.length || !Number.isFinite(Date.parse(data.expiresAt))) {
+        throw new Error('Invalid session');
+      }
+      initSession(data);
+      await persist(snapshot());
+    };
+    start().catch(() => {
+      if (!cancelled && mounted()) setError('Could not open this sprint. Check your connection and device storage.');
     });
-    router.replace({ pathname: '/sprint/results', params: { data: JSON.stringify(result) } });
+    const unsubscribe = onDraftChange((owner, updated) => {
+      if (owner === userId && mounted()) setExisting(old =>
+        old && updated?.session.sprintId === old.session.sprintId ? updated : old);
+    });
+    return () => { cancelled = true; live.current = false; unsubscribe(); resetQuiz(); };
+  }, [userId, type, mode, nodeId, reviewIds, resume, retry, initSession, resetQuiz]);
+
+  useEffect(() => {
+    if (!session || isSubmitting || existing || writeError) return;
+    const expire = () => {
+      if (Date.now() >= Date.parse(session.expiresAt) && useQuizStore.getState().session === session &&
+          !useQuizStore.getState().isSubmitting) {
+        void persist({ ...snapshot('expired'), reason: 'This session expired. Discard to start over.' });
+      }
+    };
+    const timer = setTimeout(expire, Math.max(0, Date.parse(session.expiresAt) - Date.now()));
+    const listener = AppState.addEventListener('change', state => { if (state === 'active') expire(); });
+    return () => { clearTimeout(timer); listener.remove(); };
+  }, [session, isSubmitting, existing, writeError]);
+
+  const close = () => {
+    if (writeError || syncing) return;
+    if (session && !isSubmitting && !existing) setConfirm(true);
+    else leave();
+  };
+  useEffect(() => {
+    const back = BackHandler.addEventListener('hardwareBackPress', () => { close(); return true; });
+    return () => back.remove();
+  });
+  const discard = async () => {
+    try {
+      await discardDraft(userId);
+      if (mounted()) {
+        useUserStore.getState().setPendingSync(false);
+        setExisting(null);
+        setRetry(n => n + 1);
+      }
+    } catch { setError('Could not remove the draft. Check device storage.'); }
   };
 
   return <SafeAreaView style={[styles.fill, { backgroundColor: theme.background }]}>
     <View style={styles.header}>
-      <SpringPressable accessibilityRole="button" accessibilityLabel="Close sprint" onPress={() => router.back()}>
+      <SpringPressable accessibilityRole="button" accessibilityLabel="Close sprint" onPress={close}>
         <ThemedText type="subtitle">×</ThemedText>
       </SpringPressable>
-      {session && <ThemedText weight="800" style={styles.fill}>
-        {session.mode === 'learn' ? 'Learn' : 'Ranked'} · {currentIndex + 1} of {session.questions.length}
+      {session && !existing && <ThemedText weight="800" style={styles.fill}>
+        {session.isReview ? 'Review' : session.mode === 'learn' ? 'Learn' : 'Ranked'} · {currentIndex + 1} of {session.questions.length}
       </ThemedText>}
     </View>
-    {error ? <View style={styles.body}><ThemedText>{error}</ThemedText>
+    {writeError ? <View style={styles.body}>
+      <ThemedText accessibilityRole="alert">Could not save on this device. Free some space and retry before leaving.</ThemedText>
+      <Action label="Retry save" onPress={() => persist(writeError)} />
+    </View> : error ? <View style={styles.body}><ThemedText>{error}</ThemedText>
       <Action label="Retry" onPress={() => setRetry(n => n + 1)} /></View>
-      : !session || isSubmitting ? <ThemedText style={styles.body}>
-        {isSubmitting ? 'Submitting answers…' : 'Loading questions…'}</ThemedText>
-      : <QuestionStep key={session.sprintId + ':' + currentIndex} session={session} finishSprint={finishSprint} />}
+    : existing ? <ScrollView contentContainerStyle={styles.body}>
+      <ThemedText type="subtitle">{existing.status === 'active' ? 'Unfinished sprint'
+        : existing.status === 'saved' ? 'Sprint saved' : 'Sprint not confirmed'}</ThemedText>
+      <ThemedText>{existing.responses.length} of {existing.session.questions.length} responses recorded</ThemedText>
+      {!!existing.reason && <ThemedText>{existing.reason}</ThemedText>}
+      {existing.status === 'active' && <Action label="Resume" onPress={() => restore(existing)} />}
+      {existing.status === 'saved' ? <Action label="View results" onPress={() => results(existing.session.sprintId)} /> : <>
+        {existing.status === 'pending' && <Action label="Retry submission" onPress={() => sync(existing, true)} disabled={syncing} />}
+        <Action label="Discard and start over" onPress={discard} disabled={syncing} />
+      </>}
+    </ScrollView>
+    : !session || isSubmitting ? <ThemedText style={styles.body}>
+      {isSubmitting ? 'Submitting answers…' : 'Loading questions…'}</ThemedText>
+    : <QuestionStep key={session.sprintId + ':' + currentIndex} session={session} finishSprint={finishSprint}
+        persist={persist} confirm={confirm} cancelExit={() => setConfirm(false)} leave={leave} />}
   </SafeAreaView>;
 }
 
-function QuestionStep({ session, finishSprint }: {
+function QuestionStep({ session, finishSprint, persist, confirm, cancelExit, leave }: {
+  persist: (draft: SprintDraft) => Promise<boolean>;
+  confirm: boolean; cancelExit: () => void; leave: () => void;
   session: SprintSession; finishSprint: (records: readonly QuizResponseRecord[]) => Promise<void>;
 }) {
   const { currentIndex, responses, deadline, commitResponse, advance, activeHintText, eliminatedOptions } = useQuizStore();
@@ -265,10 +252,11 @@ function QuestionStep({ session, finishSprint }: {
   const [check, setCheck] = useState<SprintCheck>();
   const [checkFailed, setCheckFailed] = useState(false);
   const [retry, setRetry] = useState(0);
-  const [hintLevel, setHintLevel] = useState(0);
+  const hintLevel = useQuizStore(s => s.hintLevel);
   const [hintLoading, setHintLoading] = useState(false);
   const [hintError, setHintError] = useState('');
-  const clock = useRef({ elapsed: 0, started: Date.now() as number | null });
+  const clock = useRef({ elapsed: useQuizStore.getState().elapsedMs,
+    started: AppState.currentState === 'background' ? null : Date.now() });
 
   const current = () => {
     const state = useQuizStore.getState();
@@ -283,7 +271,11 @@ function QuestionStep({ session, finishSprint }: {
     if (record) return;
     const listener = AppState.addEventListener('change', state => {
       if (state === 'active') clock.current.started ??= Date.now();
-      else clock.current = { elapsed: elapsed(), started: null };
+      else if (current() && !useQuizStore.getState().responses[currentIndex]) {
+        clock.current = { elapsed: elapsed(), started: null };
+        useQuizStore.setState({ elapsedMs: clock.current.elapsed });
+        void persist(snapshot());
+      }
     });
     return () => listener.remove();
   }, [record]);
@@ -298,11 +290,19 @@ function QuestionStep({ session, finishSprint }: {
     return () => { live = false; };
   }, [learn, record, session, questionId, retry]);
 
+  const proceed = (records: readonly QuizResponseRecord[]) => {
+    if (!current()) return;
+    advance(records, finishSprint);
+    if (!useQuizStore.getState().isSubmitting) void persist(snapshot());
+  };
+
   const answer = (choice: QuizResponseRecord['answer']) => {
-    if (!current() || useQuizStore.getState().responses[currentIndex]) return;
+    if (confirm || !current() || Date.now() >= Date.parse(session.expiresAt) ||
+        useQuizStore.getState().responses[currentIndex]) return;
     const value = deadline != null && Date.now() >= deadline ? null : choice;
     const records = commitResponse({ questionId, answer: value, timeMs: elapsed() });
-    if (typeof value !== 'number') advance(records, finishSprint);
+    if (typeof value !== 'number') proceed(records);
+    else void persist(snapshot());
   };
 
   const hint = async () => {
@@ -310,14 +310,24 @@ function QuestionStep({ session, finishSprint }: {
     setHintError('');
     setHintLoading(true);
     const level = (hintLevel + 1) as 1 | 2 | 3;
-    const result = await requestSprintHint({ sprintId: session.sprintId, questionId, question, level, isOffline: false });
+    const result = await requestSprintHint({ sprintId: session.sprintId, questionId, level });
     if (!current() || useQuizStore.getState().responses[currentIndex]) return;
     setHintLoading(false);
     if (result.ok) {
-      setHintLevel(level);
-      useQuizStore.setState({ activeHintText: result.hint, eliminatedOptions: result.eliminated });
+      useQuizStore.setState({ hintLevel: level, activeHintText: result.hint, eliminatedOptions: result.eliminated });
+      void persist(snapshot());
     } else setHintError(result.message);
   };
+
+  if (confirm) return <View style={styles.body}>
+    <ThemedText type="subtitle">Leave this sprint?</ThemedText>
+    <ThemedText>Your answers will stay on this device.{deadline ? ' The Ranked timer keeps running.' : ''}</ThemedText>
+    <Action label="Keep practicing" onPress={cancelExit} />
+    <Action label="Save and leave" onPress={async () => {
+      useQuizStore.setState({ elapsedMs: elapsed() });
+      if (await persist(snapshot())) leave();
+    }} />
+  </View>;
 
   return <KeyboardAvoidingView style={styles.fill} behavior={Platform.OS === 'ios' ? 'padding' : undefined}>
     {!record && deadline !== null && <View style={styles.timer}>
@@ -334,7 +344,7 @@ function QuestionStep({ session, finishSprint }: {
         onAnswer={answer} selectedAnswer={record?.answer} disabled={!!record}
         eliminatedOptions={eliminatedOptions} activeHint={activeHintText} />
       {record && <QuizFeedback question={question} check={check} checking={learn && !check && !checkFailed}
-        failed={checkFailed} onRetry={() => setRetry(n => n + 1)} onContinue={() => advance(responses, finishSprint)} />}
+        failed={checkFailed} onRetry={() => setRetry(n => n + 1)} onContinue={() => proceed(responses)} />}
     </ScrollView>
   </KeyboardAvoidingView>;
 }

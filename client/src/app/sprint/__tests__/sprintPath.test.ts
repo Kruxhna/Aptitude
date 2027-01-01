@@ -63,7 +63,7 @@ jest.mock('../../../hooks/use-theme', () => ({ useTheme: () => ({}) }));
 jest.mock('../../../services/FeedbackProvider', () => ({ useFeedback: () => ({ feedback: {} }) }));
 jest.mock('../../../mascot/MascotContext', () => ({ useMascot: () => ({}) }));
 
-import { normalizeNodeIdParam, fetchSprintSession, completeSprintSubmission } from '../[type]';
+import { normalizeNodeIdParam, fetchSprintSession } from '../[type]';
 
 describe('sprint/[type] nodeId forwarding', () => {
   beforeEach(() => {
@@ -90,138 +90,27 @@ describe('sprint/[type] nodeId forwarding', () => {
   });
 });
 
-describe('completeSprintSubmission', () => {
-  const sampleSession: any = {
-    sprintId: 'sprint_user_555',
-    type: 'standard',
-    mode: 'test',
-    questionCount: 1,
-    questions: [
-      {
-        id: 'q1',
-        _id: 'q1',
-        type: 'mcq',
-        skill: 'spatial',
-        text: 'Rotate?',
-        correctAnswer: 'A',
-        explanation: 'Rotates 90deg',
-      },
-    ],
-  };
 
-  const sampleResponses = [{ questionId: 'q1', answer: 0, timeMs: 3000 }];
+jest.mock('@react-native-async-storage/async-storage', () =>
+  require('@react-native-async-storage/async-storage/jest/async-storage-mock'));
 
-  beforeEach(() => {
-    jest.clearAllMocks();
-    mockFetchPathTree.mockResolvedValue(undefined);
-  });
+import AsyncStorage from '@react-native-async-storage/async-storage';
+import { saveDraft, loadDraft } from '../../../services/sprintDraft';
 
-  test('online path sprint calls fetchPathTree(true) after submitSprint succeeds', async () => {
-    const serverResp = {
-      message: 'OK',
-      mode: 'test',
-      accuracy: 1,
-      totalCorrect: 1,
-      totalQuestions: 1,
-      xpEarned: 15,
-      xpMultiplier: 1,
-      xpTotal: 265,
-      streak: { current: 4, freezesAvailable: 1 },
-      eloBefore: {},
-      eloAfter: { spatial: 1016 },
-      results: [],
-    };
-    mockSubmitSprint.mockResolvedValueOnce(serverResp);
-
-    const out = await completeSprintSubmission({
-      session: sampleSession,
-      responses: sampleResponses,
-      sprintType: 'standard',
-      activeNodeId: 'node-2-branch-spatial',
-      online: true,
-    });
-
-    expect(mockSubmitSprint).toHaveBeenCalledWith({
-      sprintId: 'sprint_user_555',
-      responses: sampleResponses,
-    });
-    expect(mockFetchPathTree).toHaveBeenCalledWith(true);
-    expect(out.result).toEqual(serverResp);
-    expect(out.queuedOffline).toBe(false);
-  });
-
-  test('failed path refresh is handled independently of a successful submission', async () => {
-    const serverResp = {
-      message: 'OK',
-      mode: 'test',
-      accuracy: 1,
-      totalCorrect: 1,
-      totalQuestions: 1,
-      xpEarned: 15,
-      xpMultiplier: 1,
-      xpTotal: 265,
-      streak: { current: 4, freezesAvailable: 1 },
-      eloBefore: {},
-      eloAfter: {},
-      results: [],
-    };
-    mockSubmitSprint.mockResolvedValueOnce(serverResp);
-    mockFetchPathTree.mockRejectedValueOnce(new Error('Refresh timeout'));
-
-    const out = await completeSprintSubmission({
-      session: sampleSession,
-      responses: sampleResponses,
-      sprintType: 'standard',
-      activeNodeId: 'node-2-branch-spatial',
-      online: true,
-    });
-
-    expect(out.result).toEqual(serverResp);
-    expect(out.queuedOffline).toBe(false);
-    expect(mockEnqueueOfflineSprint).not.toHaveBeenCalled();
-  });
-
-  test('offline server-issued session queues existing sprintId and nodeId without refreshing path yet', async () => {
-    const out = await completeSprintSubmission({
-      session: sampleSession,
-      responses: sampleResponses,
-      sprintType: 'standard',
-      activeNodeId: 'node-2-branch-spatial',
-      online: false,
-    });
-
-    expect(mockEnqueueOfflineSprint).toHaveBeenCalledWith(
-      expect.objectContaining({
-        sprintId: 'sprint_user_555',
-        nodeId: 'node-2-branch-spatial',
-        type: 'standard',
-      })
-    );
-    expect(mockSubmitSprint).not.toHaveBeenCalled();
-    expect(mockFetchPathTree).not.toHaveBeenCalled();
-    expect(out.queuedOffline).toBe(true);
-  });
-
-  test('local fallback quiz cannot supply a server-confirmed completion or enqueue replay', async () => {
-    const localSession = {
-      ...sampleSession,
-      sprintId: 'offline_sprint_999',
-      isOfflineFallback: true,
-    };
-
-    const out = await completeSprintSubmission({
-      session: localSession,
-      responses: sampleResponses,
-      sprintType: 'standard',
-      activeNodeId: 'node-2-branch-spatial',
-      online: true,
-    });
-
-    expect(mockSubmitSprint).not.toHaveBeenCalled();
-    expect(mockEnqueueOfflineSprint).not.toHaveBeenCalled();
-    expect(mockFetchPathTree).not.toHaveBeenCalled();
-    expect(out.queuedOffline).toBe(false);
-    expect(out.result.totalQuestions).toBe(1);
-  });
+test('a pending retry belongs to its author and force-close at Q3 preserves the deadline', async () => {
+  const questions = ['q1','q2','q3'].map(id => ({
+    id, _id: id, type: 'mcq' as const, skill: 'logical' as const, text: 'Choose', options: ['2','3'],
+  }));
+  const session = { sprintId: 's1', type: 'quick', mode: 'test' as const, questions, questionCount: 3,
+    timerEnabled: true, expiresAt: '2099-01-01T00:00:00Z' };
+  const draft = { session, currentIndex: 2, deadline: Date.now() + 14000, elapsedMs: 1400,
+    status: 'active' as const, responses: [
+      { questionId: 'q1', answer: 0, timeMs: 1000 }, { questionId: 'q2', answer: null, timeMs: 2000 },
+    ] };
+  await saveDraft('A', draft);
+  expect(await loadDraft('A')).toEqual(draft);
+  expect(await loadDraft('B')).toBeNull();
+  (AsyncStorage.setItem as jest.Mock).mockRejectedValueOnce(new Error('Storage full'));
+  await expect(saveDraft('A', draft)).rejects.toThrow('Storage full');
 });
 

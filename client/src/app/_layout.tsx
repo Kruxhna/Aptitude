@@ -3,7 +3,7 @@ import { Stack, useRouter, useSegments } from 'expo-router';
 import { StatusBar } from 'expo-status-bar';
 import { View, ActivityIndicator, StyleSheet } from 'react-native';
 import { api } from '../api';
-import { getTokens } from '../services/authStorage';
+import { getSessionOwner, getTokens } from '../services/authStorage';
 import { colors } from '../theme';
 import { AccessibilityProvider, useAccessibility } from '../services/AccessibilityProvider';
 import { FeedbackProvider } from '../services/FeedbackProvider';
@@ -12,6 +12,9 @@ import { initSyncQueueListener } from '../services/syncQueue';
 import { requestAndRegisterPushToken } from '../services/localNotifications';
 import { initQuestionCache } from '../services/questionCache';
 import { detectDeviceTimezone, runStartupLifecycle } from '../services/startupLifecycle';
+import { useQuizStore } from '../stores/useQuizStore';
+import { usePathStore } from '../stores/usePathStore';
+import { useLeaderboardStore } from '../stores/useLeaderboardStore';
 import { useUserStore } from '../stores/useUserStore';
 import { ConnectivityPill } from '../components/ConnectivityPill';
 
@@ -33,6 +36,7 @@ function AppNavigation() {
           },
         }}
       >
+        <Stack.Screen name="history" options={{title:"Practice history"}} />
         <Stack.Screen name="(tabs)" options={{ headerShown: false }} />
         <Stack.Screen name="auth/login" options={{ headerShown: false }} />
         <Stack.Screen name="auth/register" options={{ headerShown: false }} />
@@ -63,11 +67,11 @@ function AppNavigation() {
         />
         <Stack.Screen
           name="sprint/[type]"
-          options={{ title: 'Daily Sprint', headerBackTitle: 'Cancel' }}
+          options={{ headerShown: false, gestureEnabled: false }}
         />
         <Stack.Screen
           name="sprint/results"
-          options={{ title: 'Sprint Results', headerLeft: () => null }}
+          options={{ headerShown: false }}
         />
       </Stack>
       {userId ? <ConnectivityPill /> : null}
@@ -83,8 +87,12 @@ export default function RootLayout() {
   const lifecycleSyncedForRef = useRef<string | null>(null);
 
   useEffect(() => {
-    // 1. Initialize background offline sync queue listener
-    const unsubscribeSync = initSyncQueueListener();
+    const unsubscribeAccount = useUserStore.subscribe((state, previous) => {
+      if (state.userId === previous.userId) return;
+      useQuizStore.getState().resetQuiz();
+      usePathStore.getState().resetPath();
+      useLeaderboardStore.getState().resetLeaderboard();
+    });
 
     async function checkOnboardingStatus() {
       try {
@@ -92,6 +100,11 @@ export default function RootLayout() {
         if (!tokens.accessToken && !tokens.refreshToken) {
           if ((segments[0] as string) !== 'auth') router.replace('/auth/login' as any);
           return;
+        }
+        const owner = await getSessionOwner();
+        if (owner) {
+          useUserStore.persist.setOptions({ name: '@aptitude:user:v2:' + owner });
+          await useUserStore.persist.rehydrate();
         }
         await useUserStore.getState().fetchUserProfile();
         const status = await api.getOnboardingStatus();
@@ -117,10 +130,12 @@ export default function RootLayout() {
 
     checkOnboardingStatus();
 
-    return () => {
-      unsubscribeSync();
-    };
+    return unsubscribeAccount;
   }, []);
+
+  useEffect(() => {
+    if (!checkingOnboarding && userId) return initSyncQueueListener(userId);
+  }, [checkingOnboarding, userId]);
 
   useEffect(() => {
     if (!checkingOnboarding && !userId && (segments[0] as string) !== 'auth') router.replace('/auth/login' as any);
@@ -136,7 +151,7 @@ export default function RootLayout() {
       syncedForUserRef: lifecycleSyncedForRef,
       updateProfile: async (patch) => {
         const updated = await api.updateUserProfile(patch);
-        useUserStore.getState().setUserFromResponse({ timezone: updated.timezone });
+        if (userId === useUserStore.getState().userId) useUserStore.getState().setUserFromResponse({ timezone: updated.timezone });
       },
       registerNotifications: requestAndRegisterPushToken,
       initCache: initQuestionCache,

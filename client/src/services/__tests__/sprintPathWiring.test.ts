@@ -52,13 +52,18 @@ describe('api.getSprint nodeId query wiring', () => {
     });
   });
 
-  test('offline fallback sprint marks isOfflineFallback as true', async () => {
+  test('a failed Deep fetch does not substitute a local quiz', async () => {
     mockGet.mockRejectedValueOnce(new Error('Network Error'));
+    await expect(api.getSprint('deep', 'test')).rejects.toThrow();
+  });
 
-    const session = await api.getSprint('standard', 'test', 'node-3');
-
-    expect(session.sprintId.startsWith('offline_sprint_')).toBe(true);
-    expect(session.isOfflineFallback).toBe(true);
+  test('first submission sends sprint ID as idempotency key', async () => {
+    mockPost.mockResolvedValueOnce({ data: {} });
+    const payload = { sprintId: 's1', responses: [{ questionId: 'q1', answer: 0, timeMs: 3 }] };
+    await api.submitSprint(payload, 'A');
+    expect(mockPost).toHaveBeenCalledWith('/sprint/submit', payload, expect.objectContaining({
+      headers: { 'Idempotency-Key': 's1' },
+    }));
   });
 
   test('api.updateUserProfile sends only the profile patch to the protected endpoint', async () => {

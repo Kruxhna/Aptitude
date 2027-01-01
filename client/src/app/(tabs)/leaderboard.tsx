@@ -40,6 +40,7 @@ export default function LeaderboardScreen() {
   const currentLeagueInfo = useLeaderboardStore((s) => s.currentLeagueInfo);
   const optedOut = useLeaderboardStore((s) => s.optedOut);
   const optedOutMessage = useLeaderboardStore((s) => s.optedOutMessage);
+  const error = useLeaderboardStore(s => s.error);
   const isLoading = useLeaderboardStore((s) => s.isLoading);
   const fetchLeaderboard = useLeaderboardStore((s) => s.fetchLeaderboard);
   const setActiveTab = useLeaderboardStore((s) => s.setActiveTab);
@@ -232,7 +233,9 @@ export default function LeaderboardScreen() {
           </View>
 
           {/* Podium / Standings Card */}
-          <LeaderboardPodiumCard
+          {error ? <HomeButton onPress={onRefresh} accessibilityLabel="Retry leaderboard">
+            <Text style={[styles.segmentTextInactive, typography.label]}>Standings unavailable · Retry</Text>
+          </HomeButton> : <LeaderboardPodiumCard
             entries={leaderboard}
             activeTab={activeTab}
             isLoading={isLoading}
@@ -246,7 +249,7 @@ export default function LeaderboardScreen() {
             }}
             onSwitchToWeekly={() => handleSwitchTab('weekly')}
             onOpenSettings={() => router.push('/(tabs)/settings' as any)}
-          />
+          />}
         </View>
 
         {/* Bottom Scalloped Cream Sheet & Promo Card */}
@@ -258,14 +261,14 @@ export default function LeaderboardScreen() {
           />
           <View style={[styles.creamSheet, { paddingBottom: Math.max(116, bottom + 96) }]}>
             <View style={{ width: contentWidth, alignSelf: 'center' }}>
-              <LeaguePromoCard
+              {currentLeagueInfo && !error && <LeaguePromoCard
                 leagueInfo={currentLeagueInfo}
                 activeTopic={activeTopic}
                 typography={typography}
                 reducedMotion={reducedMotion}
                 onPressLearnMore={handleOpenTierModal}
                 onPressCard={handleStartSprint}
-              />
+              />}
             </View>
           </View>
         </View>

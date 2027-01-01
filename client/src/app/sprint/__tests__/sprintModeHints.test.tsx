@@ -1,3 +1,4 @@
+jest.mock('../../../services/sprintDraft', () => ({}));
 const mockRequestHint = jest.fn();
 const mockState: any[] = [];
 let mockStateIdx = 0;
@@ -172,9 +173,7 @@ describe('Learn vs Ranked Sprint Scaffolding', () => {
     const result = await requestSprintHint({
       sprintId: 'sprint_1',
       questionId: 'q1',
-      question: { id: 'q1', _id: 'q1', type: 'mcq', skill: 'verbal', text: 'Antonym?', options: ['Transient', 'Permanent', 'Fleeting', 'Brief'] },
       level: 3,
-      isOffline: false,
     });
 
     expect(mockRequestHint).toHaveBeenCalledWith(
@@ -195,9 +194,7 @@ describe('Learn vs Ranked Sprint Scaffolding', () => {
     const result = await requestSprintHint({
       sprintId: 'sprint_1',
       questionId: 'q1',
-      question: { id: 'q1', _id: 'q1', type: 'mcq', skill: 'verbal', text: 'Q?', options: ['A', 'B', 'C'] },
       level: 1,
-      isOffline: false,
     });
 
     expect(result.ok).toBe(false);

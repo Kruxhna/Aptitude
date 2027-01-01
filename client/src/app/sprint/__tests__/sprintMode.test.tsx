@@ -5,8 +5,9 @@ import { api } from '../../../api';
 import { useQuizStore } from '../../../stores/useQuizStore';
 import ActiveSprint from '../[type]';
 
+const mockReplace = jest.fn();
 jest.mock('expo-router', () => ({
-  useRouter: () => ({ replace: jest.fn(), back: jest.fn() }),
+  useRouter: () => ({ replace: mockReplace, back: jest.fn() }),
   useLocalSearchParams: () => ({ type: 'quick' }),
 }));
 jest.mock('react-native-safe-area-context', () => ({ SafeAreaView: require('react-native').View }));
@@ -18,7 +19,7 @@ jest.mock('../../../api', () => ({
   resolveAssetUrl: () => undefined,
 }));
 jest.mock('../../../stores/useUserStore', () => {
-  const user = { userId: 'a', inventory: [], setPendingSync: jest.fn() };
+  const user = { userId: 'a', inventory: [], setPendingSync: jest.fn(), setUserFromResponse: jest.fn() };
   return { useUserStore: Object.assign((selector: any) => selector(user), { getState: () => user }) };
 });
 jest.mock('../../../services/AccessibilityProvider', () => ({ useAccessibility: () => ({}) }));
@@ -77,4 +78,32 @@ test('unverified stays neutral: Ranked deadline survives background, timeMs coun
   expect(screen.queryByText('Excellent!')).toBeNull();
   expect(api.checkSprint).not.toHaveBeenCalled();
   expect(useQuizStore.getState().responses[0].timeMs).toBe(2000);
+});
+
+test('last skip persists the complete list before submit and opens only the confirmed receipt', async () => {
+  const { loadDraft } = require('../../../services/sprintDraft');
+  let stored: any;
+  (api.submitSprint as jest.Mock).mockImplementation(async () => {
+    stored = await loadDraft('a');
+    return { sprintId: 's1', xpTotal: 0 };
+  });
+  await start('test');
+  await fireEvent.press(screen.getByLabelText('Option A: 2'));
+  await fireEvent.press(screen.getByText('Continue'));
+  await fireEvent.press(screen.getByLabelText('Skip question'));
+  expect(stored.status).toBe('pending');
+  expect(stored.responses.map((r: any) => r.answer)).toEqual([0, 'SKIPPED']);
+  expect(api.submitSprint).toHaveBeenCalledTimes(1);
+  expect(mockReplace).toHaveBeenCalledWith({ pathname: '/sprint/results', params: { sprintId: 's1' } });
+});
+
+test('a failed write stays on screen and retries the same answer', async () => {
+  await start('test');
+  require('@react-native-async-storage/async-storage').setItem.mockRejectedValueOnce(new Error('full'));
+  await fireEvent.press(screen.getByLabelText('Option A: 2'));
+  expect(screen.getByText('Retry save')).toBeTruthy();
+  expect(mockReplace).not.toHaveBeenCalled();
+  await fireEvent.press(screen.getByText('Retry save'));
+  expect(screen.getByText('Answer recorded')).toBeTruthy();
+  expect(useQuizStore.getState().responses).toHaveLength(1);
 });

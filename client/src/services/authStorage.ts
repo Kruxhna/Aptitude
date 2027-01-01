@@ -1,6 +1,9 @@
 import { Platform } from 'react-native';
 
 const ACCESS = 'gate_access_token';
+const OWNER = 'gate_session_owner';
+export const getSessionOwner = () => getItem(OWNER);
+export const setSessionOwner = (userId?: string) => userId ? setItem(OWNER, userId) : deleteItem(OWNER);
 const REFRESH = 'gate_refresh_token';
 
 const memoryStore = new Map<string, string>();
@@ -61,5 +64,5 @@ export async function saveTokens(accessToken: string, refreshToken: string) {
 }
 
 export async function clearTokens() {
-  await Promise.all([deleteItem(ACCESS), deleteItem(REFRESH)]);
+  await Promise.all([deleteItem(ACCESS), deleteItem(REFRESH), deleteItem(OWNER)]);
 }

@@ -96,8 +96,13 @@ export const useUserStore = create<UserState>()(
       ...DEFAULT_USER_STATE,
 
       setUserFromResponse: (user: Partial<UserMeResponse>) => {
+        const owner = user.id || user.userId || get().userId;
+        if (owner && get().userId !== owner) {
+          useUserStore.persist.setOptions({ name: '@aptitude:user:v2:' + owner });
+          set(DEFAULT_USER_STATE);
+        }
         set({
-          userId: user.id || user.userId || get().userId,
+          userId: owner,
           displayName: user.displayName || get().displayName,
           elo: {
             verbal: user.elo?.verbal ?? get().elo.verbal,
@@ -205,8 +210,9 @@ export const useUserStore = create<UserState>()(
       fetchUserProfile: async () => {
         try {
           set({ isLoading: true });
+          const owner = get().userId;
           const user = await api.getUserMe();
-          get().setUserFromResponse(user);
+          if (get().userId === owner) get().setUserFromResponse(user);
         } catch (err) {
           console.warn('[useUserStore] Failed to fetch user profile, using cached:', err);
           set({ isLoading: false });
@@ -218,7 +224,8 @@ export const useUserStore = create<UserState>()(
       },
     }),
     {
-      name: '@gate_aptitude_user_store_v1',
+      name: '@aptitude:user:v2:anonymous',
+      skipHydration: true,
       storage: createJSONStorage(() => AsyncStorage),
       partialize: (state) => ({
         userId: state.userId,

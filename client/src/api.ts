@@ -2,7 +2,7 @@ import axios from 'axios';
 import type { QuizResponseRecord } from './services/quizAnswer';
 import { Platform } from 'react-native';
 import Constants from 'expo-constants';
-import { clearTokens, getTokens, saveTokens } from './services/authStorage';
+import { clearTokens, getTokens, saveTokens, getSessionOwner, setSessionOwner } from './services/authStorage';
 
 /**
  * Dynamically resolves the API Base URL:
@@ -71,6 +71,8 @@ export function setAuthFailureHandler(handler: () => void) { authFailureHandler 
 
 apiClient.interceptors?.request?.use(async (config) => {
   const { accessToken } = await getTokens();
+  const owner = (config as typeof config & { sprintOwner?: string }).sprintOwner;
+  if (owner && owner !== await getSessionOwner()) throw new ApiError('Account changed.', 401);
   if (accessToken) config.headers.Authorization = `Bearer ${accessToken}`;
   return config;
 });
@@ -79,12 +81,15 @@ apiClient.interceptors?.response?.use((response) => response, async (error) => {
   const request = error.config;
   if (error.response?.status !== 401 || !request || request._authRetried || request.url?.startsWith('/auth/')) throw error;
   request._authRetried = true;
+  const before = await getTokens();
+  if (request.headers?.Authorization !== 'Bearer ' + before.accessToken) throw error;
   try {
     if (!refreshPromise) {
       refreshPromise = (async () => {
         const { refreshToken } = await getTokens();
         if (!refreshToken) throw new Error('No refresh token');
         const response = await axios.post(`${API_URL}/auth/refresh`, { refreshToken }, { timeout: 8000 });
+        if ((await getTokens()).refreshToken !== refreshToken) throw error;
         await saveTokens(response.data.accessToken, response.data.refreshToken);
         return response.data.accessToken as string;
       })().finally(() => { refreshPromise = null; });
@@ -93,9 +98,11 @@ apiClient.interceptors?.response?.use((response) => response, async (error) => {
     request.headers = { ...request.headers, Authorization: `Bearer ${token}` };
     return apiClient(request);
   } catch (refreshError) {
-    await clearTokens();
-    authFailureHandler?.();
-    throw refreshError;
+    if ((await getTokens()).refreshToken === before.refreshToken) {
+      await clearTokens();
+      authFailureHandler?.();
+    }
+    throw error;
   }
 });
 
@@ -173,7 +180,6 @@ export interface CurrentLeagueResponse {
   threshold: LeagueThreshold;
   rank: number | null;
   recentHistory: LeagueHistoryItem[];
-  isOfflineFallback?: boolean;
 }
 
 export interface LeagueLeaderboardEntry {
@@ -189,14 +195,12 @@ export interface LeagueLeaderboardEntry {
 export interface LeagueLeaderboardResponse {
   league: LeagueTier | string;
   leaderboard: LeagueLeaderboardEntry[];
-  isOfflineFallback?: boolean;
 }
 
 export interface FriendLeaderboardResponse {
   leaderboard: LeagueLeaderboardEntry[];
   optedOut?: boolean;
   message?: string;
-  isOfflineFallback?: boolean;
 }
 
 export interface LeaderboardResponse {
@@ -255,12 +259,14 @@ export interface SprintSession {
   expiresAt: string;
   timerEnabled: boolean;
   isReview?: boolean;
-  isOfflineFallback?: boolean;
   questionCount: number;
   questions: Question[];
 }
 
 export interface SprintSubmissionResponse {
+  sprintId: string;
+  completedAt: string;
+  rated: boolean;
   message: string;
   mode: SprintMode;
   accuracy: number;
@@ -315,7 +321,7 @@ export interface UserProfileResponse {
 export interface SprintResult {
   questionId: string;
   correct: boolean;
-  userAnswer: string | number;
+  userAnswer: string | number | null;
   correctAnswer: string | number;
   explanation: string;
   timeMs: number;
@@ -501,78 +507,6 @@ export interface EquipCostumeResponse {
   gems?: number;
 }
 
-// ─── Offline Fallback Sprint Generator ─────────────────────────
-
-function createOfflineSprintFallback(type: string, mode: SprintMode = 'test'): SprintSession {
-  return {
-    id: `offline_sprint_${Date.now()}`,
-    sprintId: `offline_sprint_${Date.now()}`,
-    type,
-    mode,
-    expiresAt: new Date().toISOString(),
-    timerEnabled: false,
-    isOfflineFallback: true,
-    questionCount: 5,
-    questions: [
-      {
-        id: 'off_q1',
-        _id: 'off_q1',
-        type: 'mcq',
-        skill: 'quantitative',
-        text: 'If a car travels 240 km in 3 hours, what is its average speed in m/s?',
-        options: ['20 m/s', '22.2 m/s', '25 m/s', '80 m/s'],
-        correctAnswer: '22.2 m/s',
-        explanation: 'Speed = 240 km / 3 h = 80 km/h. Convert to m/s: 80 * (5/18) = 22.22 m/s.',
-        strategyTip: 'To convert km/h to m/s quickly, multiply by 5/18.',
-      },
-      {
-        id: 'off_q2',
-        _id: 'off_q2',
-        type: 'mcq',
-        skill: 'verbal',
-        text: 'Choose the word that is most nearly OPPOSITE in meaning to EPHEMERAL:',
-        options: ['Transient', 'Permanent', 'Fleeting', 'Momentary'],
-        correctAnswer: 'Permanent',
-        explanation: 'Ephemeral means lasting for a very short time. The opposite is Permanent.',
-        strategyTip: 'Look for root clues: "epi" (upon) + "hemera" (day) = lasting only a day.',
-      },
-      {
-        id: 'off_q3',
-        _id: 'off_q3',
-        type: 'mcq',
-        skill: 'logical',
-        text: 'Find the missing number in the sequence: 2, 6, 12, 20, 30, ?',
-        options: ['40', '42', '44', '48'],
-        correctAnswer: '42',
-        explanation: 'Differences are +4, +6, +8, +10, +12. So 30 + 12 = 42 (or n*(n+1)).',
-        strategyTip: 'Check consecutive first and second differences in series puzzles.',
-      },
-      {
-        id: 'off_q4',
-        _id: 'off_q4',
-        type: 'mcq',
-        skill: 'spatial',
-        text: 'A standard cube has 6 faces numbered 1 to 6. Opposite faces sum to 7. If face 3 is on top, what is on the bottom?',
-        options: ['2', '4', '5', '6'],
-        correctAnswer: '4',
-        explanation: 'Opposite faces sum to 7. Therefore, 7 - 3 = 4.',
-        strategyTip: 'On standard dice, opposite face pairs are (1,6), (2,5), (3,4).',
-      },
-      {
-        id: 'off_q5',
-        _id: 'off_q5',
-        type: 'mcq',
-        skill: 'quantitative',
-        text: 'The price of an item is increased by 20% and then decreased by 20%. What is the net change?',
-        options: ['No change', '4% increase', '4% decrease', '2% decrease'],
-        correctAnswer: '4% decrease',
-        explanation: 'Net change = x + y + (xy/100) = 20 - 20 - (400/100) = -4%.',
-        strategyTip: 'Equal percentage increase and decrease x% always results in an x^2/100 percent decrease.',
-      },
-    ],
-  };
-}
-
 // ─── API Client Object ───────────────────────────────────────────────────────
 
 export class ApiError extends Error {
@@ -626,6 +560,7 @@ export const api = {
       throw toApiError(err, 'Unable to create the account. Check your details and try again.');
     }
     await saveTokens(response.data.accessToken, response.data.refreshToken);
+    await setSessionOwner(response.data.user.id ?? response.data.user.userId);
     return response.data;
   },
   login: async (email: string, password: string) => {
@@ -636,6 +571,7 @@ export const api = {
       throw toApiError(err, 'Unable to sign in. Check your details and try again.');
     }
     await saveTokens(response.data.accessToken, response.data.refreshToken);
+    await setSessionOwner(response.data.user.id ?? response.data.user.userId);
     return response.data;
   },
   logout: async () => {
@@ -644,7 +580,10 @@ export const api = {
     finally { await clearTokens(); }
   },
   getUserMe: async (): Promise<UserMeResponse> => {
+    const owner = await getSessionOwner();
     const response = await apiClient.get('/users/me');
+    if ((await getSessionOwner()) !== owner || !(await getTokens()).accessToken) throw new ApiError('Account changed.', 401);
+    await setSessionOwner(response.data.id ?? response.data.userId);
     return response.data;
   },
 
@@ -664,8 +603,7 @@ export const api = {
       const response = await apiClient.get('/sprint', { params });
       return response.data;
     } catch (err) {
-      console.warn('[api.getSprint] Failed to fetch remote sprint. Serving offline fallback quiz:', err);
-      return createOfflineSprintFallback(type, mode);
+      throw toApiError(err, 'Could not load this sprint.');
     }
   },
 
@@ -674,10 +612,10 @@ export const api = {
       sprintId: string;
       responses: readonly QuizResponseRecord[];
     },
-    idempotencyKey?: string
+    sprintOwner: string
   ): Promise<SprintSubmissionResponse> => {
-    const headers = idempotencyKey ? { 'Idempotency-Key': idempotencyKey } : undefined;
-    const response = await apiClient.post('/sprint/submit', payload, { headers });
+    const config = { headers: { 'Idempotency-Key': payload.sprintId }, sprintOwner };
+    const response = await apiClient.post('/sprint/submit', payload, config);
     return response.data;
   },
 
@@ -714,60 +652,14 @@ export const api = {
     return response.data;
   },
 
-  getCurrentLeague: async (): Promise<CurrentLeagueResponse> => {
-    try {
-      const response = await apiClient.get('/leagues/current');
-      return response.data;
-    } catch {
-      return {
-        currentLeague: 'Bronze',
-        weeklyXP: 18,
-        nextTier: 'Silver',
-        progressPercent: 12,
-        threshold: { min: 0, max: 50 },
-        rank: 3,
-        recentHistory: [],
-        isOfflineFallback: true,
-      };
-    }
-  },
+  getCurrentLeague: async (): Promise<CurrentLeagueResponse> =>
+    (await apiClient.get('/leagues/current')).data,
 
-  getLeagueLeaderboard: async (
-    league: LeagueTier = 'Bronze'
-  ): Promise<LeagueLeaderboardResponse> => {
-    try {
-      const response = await apiClient.get('/leagues/leaderboard', { params: { league } });
-      return response.data;
-    } catch {
-      return {
-        league,
-        isOfflineFallback: true,
-        leaderboard: [
-          { rank: 1, userId: 'offline_lb_1', displayName: 'Vineet', weeklyXP: 48, currentLeague: league },
-          { rank: 2, userId: 'offline_lb_2', displayName: 'Priya', weeklyXP: 39, currentLeague: league },
-          { rank: 3, userId: 'offline_lb_3', displayName: 'You', weeklyXP: 28, currentLeague: league, isYou: true },
-          { rank: 4, userId: 'offline_lb_4', displayName: 'Alex', weeklyXP: 21, currentLeague: league },
-          { rank: 5, userId: 'offline_lb_5', displayName: 'Riya', weeklyXP: 14, currentLeague: league },
-        ],
-      };
-    }
-  },
+  getLeagueLeaderboard: async (league: LeagueTier): Promise<LeagueLeaderboardResponse> =>
+    (await apiClient.get('/leagues/leaderboard', { params: { league } })).data,
 
-  getFriendLeaderboard: async (): Promise<FriendLeaderboardResponse> => {
-    try {
-      const response = await apiClient.get('/friends/leaderboard');
-      return response.data;
-    } catch {
-      return {
-        isOfflineFallback: true,
-        leaderboard: [
-          { rank: 1, userId: 'offline_fr_1', displayName: 'Priya', weeklyXP: 44, currentLeague: 'Silver' },
-          { rank: 2, userId: 'offline_fr_2', displayName: 'You', weeklyXP: 28, currentLeague: 'Bronze', isYou: true },
-          { rank: 3, userId: 'offline_fr_3', displayName: 'Karan', weeklyXP: 19, currentLeague: 'Bronze' },
-        ],
-      };
-    }
-  },
+  getFriendLeaderboard: async (): Promise<FriendLeaderboardResponse> =>
+    (await apiClient.get('/friends/leaderboard')).data,
 
   // ─── User Preferences ──────────────────────────────────────
   getPreferences: async (): Promise<{ preferences: UserPreferences }> => {

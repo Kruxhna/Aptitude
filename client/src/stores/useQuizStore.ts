@@ -11,6 +11,8 @@ export interface QuizState {
   responses: Snapshot;
   isSubmitting: boolean;
   deadline: number | null;
+  elapsedMs: number;
+  hintLevel: number;
   eliminatedOptions: number[];
   activeHintText: string | null;
   initSession: (session: SprintSession) => void;
@@ -20,7 +22,7 @@ export interface QuizState {
 }
 
 const initial = {
-  session: null, currentIndex: 0, responses: [], isSubmitting: false, eliminatedOptions: [], activeHintText: null, deadline: null,
+  session: null, currentIndex: 0, elapsedMs: 0, hintLevel: 0, responses: [], isSubmitting: false, eliminatedOptions: [], activeHintText: null, deadline: null,
 };
 
 function questionDeadline(session: SprintSession, index: number) {
@@ -48,7 +50,7 @@ export const useQuizStore = create<QuizState>((set, get) => ({
       set({ isSubmitting: true });
       finish(records);
     } else {
-      set({ currentIndex: currentIndex + 1, eliminatedOptions: [], activeHintText: null,
+      set({ currentIndex: currentIndex + 1, elapsedMs: 0, hintLevel: 0, eliminatedOptions: [], activeHintText: null,
         deadline: questionDeadline(session, currentIndex + 1) });
     }
   },
