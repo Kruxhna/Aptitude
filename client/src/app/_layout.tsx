@@ -19,6 +19,7 @@ import { useUserStore } from '../stores/useUserStore';
 import { ConnectivityPill } from '../components/ConnectivityPill';
 
 function AppNavigation() {
+  const segments = useSegments();
   const { colors: themeColors, isDark } = useAccessibility();
   const userId = useUserStore((state) => state.userId);
 
@@ -74,7 +75,7 @@ function AppNavigation() {
           options={{ headerShown: false }}
         />
       </Stack>
-      {userId ? <ConnectivityPill /> : null}
+      {userId && segments[0] !== 'sprint' ? <ConnectivityPill /> : null}
     </>
   );
 }

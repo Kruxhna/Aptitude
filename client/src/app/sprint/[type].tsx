@@ -249,6 +249,8 @@ function QuestionStep({ session, finishSprint, persist, confirm, cancelExit, lea
   const questionId = question._id || question.id;
   const record = responses[currentIndex];
   const learn = session.mode === 'learn';
+  const scroll = useRef<ScrollView>(null);
+  const viewportHeight = useRef(0);
   const [check, setCheck] = useState<SprintCheck>();
   const [checkFailed, setCheckFailed] = useState(false);
   const [retry, setRetry] = useState(0);
@@ -333,7 +335,8 @@ function QuestionStep({ session, finishSprint, persist, confirm, cancelExit, lea
     {!record && deadline !== null && <View style={styles.timer}>
       <TimerBar deadline={deadline} durationSeconds={question.parTimeSeconds ?? 30} onTimeOut={() => answer(null)} />
     </View>}
-    <ScrollView contentContainerStyle={styles.body} keyboardShouldPersistTaps="handled" automaticallyAdjustKeyboardInsets>
+    <ScrollView ref={scroll} onLayout={event => { viewportHeight.current = event.nativeEvent.layout.height; }}
+      contentContainerStyle={styles.body} keyboardShouldPersistTaps="handled" automaticallyAdjustKeyboardInsets>
       {!record && <View style={styles.actions}>
         <Action label={hintLoading ? 'Loading hint…' : (learn ? 'Free hint' : 'Use a hint token') + ' · ' + hintLevel + '/3'}
           onPress={hint} disabled={hintLoading || hintLevel === 3} />
@@ -343,8 +346,14 @@ function QuestionStep({ session, finishSprint, persist, confirm, cancelExit, lea
       <QuestionCard question={question} nextQuestion={session.questions[currentIndex + 1]}
         onAnswer={answer} selectedAnswer={record?.answer} disabled={!!record}
         eliminatedOptions={eliminatedOptions} activeHint={activeHintText} />
-      {record && <QuizFeedback question={question} check={check} checking={learn && !check && !checkFailed}
-        failed={checkFailed} onRetry={() => setRetry(n => n + 1)} onContinue={() => proceed(responses)} />}
+      {record && <View onLayout={event => {
+        const { y, height } = event.nativeEvent.layout;
+        const context = Math.max(0, viewportHeight.current - height - 32);
+        scroll.current?.scrollTo({ y: Math.max(0, y - context), animated: false });
+      }}>
+        <QuizFeedback question={question} check={check} checking={learn && !check && !checkFailed}
+        failed={checkFailed} onRetry={() => setRetry(n => n + 1)} onContinue={() => proceed(responses)} />
+      </View>}
     </ScrollView>
   </KeyboardAvoidingView>;
 }
@@ -355,5 +364,5 @@ const styles = StyleSheet.create({
   actions: { flexDirection: 'row', flexWrap: 'wrap', gap: 10, justifyContent: 'space-between' },
   action: { minHeight: 48, borderWidth: 2, borderRadius: 14, paddingHorizontal: 12, paddingVertical: 8 },
   timer: { paddingHorizontal: 16 },
-  body: { padding: 16, paddingBottom: 48, gap: 16 },
+  body: { width: '100%', maxWidth: 680, alignSelf: 'center', padding: 16, paddingBottom: 48, gap: 16 },
 });

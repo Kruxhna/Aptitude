@@ -1,5 +1,5 @@
 import React, { useEffect, useState } from 'react';
-import { Keyboard, Platform, StyleSheet, TextInput, View } from 'react-native';
+import { Keyboard, Modal, Platform, StyleSheet, TextInput, View } from 'react-native';
 import { Image } from 'expo-image';
 import { SkillBadge } from './SkillBadge';
 import { ThemedText } from './themed-text';
@@ -24,6 +24,9 @@ export function QuestionCard({
 }: QuestionCardProps) {
   const [input, setInput] = useState('');
   const theme = useTheme();
+  const [zoom, setZoom] = useState<{ uri: string; label: string }>();
+  const [imageFailed, setImageFailed] = useState(false);
+  const closeZoom = () => { setZoom(undefined); setImageFailed(false); };
   const locked = disabled || selectedAnswer != null;
   const numerical = question.type === 'numerical';
   const imageChoices = !!question.imageOptions?.length;
@@ -38,7 +41,7 @@ export function QuestionCard({
     if (!locked && !eliminatedOptions.includes(index)) onAnswer(index);
   };
   useEffect(() => {
-    if (Platform.OS !== 'web' || numerical || locked) return;
+    if (Platform.OS !== 'web' || numerical || locked || zoom) return;
     const shortcut = (event: KeyboardEvent) => {
       const target = event.target as HTMLElement | null;
       if (event.repeat || event.altKey || event.ctrlKey || event.metaKey ||
@@ -69,7 +72,11 @@ export function QuestionCard({
         {question.topic ? <ThemedText type="smallBold">{question.topic}</ThemedText> : null}
       </View>
       <ThemedText type="subtitle">{question.prompt || question.text}</ThemedText>
-      {promptImage && <Image source={{ uri: promptImage }} style={styles.image} contentFit="contain" />}
+      {promptImage && <SpringPressable accessibilityLabel="Enlarge question image"
+        onPress={() => setZoom({ uri: promptImage, label: 'Question image' })}>
+        <Image source={{ uri: promptImage }} style={styles.image} contentFit="contain" />
+        <ThemedText type="smallBold">Enlarge image</ThemedText>
+      </SpringPressable>}
       {activeHint ? <View style={[styles.box, card]}>
         <ThemedText weight="800">Hint</ThemedText>
         <ThemedText>{activeHint}</ThemedText>
@@ -99,7 +106,8 @@ export function QuestionCard({
           const eliminated = eliminatedOptions.includes(index);
           const activate = () => select(index);
           return (
-            <SpringPressable key={index} disabled={locked || eliminated}
+            <View key={index} style={imageChoices && styles.tileWrap}>
+            <SpringPressable disabled={locked || eliminated}
               accessible accessibilityRole="radio"
               accessibilityLabel={label + (eliminated ? ', eliminated' : '')}
               accessibilityState={{ checked, disabled: !!locked || eliminated }}
@@ -112,9 +120,28 @@ export function QuestionCard({
                 : <ThemedText style={[styles.label, eliminated && styles.eliminated]}>{choice}</ThemedText>}
               {eliminated && <ThemedText type="small">Eliminated</ThemedText>}
             </SpringPressable>
+            {imageChoices && <SpringPressable accessibilityLabel={'Enlarge option ' + letter}
+              onPress={() => setZoom({ uri: resolveAssetUrl(choice)!, label })}>
+              <ThemedText type="smallBold">Enlarge {letter}</ThemedText>
+            </SpringPressable>}
+            </View>
           );
         })}
       </View>}
+      {zoom && <Modal visible onRequestClose={closeZoom} animationType="none" accessibilityViewIsModal>
+        <View style={[styles.zoom, { backgroundColor: theme.background }]}>
+          <ThemedText type="subtitle">{zoom.label}</ThemedText>
+          {imageFailed
+            ? <SpringPressable onPress={() => setImageFailed(false)}>
+                <ThemedText>Image unavailable. Retry</ThemedText>
+              </SpringPressable>
+            : <Image accessibilityLabel={zoom.label} source={{ uri: zoom.uri }} style={styles.zoomImage}
+                contentFit="contain" onError={() => setImageFailed(true)} />}
+          <SpringPressable onPress={closeZoom} style={[styles.box, card]} accessibilityLabel="Close enlarged image">
+            <ThemedText weight="700">Close image</ThemedText>
+          </SpringPressable>
+        </View>
+      </Modal>}
     </View>
   );
 }
@@ -126,8 +153,11 @@ const styles = StyleSheet.create({
   choice: { flexDirection: 'row', alignItems: 'center', gap: 12 },
   label: { flex: 1 },
   eliminated: { textDecorationLine: 'line-through' },
-  image: { width: '100%', height: 180 },
+  image: { width: '100%', height: 180, backgroundColor: '#fff' },
+  zoom: { flex: 1, gap: 12, justifyContent: 'center', paddingVertical: 48, paddingHorizontal: 10 },
+  zoomImage: { flex: 1, width: '100%', backgroundColor: '#fff' },
   grid: { flexDirection: 'row', flexWrap: 'wrap' },
-  tile: { flexDirection: 'column', width: '47%' },
-  tileImage: { width: '100%', height: 100 },
+  tileWrap: { width: '47%' },
+  tile: { flexDirection: 'column' },
+  tileImage: { width: '100%', height: 100, backgroundColor: '#fff' },
 });
