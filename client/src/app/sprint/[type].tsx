@@ -164,8 +164,9 @@ function LearnerSprint({ userId }: { userId: string }) {
       initSession(data);
       await persist(snapshot());
     };
-    start().catch(() => {
-      if (!cancelled && mounted()) setError('Could not open this sprint. Check your connection and device storage.');
+    start().catch((err) => {
+      const detail = err?.response?.status === 422 ? err.response.data?.error : undefined;
+      if (!cancelled && mounted()) setError(detail || 'Could not open this sprint. Check your connection and device storage.');
     });
     const unsubscribe = onDraftChange((owner, updated) => {
       if (owner === userId && mounted()) setExisting(old =>
@@ -248,6 +249,10 @@ function QuestionStep({ session, finishSprint, persist, confirm, cancelExit, lea
   const question = session.questions[currentIndex];
   const questionId = question._id || question.id;
   const record = responses[currentIndex];
+  const [mediaReady,setMediaReady] = useState(question.type!=='spatial' || !!record);
+  const [mediaFailed,setMediaFailed] = useState(false);
+  const [mediaTry,setMediaTry] = useState(0);
+  const loaded = useRef(new Set<number>());
   const learn = session.mode === 'learn';
   const scroll = useRef<ScrollView>(null);
   const viewportHeight = useRef(0);
@@ -258,7 +263,25 @@ function QuestionStep({ session, finishSprint, persist, confirm, cancelExit, lea
   const [hintLoading, setHintLoading] = useState(false);
   const [hintError, setHintError] = useState('');
   const clock = useRef({ elapsed: useQuizStore.getState().elapsedMs,
-    started: AppState.currentState === 'background' ? null : Date.now() });
+    started: !mediaReady || AppState.currentState === 'background' ? null : Date.now() });
+
+  const diagram = (index:number,ok:boolean)=>{
+    if (!current() || mediaReady || mediaFailed || record) return;
+    if (!ok) { setMediaFailed(true); return; }
+    loaded.current.add(index);
+    if (loaded.current.size !== 5) return;
+    if (AppState.currentState==='active') clock.current.started=Date.now();
+    if (!learn && session.timerEnabled && useQuizStore.getState().deadline===null) {
+      useQuizStore.setState({deadline:Date.now()+(question.parTimeSeconds??30)*1000});
+      void persist(snapshot());
+    }
+    setMediaReady(true);
+  };
+  useEffect(()=>{
+    if (mediaReady || mediaFailed || confirm) return;
+    const timer=setTimeout(()=>setMediaFailed(true),12000);
+    return ()=>clearTimeout(timer);
+  },[mediaReady,mediaFailed,confirm,mediaTry]);
 
   const current = () => {
     const state = useQuizStore.getState();
@@ -270,7 +293,7 @@ function QuestionStep({ session, finishSprint, persist, confirm, cancelExit, lea
   };
 
   useEffect(() => {
-    if (record) return;
+    if (record || !mediaReady) return;
     const listener = AppState.addEventListener('change', state => {
       if (state === 'active') clock.current.started ??= Date.now();
       else if (current() && !useQuizStore.getState().responses[currentIndex]) {
@@ -280,7 +303,7 @@ function QuestionStep({ session, finishSprint, persist, confirm, cancelExit, lea
       }
     });
     return () => listener.remove();
-  }, [record]);
+  }, [record,mediaReady]);
 
   useEffect(() => {
     if (!learn || typeof record?.answer !== 'number') return;
@@ -299,7 +322,7 @@ function QuestionStep({ session, finishSprint, persist, confirm, cancelExit, lea
   };
 
   const answer = (choice: QuizResponseRecord['answer']) => {
-    if (confirm || !current() || Date.now() >= Date.parse(session.expiresAt) ||
+    if (!mediaReady || confirm || !current() || Date.now() >= Date.parse(session.expiresAt) ||
         useQuizStore.getState().responses[currentIndex]) return;
     const value = deadline != null && Date.now() >= deadline ? null : choice;
     const records = commitResponse({ questionId, answer: value, timeMs: elapsed() });
@@ -331,20 +354,31 @@ function QuestionStep({ session, finishSprint, persist, confirm, cancelExit, lea
     }} />
   </View>;
 
+  if (mediaFailed) return <View style={styles.body}>
+    <ThemedText accessibilityRole="alert">A diagram didn’t load. This question hasn’t been graded.</ThemedText>
+    <Action label="Retry diagrams" onPress={()=>{
+      loaded.current.clear();
+      setMediaTry(n=>n+1);
+      setMediaFailed(false);
+    }} />
+    <Action label="Leave ungraded" onPress={leave} />
+  </View>;
+
   return <KeyboardAvoidingView style={styles.fill} behavior={Platform.OS === 'ios' ? 'padding' : undefined}>
-    {!record && deadline !== null && <View style={styles.timer}>
+    {mediaReady && !record && deadline !== null && <View style={styles.timer}>
       <TimerBar deadline={deadline} durationSeconds={question.parTimeSeconds ?? 30} onTimeOut={() => answer(null)} />
     </View>}
     <ScrollView ref={scroll} onLayout={event => { viewportHeight.current = event.nativeEvent.layout.height; }}
       contentContainerStyle={styles.body} keyboardShouldPersistTaps="handled" automaticallyAdjustKeyboardInsets>
-      {!record && <View style={styles.actions}>
+      {!mediaReady && <ThemedText>Loading diagrams…</ThemedText>}
+      {mediaReady && !record && <View style={styles.actions}>
         <Action label={hintLoading ? 'Loading hint…' : (learn ? 'Free hint' : 'Use a hint token') + ' · ' + hintLevel + '/3'}
           onPress={hint} disabled={hintLoading || hintLevel === 3} />
         <Action label="Skip question" onPress={() => answer('SKIPPED')} />
       </View>}
       {!!hintError && <ThemedText accessibilityRole="alert">{hintError}</ThemedText>}
-      <QuestionCard question={question} nextQuestion={session.questions[currentIndex + 1]}
-        onAnswer={answer} selectedAnswer={record?.answer} disabled={!!record}
+      <QuestionCard key={mediaTry} onDiagram={diagram} question={question} nextQuestion={session.questions[currentIndex + 1]}
+        onAnswer={answer} selectedAnswer={record?.answer} disabled={!!record || !mediaReady}
         eliminatedOptions={eliminatedOptions} activeHint={activeHintText} />
       {record && <View onLayout={event => {
         const { y, height } = event.nativeEvent.layout;

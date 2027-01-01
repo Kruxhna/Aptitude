@@ -1,5 +1,5 @@
 import { start } from './quizHarness';
-import { fireEvent, screen } from '@testing-library/react-native';
+import { act, fireEvent, screen } from '@testing-library/react-native';
 
 test('one accessible exit; long prompt and named answer remain visible during feedback', async () => {
   const text = 'Read the following passage. '.repeat(80);
@@ -12,7 +12,14 @@ test('one accessible exit; long prompt and named answer remain visible during fe
 });
 
 test('enlarging an image does not choose the option', async () => {
-  await start('test', { type: 'spatial', imagePath: '/prompt.png', imageOptions: ['/a.png','/b.png'] });
+  await start('test', { type: 'spatial', imagePath: '/prompt.png', imageOptions: ['/a.png','/b.png','/c.png','/d.png'] });
+  await fireEvent(screen.getByTestId('diagram-2'),'error');
+  await act(()=>jest.advanceTimersByTime(31000));
+  expect(screen.queryByRole('timer')).toBeNull();
+  expect(screen.getByText(/hasn’t been graded/)).toBeVisible();
+  await fireEvent.press(screen.getByText('Retry diagrams'));
+  for (const id of ['prompt','0','1','2','3']) await fireEvent(screen.getByTestId('diagram-'+id),'load');
+  expect(screen.getByRole('timer').props.accessibilityLabel).toBe('30 seconds remaining');
   await fireEvent.press(screen.getByLabelText('Enlarge option A'));
   await fireEvent.press(screen.getByLabelText('Close enlarged image'));
   expect(screen.queryByText('Answer recorded')).toBeNull();

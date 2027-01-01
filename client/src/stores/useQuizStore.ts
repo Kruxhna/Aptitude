@@ -26,7 +26,7 @@ const initial = {
 };
 
 function questionDeadline(session: SprintSession, index: number) {
-  return session.mode === 'test' && session.timerEnabled
+  return session.mode === 'test' && session.timerEnabled && session.questions[index].type !== 'spatial'
     ? Date.now() + (session.questions[index].parTimeSeconds ?? 30) * 1000
     : null;
 }

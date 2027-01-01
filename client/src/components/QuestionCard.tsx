@@ -17,10 +17,11 @@ interface QuestionCardProps {
   eliminatedOptions?: number[];
   activeHint?: string | null;
   disabled?: boolean;
+  onDiagram?: (index:number,loaded:boolean)=>void;
 }
 
 export function QuestionCard({
-  question, nextQuestion, onAnswer, selectedAnswer, eliminatedOptions = [], activeHint, disabled,
+  question, nextQuestion, onAnswer, selectedAnswer, eliminatedOptions = [], activeHint, disabled, onDiagram,
 }: QuestionCardProps) {
   const [input, setInput] = useState('');
   const theme = useTheme();
@@ -74,7 +75,7 @@ export function QuestionCard({
       <ThemedText type="subtitle">{question.prompt || question.text}</ThemedText>
       {promptImage && <SpringPressable accessibilityLabel="Enlarge question image"
         onPress={() => setZoom({ uri: promptImage, label: 'Question image' })}>
-        <Image source={{ uri: promptImage }} style={styles.image} contentFit="contain" />
+        <Image testID="diagram-prompt" onLoad={()=>onDiagram?.(-1,true)} onError={()=>onDiagram?.(-1,false)} source={{ uri: promptImage }} style={styles.image} contentFit="contain" />
         <ThemedText type="smallBold">Enlarge image</ThemedText>
       </SpringPressable>}
       {activeHint ? <View style={[styles.box, card]}>
@@ -116,7 +117,7 @@ export function QuestionCard({
                 checked && { borderColor: theme.primary, backgroundColor: theme.backgroundElement }]}>
               <ThemedText weight="800">{checked ? '● ' : ''}{letter}</ThemedText>
               {imageChoices
-                ? <Image source={{ uri: resolveAssetUrl(choice) }} style={styles.tileImage} contentFit="contain" />
+                ? <Image testID={"diagram-"+index} onLoad={()=>onDiagram?.(index,true)} onError={()=>onDiagram?.(index,false)} source={{ uri: resolveAssetUrl(choice) }} style={styles.tileImage} contentFit="contain" />
                 : <ThemedText style={[styles.label, eliminated && styles.eliminated]}>{choice}</ThemedText>}
               {eliminated && <ThemedText type="small">Eliminated</ThemedText>}
             </SpringPressable>
