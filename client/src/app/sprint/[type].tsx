@@ -1,44 +1,18 @@
-import React, { useEffect, useState, useRef } from 'react';
-import {
-  View,
-  Text,
-  StyleSheet,
-  TouchableOpacity,
-  Platform,
-} from 'react-native';
+import React, { useEffect, useRef, useState } from 'react';
+import { AppState, KeyboardAvoidingView, Platform, ScrollView, StyleSheet, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { useLocalSearchParams, useRouter } from 'expo-router';
-import Animated, {
-  useSharedValue,
-  useAnimatedStyle,
-  withTiming,
-  withRepeat,
-  withSequence,
-  Easing,
-} from 'react-native-reanimated';
-import { api, ApiError, Question, SprintMode, SprintSession, SprintSubmissionResponse } from '../../api';
+import { api, ApiError, Question, SprintCheck, SprintMode, SprintSession, SprintSubmissionResponse } from '../../api';
 import { useQuizStore, QuizResponseRecord } from '../../stores/useQuizStore';
 import { useUserStore } from '../../stores/useUserStore';
 import { usePathStore } from '../../stores/usePathStore';
 import { enqueueOfflineSprint, isNetworkOnline } from '../../services/syncQueue';
-import { prefetchQuestionImages } from '../../services/imagePrefetch';
 import { QuestionCard } from '../../components/QuestionCard';
 import { TimerBar } from '../../components/TimerBar';
 import { QuizFeedback } from '../../components/QuizFeedback';
-import { StreakFlame } from '../../components/StreakFlame';
-import { ConfettiOverlay } from '../../components/ConfettiOverlay';
-import { SprintyMascot } from '../../components/SprintyMascot';
-import { colors, duo } from '../../theme';
+import { ThemedText } from '../../components/themed-text';
+import { SpringPressable } from '../../components/SpringPressable';
 import { useTheme } from '../../hooks/use-theme';
-import { useFeedback } from '../../services/FeedbackProvider';
-import { useMascot } from '../../mascot/MascotContext';
-
-const PER_QUESTION_TIMERS: Record<string, number> = {
-  verbal: 30,
-  quantitative: 45,
-  logical: 40,
-  spatial: 35,
-};
 
 export function normalizeNodeIdParam(nodeId?: string | string[]): string | undefined {
   const value = Array.isArray(nodeId) ? nodeId[0] : nodeId;
@@ -229,421 +203,147 @@ export async function completeSprintSubmission(params: {
   }
 }
 
+function Action({ label, onPress, disabled }: { label: string; onPress: () => void; disabled?: boolean }) {
+  const theme = useTheme();
+  return <SpringPressable disabled={disabled} onPress={onPress} accessibilityRole="button" accessibilityLabel={label}
+    style={[styles.action, { borderColor: theme.cardBorder, backgroundColor: theme.card, opacity: disabled ? 0.6 : 1 }]}>
+    <ThemedText weight="700">{label}</ThemedText>
+  </SpringPressable>;
+}
+
 export default function ActiveSprintScreen() {
-  const { type, mode: paramMode, nodeId: paramNodeId } = useLocalSearchParams<{
-    type: string;
-    mode?: string;
-    nodeId?: string | string[];
-  }>();
-  const activeNodeId = normalizeNodeIdParam(paramNodeId);
+  const { type, mode, nodeId } = useLocalSearchParams<{ type: string; mode?: string; nodeId?: string }>();
   const router = useRouter();
-  const { feedback } = useFeedback();
-  const mascot = useMascot();
+  const { session, currentIndex, isSubmitting, initSession, resetQuiz } = useQuizStore();
+  const [error, setError] = useState('');
+  const [retry, setRetry] = useState(0);
   const theme = useTheme();
 
-  const [loading, setLoading] = useState(true);
-  const [offlineToastVisible, setOfflineToastVisible] = useState(false);
-  const [hintLevel, setHintLevel] = useState<0 | 1 | 2 | 3>(0);
-  const [hintLoading, setHintLoading] = useState(false);
-  const [hintError, setHintError] = useState<{ code?: string; message: string } | null>(null);
-  const [rankedHintBalance, setRankedHintBalance] = useState<number>(() => {
-    const entry = (useUserStore.getState().inventory || []).find((i) => i.itemId === 'hint_pack_5');
-    return Math.max(0, Number(entry?.quantity) || 0);
-  });
-
-  const {session, currentIndex, responses, isSubmitting, eliminatedOptions, activeHintText,
-    initSession, commitResponse, advance} = useQuizStore();
-  const showFeedback = !!responses[currentIndex];
-  const selectedAnswer = responses[currentIndex]?.answer;
-  // Horizontal fade-in animation for questions
-  const questionOpacity = useSharedValue(1);
-  const questionTranslateX = useSharedValue(0);
-  const questionStartTime = useRef<number>(Date.now());
-
   useEffect(() => {
-    fetchSprint();
-  }, [type, paramMode, activeNodeId]);
-
-  const triggerQuestionEntryAnimation = () => {
-    questionOpacity.value = 0;
-    questionTranslateX.value = 60;
-    questionOpacity.value = withTiming(1, { duration: 300, easing: Easing.out(Easing.quad) });
-    questionTranslateX.value = withTiming(0, { duration: 300, easing: Easing.out(Easing.quad) });
-  };
-
-  const fetchSprint = async () => {
-    try {
-      setLoading(true);
-      const sprintMode = (paramMode === 'learn' ? 'learn' : 'test') as SprintMode;
-      const data = await fetchSprintSession(type, paramMode, activeNodeId);
-      initSession(data);
-      questionStartTime.current = Date.now();
-      triggerQuestionEntryAnimation();
-    } catch (err: any) {
-      console.warn('[ActiveSprintScreen] Error loading sprint:', err);
-    } finally {
-      setLoading(false);
-    }
-  };
-
-  const currentQuestion: Question | undefined = session?.questions[currentIndex];
-  const nextQuestion = session?.questions[currentIndex + 1];
-  useEffect(() => {
-    void prefetchQuestionImages(nextQuestion);
-  }, [nextQuestion]);
-
-  const timerSeconds = currentQuestion
-    ? PER_QUESTION_TIMERS[currentQuestion.skill] || 30
-    : 30;
-
-  const handleAnswerSubmit = (answer: QuizResponseRecord['answer']) => {
-    if (!currentQuestion || useQuizStore.getState().responses !== responses || showFeedback) return;
-    const records = commitResponse({
-      questionId: currentQuestion._id || currentQuestion.id, answer,
-      timeMs: Math.max(0, Date.now() - questionStartTime.current),
-    });
-    if (answer === 'SKIPPED' || answer === null) handleAdvance(records);
-  };
-
-  const handleUseHint = async () => {
-    if (!session || !currentQuestion || hintLoading || hintLevel >= 3 || showFeedback) return;
-    feedback.haptics.lightTap();
-    feedback.audio.buttonTap();
-    setHintError(null);
-    setHintLoading(true);
-    const nextLevel = (hintLevel + 1) as 1 | 2 | 3;
-    const isOffline = isLocalFallbackSession(session);
-    const res = await requestSprintHint({
-      sprintId: session.sprintId || session.id || '',
-      questionId: currentQuestion._id || currentQuestion.id,
-      question: currentQuestion,
-      level: nextLevel,
-      isOffline,
-    });
-    setHintLoading(false);
-
-    if (!res.ok) {
-      setHintError({ code: res.code, message: res.message });
-      if (res.code === 'NO_HINT_PACKS') setRankedHintBalance(0);
-      return;
-    }
-
-    setHintLevel(nextLevel);
-    if (typeof res.hintsRemaining === 'number') {
-      setRankedHintBalance(res.hintsRemaining);
-    }
-    useQuizStore.setState({ activeHintText: res.hint, eliminatedOptions: res.eliminated });
-  };
-
-  const handleAdvance = (records: readonly QuizResponseRecord[]) => {
-    advance(records, finishSprint);
-    setHintLevel(0);
-    setHintError(null);
-    questionStartTime.current = Date.now();
-  };
+    let live = true;
+    setError('');
+    fetchSprintSession(type, mode, nodeId).then(data => {
+      if (live) initSession(data);
+    }).catch(() => { if (live) setError('Could not start this sprint. Connect and try again.'); });
+    return () => { live = false; resetQuiz(); };
+  }, [type, mode, nodeId, retry, initSession, resetQuiz]);
 
   const finishSprint = async (records: readonly QuizResponseRecord[]) => {
     if (!session) return;
     const online = await isNetworkOnline();
     const { result } = await completeSprintSubmission({
-      session, responses: [...records], sprintType: type || 'standard', activeNodeId, online,
+      session, responses: [...records], sprintType: type, activeNodeId: nodeId, online,
     });
-    router.replace({
-      pathname: '/sprint/results',
-      params: { data: JSON.stringify(result) },
-    });
+    router.replace({ pathname: '/sprint/results', params: { data: JSON.stringify(result) } });
   };
 
-  const questionAnimatedStyle = useAnimatedStyle(() => ({
-    opacity: questionOpacity.value,
-    transform: [{ translateX: questionTranslateX.value }],
-  }));
+  return <SafeAreaView style={[styles.fill, { backgroundColor: theme.background }]}>
+    <View style={styles.header}>
+      <SpringPressable accessibilityRole="button" accessibilityLabel="Close sprint" onPress={() => router.back()}>
+        <ThemedText type="subtitle">×</ThemedText>
+      </SpringPressable>
+      {session && <ThemedText weight="800" style={styles.fill}>
+        {session.mode === 'learn' ? 'Learn' : 'Ranked'} · {currentIndex + 1} of {session.questions.length}
+      </ThemedText>}
+    </View>
+    {error ? <View style={styles.body}><ThemedText>{error}</ThemedText>
+      <Action label="Retry" onPress={() => setRetry(n => n + 1)} /></View>
+      : !session || isSubmitting ? <ThemedText style={styles.body}>
+        {isSubmitting ? 'Submitting answers…' : 'Loading questions…'}</ThemedText>
+      : <QuestionStep key={session.sprintId + ':' + currentIndex} session={session} finishSprint={finishSprint} />}
+  </SafeAreaView>;
+}
 
-  const loadingHoverY = useSharedValue(0);
+function QuestionStep({ session, finishSprint }: {
+  session: SprintSession; finishSprint: (records: readonly QuizResponseRecord[]) => Promise<void>;
+}) {
+  const { currentIndex, responses, deadline, commitResponse, advance, activeHintText, eliminatedOptions } = useQuizStore();
+  const question = session.questions[currentIndex];
+  const questionId = question._id || question.id;
+  const record = responses[currentIndex];
+  const learn = session.mode === 'learn';
+  const [check, setCheck] = useState<SprintCheck>();
+  const [checkFailed, setCheckFailed] = useState(false);
+  const [retry, setRetry] = useState(0);
+  const [hintLevel, setHintLevel] = useState(0);
+  const [hintLoading, setHintLoading] = useState(false);
+  const [hintError, setHintError] = useState('');
+  const clock = useRef({ elapsed: 0, started: Date.now() as number | null });
+
+  const current = () => {
+    const state = useQuizStore.getState();
+    return session === state.session && currentIndex === state.currentIndex && !state.isSubmitting;
+  };
+  const elapsed = () => {
+    const { started, elapsed } = clock.current;
+    return elapsed + (started == null ? 0 : Math.max(0, Math.min(Date.now(), deadline ?? Infinity) - started));
+  };
 
   useEffect(() => {
-    if (loading || isSubmitting) {
-      loadingHoverY.value = withRepeat(
-        withSequence(
-          withTiming(-15, { duration: 1000, easing: Easing.inOut(Easing.sin) }),
-          withTiming(0, { duration: 1000, easing: Easing.inOut(Easing.sin) })
-        ),
-        -1,
-        false
-      );
-    } else {
-      loadingHoverY.value = 0;
-    }
-  }, [loading, isSubmitting]);
+    if (record) return;
+    const listener = AppState.addEventListener('change', state => {
+      if (state === 'active') clock.current.started ??= Date.now();
+      else clock.current = { elapsed: elapsed(), started: null };
+    });
+    return () => listener.remove();
+  }, [record]);
 
-  const loadingAnimStyle = useAnimatedStyle(() => ({
-    transform: [{ translateY: loadingHoverY.value }],
-  }));
+  useEffect(() => {
+    if (!learn || typeof record?.answer !== 'number') return;
+    let live = true;
+    setCheckFailed(false);
+    api.checkSprint({ sprintId: session.sprintId, questionId, answer: record.answer })
+      .then(value => { if (live) setCheck(value); })
+      .catch(() => { if (live) setCheckFailed(true); });
+    return () => { live = false; };
+  }, [learn, record, session, questionId, retry]);
 
-  // ── Loading State ──
-  if (loading || !session) {
-    return (
-      <View style={[styles.centerContainer, { backgroundColor: theme.background }]}>
-        <Animated.View style={[styles.loadingRobot, loadingAnimStyle]}>
-          <SprintyMascot size="lg" overrideEmotion="IDLE_HOVER" />
-        </Animated.View>
-        <Text style={[styles.loadingText, { color: theme.text }]}>Fetching next questions...</Text>
-      </View>
-    );
-  }
+  const answer = (choice: QuizResponseRecord['answer']) => {
+    if (!current() || useQuizStore.getState().responses[currentIndex]) return;
+    const value = deadline != null && Date.now() >= deadline ? null : choice;
+    const records = commitResponse({ questionId, answer: value, timeMs: elapsed() });
+    if (typeof value !== 'number') advance(records, finishSprint);
+  };
 
-  // ── Submitting State ──
-  if (isSubmitting) {
-    return (
-      <View style={[styles.centerContainer, { backgroundColor: theme.background }]}>
-        <Animated.View style={[styles.loadingRobot, loadingAnimStyle]}>
-          <SprintyMascot size="lg" overrideEmotion="EXCITED_JUMP" />
-        </Animated.View>
-        <Text style={[styles.loadingText, { color: theme.text }]}>
-          {offlineToastVisible ? 'Saving locally for background sync...' : 'Scoring sprint results...'}
-        </Text>
-      </View>
-    );
-  }
+  const hint = async () => {
+    if (hintLoading || hintLevel === 3 || record) return;
+    setHintError('');
+    setHintLoading(true);
+    const level = (hintLevel + 1) as 1 | 2 | 3;
+    const result = await requestSprintHint({ sprintId: session.sprintId, questionId, question, level, isOffline: false });
+    if (!current() || useQuizStore.getState().responses[currentIndex]) return;
+    setHintLoading(false);
+    if (result.ok) {
+      setHintLevel(level);
+      useQuizStore.setState({ activeHintText: result.hint, eliminatedOptions: result.eliminated });
+    } else setHintError(result.message);
+  };
 
-  const totalQuestions = session.questions.length;
-  const progressPct = ((currentIndex + 1) / totalQuestions) * 100;
-
-  return (
-    <SafeAreaView style={[styles.container, { backgroundColor: theme.background }]}>
-      {/* ── Top Bar: Close + Progress + Streak Flame + Hints ── */}
-      <View style={styles.topBar}>
-        <TouchableOpacity
-          onPress={() => router.back()}
-          style={styles.closeBtn}
-          accessibilityLabel="Close sprint"
-          accessibilityRole="button"
-        >
-          <Text style={[styles.closeBtnText, { color: theme.textMuted }]}>✕</Text>
-        </TouchableOpacity>
-
-        {/* Duolingo Rounded Progress Pill */}
-        <View
-          style={[
-            styles.progressTrack,
-            { backgroundColor: theme.backgroundElement, borderColor: theme.cardBorder },
-          ]}
-        >
-          <View
-            style={[
-              styles.progressFill,
-              { width: `${progressPct}%`, backgroundColor: theme.duoGreen },
-            ]}
-          />
-        </View>
-
-
-      </View>
-
-      {/* ── Top Auxiliary Actions: Progressive 3-Level Hint & Skip ── */}
-      <View style={styles.actionRow}>
-        <TouchableOpacity
-          style={[
-            styles.hintBtn,
-            {
-              backgroundColor: theme.card,
-              borderColor: theme.cardBorder,
-            },
-            (hintLoading || hintLevel >= 3 || (session.mode !== 'learn' && rankedHintBalance <= 0 && !isLocalFallbackSession(session))) && { opacity: 0.5 },
-          ]}
-          onPress={handleUseHint}
-          disabled={hintLoading || hintLevel >= 3 || showFeedback}
-          accessible={true}
-          accessibilityLabel={
-            session.mode === 'learn'
-              ? `Use free hint level ${Math.min(3, hintLevel + 1)} of 3`
-              : `Use Ranked hint level ${Math.min(3, hintLevel + 1)} of 3. ${rankedHintBalance} hint tokens remaining.`
-          }
-          accessibilityRole="button"
-        >
-          <Text style={styles.hintBtnIcon}>💡</Text>
-          <Text style={[styles.hintBtnText, { color: theme.text }]}>
-            {hintLevel >= 3
-              ? 'Hints 3/3'
-              : session.mode === 'learn'
-                ? `Hint ${hintLevel + 1}/3 (Free)`
-                : `Hint ${hintLevel + 1}/3 (${rankedHintBalance})`}
-          </Text>
-        </TouchableOpacity>
-
-        <TouchableOpacity
-          style={[
-            styles.skipBtn,
-            { backgroundColor: theme.card, borderColor: theme.cardBorder },
-            (showFeedback) && { opacity: 0.4 },
-          ]}
-          onPress={() => handleAnswerSubmit('SKIPPED')}
-          disabled={showFeedback}
-          accessible={true}
-          accessibilityLabel="Skip question"
-          accessibilityRole="button"
-        >
-          <Text style={[styles.skipBtnText, { color: theme.textMuted }]}>Skip ↷</Text>
-        </TouchableOpacity>
-      </View>
-
-      {hintError ? (
-        <View style={[styles.actionRow, { justifyContent: 'space-between', paddingHorizontal: 16, marginBottom: 6 }]}>
-          <Text style={{ color: '#DC2626', fontSize: 12, flex: 1 }}>{hintError.message}</Text>
-          {hintError.code === 'NO_HINT_PACKS' ? (
-            <TouchableOpacity onPress={() => router.push('/shop' as any)}>
-              <Text style={{ color: colors.primary, fontSize: 12, fontWeight: '700' }}>Shop →</Text>
-            </TouchableOpacity>
-          ) : null}
-        </View>
-      ) : null}
-
-      {/* ── Main Content Area ── */}
-      <View style={styles.content}>
-        {/* Animated Timer Bar */}
-        <View style={styles.timerWrap}>
-          <TimerBar
-            key={`timer_${currentIndex}`}
-            durationSeconds={timerSeconds}
-            isPaused={showFeedback}
-            isActive={!loading && !isSubmitting}
-            onTimeOut={() => handleAnswerSubmit(null)}
-            onCriticalThreshold={() => {
-              mascot.setEmotion('WORRIED_SWEAT', 4000);
-            }}
-          />
-        </View>
-
-        {/* Horizontal Slide Animated Question Container */}
-        <Animated.View style={[styles.questionArea, questionAnimatedStyle]}>
-          {currentQuestion && (
-            <QuestionCard
-              question={currentQuestion}
-              onAnswer={handleAnswerSubmit}
-              selectedAnswer={selectedAnswer}
-              eliminatedOptions={eliminatedOptions}
-              activeHint={activeHintText}
-            />
-          )}
-        </Animated.View>
-      </View>
-
-      {/* ── Immediate Per-Option Quiz Feedback Modal ── */}
-      <QuizFeedback
-        visible={showFeedback}
-        isCorrect={false}
-        xp_gained={0}
-        strategyTip={currentQuestion?.strategyTip}
-        explanation={currentQuestion?.explanation}
-        onContinue={() => handleAdvance(responses)}
-      />
-    </SafeAreaView>
-  );
+  return <KeyboardAvoidingView style={styles.fill} behavior={Platform.OS === 'ios' ? 'padding' : undefined}>
+    {!record && deadline !== null && <View style={styles.timer}>
+      <TimerBar deadline={deadline} durationSeconds={question.parTimeSeconds ?? 30} onTimeOut={() => answer(null)} />
+    </View>}
+    <ScrollView contentContainerStyle={styles.body} keyboardShouldPersistTaps="handled" automaticallyAdjustKeyboardInsets>
+      {!record && <View style={styles.actions}>
+        <Action label={hintLoading ? 'Loading hint…' : (learn ? 'Free hint' : 'Use a hint token') + ' · ' + hintLevel + '/3'}
+          onPress={hint} disabled={hintLoading || hintLevel === 3} />
+        <Action label="Skip question" onPress={() => answer('SKIPPED')} />
+      </View>}
+      {!!hintError && <ThemedText accessibilityRole="alert">{hintError}</ThemedText>}
+      <QuestionCard question={question} nextQuestion={session.questions[currentIndex + 1]}
+        onAnswer={answer} selectedAnswer={record?.answer} disabled={!!record}
+        eliminatedOptions={eliminatedOptions} activeHint={activeHintText} />
+      {record && <QuizFeedback question={question} check={check} checking={learn && !check && !checkFailed}
+        failed={checkFailed} onRetry={() => setRetry(n => n + 1)} onContinue={() => advance(responses, finishSprint)} />}
+    </ScrollView>
+  </KeyboardAvoidingView>;
 }
 
 const styles = StyleSheet.create({
-  container: {
-    flex: 1,
-  },
-  centerContainer: {
-    flex: 1,
-    justifyContent: 'center',
-    alignItems: 'center',
-    padding: 24,
-  },
-  loadingRobot: {
-    marginBottom: 20,
-  },
-  loadingText: {
-    fontSize: 16,
-    fontWeight: '700',
-    marginTop: 12,
-    color: colors.text,
-  },
-
-  // ── Top Bar ──
-  topBar: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    paddingHorizontal: 16,
-    paddingVertical: 10,
-    gap: 12,
-  },
-  closeBtn: {
-    padding: 6,
-  },
-  closeBtnText: {
-    fontSize: 20,
-    fontWeight: '800',
-    color: colors.textMuted,
-  },
-  progressTrack: {
-    flex: 1,
-    height: 14,
-    borderRadius: 7,
-    borderWidth: 1.5,
-    overflow: 'hidden',
-  },
-  progressFill: {
-    height: '100%',
-    borderRadius: 7,
-  },
-  streakWrap: {
-    flexDirection: 'row',
-    alignItems: 'center',
-  },
-
-  // ── Action Row (Hints / Skip) ──
-  actionRow: {
-    flexDirection: 'row',
-    justifyContent: 'flex-end',
-    alignItems: 'center',
-    paddingHorizontal: 16,
-    gap: 8,
-    marginTop: 2,
-    marginBottom: 4,
-  },
-  hintBtn: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    paddingHorizontal: 12,
-    paddingVertical: 6,
-    borderRadius: 12,
-    borderWidth: 1.5,
-    borderBottomWidth: 3,
-    gap: 4,
-  },
-  hintBtnIcon: {
-    fontSize: 13,
-  },
-  hintBtnText: {
-    fontSize: 12,
-    fontWeight: '800',
-    color: colors.text,
-  },
-  skipBtn: {
-    paddingHorizontal: 12,
-    paddingVertical: 6,
-    borderRadius: 12,
-    borderWidth: 1.5,
-    borderBottomWidth: 3,
-  },
-  skipBtnText: {
-    fontSize: 12,
-    fontWeight: '800',
-    color: colors.textMuted,
-  },
-
-  // ── Content ──
-  content: {
-    flex: 1,
-    paddingHorizontal: 16,
-  },
-  timerWrap: {
-    width: '100%',
-    marginBottom: 6,
-  },
-  questionArea: {
-    flex: 1,
-  },
+  fill: { flex: 1 },
+  header: { flexDirection: 'row', gap: 12, padding: 12, alignItems: 'center' },
+  actions: { flexDirection: 'row', flexWrap: 'wrap', gap: 10, justifyContent: 'space-between' },
+  action: { minHeight: 48, borderWidth: 2, borderRadius: 14, paddingHorizontal: 12, paddingVertical: 8 },
+  timer: { paddingHorizontal: 16 },
+  body: { padding: 16, paddingBottom: 48, gap: 16 },
 });

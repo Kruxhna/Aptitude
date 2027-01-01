@@ -239,6 +239,13 @@ export interface Question {
 
 export type SprintMode = 'learn' | 'test';
 
+export interface SprintCheck {
+  correct: boolean;
+  correctAnswer: string | number;
+  explanation: string;
+  wrongAnswerExplanation?: string | null;
+}
+
 export interface SprintSession {
   id?: string;
   sprintId: string;
@@ -671,6 +678,11 @@ export const api = {
   ): Promise<SprintSubmissionResponse> => {
     const headers = idempotencyKey ? { 'Idempotency-Key': idempotencyKey } : undefined;
     const response = await apiClient.post('/sprint/submit', payload, { headers });
+    return response.data;
+  },
+
+  checkSprint: async (payload: { sprintId: string; questionId: string; answer: number }): Promise<SprintCheck> => {
+    const response = await apiClient.post('/sprint/check', payload);
     return response.data;
   },
 

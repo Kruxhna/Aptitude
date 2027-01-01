@@ -1,168 +1,64 @@
-import React, { useEffect } from 'react';
-import { TextInput, View, StyleSheet } from 'react-native';
-import Animated, {
-  Easing,
-  interpolateColor,
-  runOnJS,
-  useAnimatedProps,
-  useAnimatedReaction,
-  useAnimatedStyle,
-  useDerivedValue,
-  useSharedValue,
-  withRepeat,
-  withSequence,
-  withTiming,
-} from 'react-native-reanimated';
-import type { SharedValue } from 'react-native-reanimated';
-import { useFeedback } from '../services/FeedbackProvider';
-import { useAccessibility } from '../services/AccessibilityProvider';
+import React, { useEffect, useRef, useState } from 'react';
+import { AppState, StyleSheet, View } from 'react-native';
+import { ThemedText } from './themed-text';
 import { useTheme } from '../hooks/use-theme';
 
 interface TimerBarProps {
-  durationMs?: number;
-  durationSeconds?: number;
-  onTimeUp?: () => void;
-  onTimeOut?: () => void;
-  onCriticalThreshold?: () => void;
+  deadline?: number;
+  durationSeconds: number;
+  onTimeOut: () => void;
   isPaused?: boolean;
   isActive?: boolean;
-  /** If true, play a tick sound each second in the final 5s. Default: true. */
-  tickAudioEnabled?: boolean;
 }
 
-const AnimatedTextInput = Animated.createAnimatedComponent(TextInput);
-
-/** Numeric countdown derived from the shared timer progress on the UI thread. */
-export function TimerCountdown({ durationSeconds, progress }: { durationSeconds: number; progress: SharedValue<number> }) {
-  const remaining = useDerivedValue(() => Math.max(0, Math.ceil(durationSeconds * progress.value)));
-  const animatedProps = useAnimatedProps(() => ({ text: String(remaining.value) }));
-
-  return (
-    <AnimatedTextInput
-      // Reanimated animates TextInput's native `text` prop, which RN omits from
-      // the public TextInputProps type because it is normally uncontrolled.
-      animatedProps={animatedProps as any}
-      editable={false}
-      caretHidden
-      accessible
-      accessibilityLabel={`${durationSeconds} second sprint timer`}
-      accessibilityRole="timer"
-      style={styles.countdown}
-    />
-  );
-}
-
-export function TimerBar({
-  durationMs,
-  durationSeconds,
-  onTimeUp,
-  onTimeOut,
-  onCriticalThreshold,
-  isPaused = false,
-  isActive = true,
-  tickAudioEnabled = true,
-}: TimerBarProps) {
-  const progress = useSharedValue(1);
-  const pulseOpacity = useSharedValue(1);
-  const { feedback } = useFeedback();
+// Sprints own the deadline. Battle mounts a fresh bar per question.
+export function TimerBar({ deadline, durationSeconds, onTimeOut, isPaused, isActive = true }: TimerBarProps) {
   const theme = useTheme();
-
-  let isReducedMotion = false;
-  try {
-    const acc = useAccessibility();
-    isReducedMotion = acc.isReducedMotionActive;
-  } catch {
-    // TimerBar can also be used outside the accessibility provider.
-  }
-
-  const totalMs = durationMs || (durationSeconds ? durationSeconds * 1000 : 30000);
-  const totalSeconds = Math.max(1, Math.ceil(totalMs / 1000));
-  const timeUpCallback = onTimeUp || onTimeOut;
+  const [battleEnd] = useState(() => Date.now() + durationSeconds * 1000);
+  const end = deadline ?? battleEnd;
+  const [now, setNow] = useState(Date.now);
+  const latest = useRef(onTimeOut);
+  latest.current = onTimeOut;
 
   useEffect(() => {
-    progress.value = 1;
-    pulseOpacity.value = 1;
-    if (!isPaused && isActive) {
-      progress.value = withTiming(0, { duration: totalMs, easing: Easing.linear }, (finished) => {
-        if (finished && timeUpCallback) runOnJS(timeUpCallback)();
-      });
-    }
-  }, [totalMs, isPaused, isActive, timeUpCallback, progress, pulseOpacity]);
-
-  // Threshold detection and second boundaries run from the animated clock, so
-  // there is no JS interval or per-frame React state update during play.
-  useAnimatedReaction(
-    () => Math.ceil(totalSeconds * progress.value),
-    (secondsLeft, previousSecondsLeft) => {
-      if (previousSecondsLeft === null || secondsLeft >= previousSecondsLeft) return;
-      const criticalAt = Math.ceil(totalSeconds * 0.2);
-      if (previousSecondsLeft > criticalAt && secondsLeft <= criticalAt) {
-        if (onCriticalThreshold) runOnJS(onCriticalThreshold)();
-        if (!isReducedMotion) {
-          pulseOpacity.value = withRepeat(
-            withSequence(withTiming(0.4, { duration: 250 }), withTiming(1, { duration: 250 })),
-            -1,
-            true
-          );
-        }
+    if (isPaused || !isActive) return;
+    let fired = false;
+    let timer: ReturnType<typeof setTimeout>;
+    const tick = () => {
+      clearTimeout(timer);
+      if (fired || AppState.currentState === 'background') return;
+      const time = Date.now();
+      setNow(time);
+      if (time >= end) {
+        fired = true;
+        latest.current();
+      } else {
+        timer = setTimeout(tick, ((end - time - 1) % 1000) + 1);
       }
-      const warningAt = Math.min(5, totalSeconds);
-      if (previousSecondsLeft > warningAt && secondsLeft <= warningAt) {
-        runOnJS(feedback.haptics.warningNotification)();
-        if (tickAudioEnabled) runOnJS(feedback.audio.timerTick)();
-      } else if (secondsLeft < previousSecondsLeft && secondsLeft <= 5 && tickAudioEnabled) {
-        runOnJS(feedback.audio.timerTick)();
-      }
-    },
-    [totalSeconds, onCriticalThreshold, isReducedMotion, tickAudioEnabled, feedback, pulseOpacity]
-  );
-
-  const animatedStyle = useAnimatedStyle(() => {
-    const bgColor = interpolateColor(
-      progress.value,
-      [0, 0.2, 0.5, 1],
-      [theme.duoRed, theme.duoRed, theme.duoGold, theme.duoGreen]
-    );
-
-    return {
-      width: `${progress.value * 100}%`,
-      backgroundColor: bgColor,
-      opacity: progress.value < 0.2 && !isReducedMotion ? pulseOpacity.value : 1,
     };
-  });
+    const listener = AppState.addEventListener('change', state => {
+      if (state === 'active') tick();
+      else clearTimeout(timer);
+    });
+    tick();
+    return () => { clearTimeout(timer); listener.remove(); };
+  }, [end, isPaused, isActive]);
 
+  const seconds = Math.max(0, Math.ceil((end - now) / 1000));
+  const fraction = Math.min(1, seconds / durationSeconds);
   return (
-    <View style={styles.container}>
-      <View
-        style={[
-          styles.track,
-          {
-            backgroundColor: theme.backgroundElement,
-            borderColor: theme.cardBorder,
-          },
-        ]}
-        accessible
-        accessibilityRole="progressbar"
-        accessibilityLabel="Time remaining in sprint"
-        accessibilityValue={{ min: 0, max: 100 }}
-      >
-        <Animated.View style={[styles.fill, animatedStyle]} />
+    <View style={styles.row}>
+      <View style={[styles.track, { backgroundColor: theme.backgroundElement }]}>
+        <View style={{ width: `${fraction * 100}%`, height: '100%',
+          backgroundColor: fraction < 0.2 ? theme.duoRed : theme.primary }} />
       </View>
-      <TimerCountdown durationSeconds={totalSeconds} progress={progress} />
+      <ThemedText accessibilityRole="timer" accessibilityLabel={`${seconds} seconds remaining`}
+        style={{ fontVariant: ['tabular-nums'] }}>{seconds}s</ThemedText>
     </View>
   );
 }
 
 const styles = StyleSheet.create({
-  container: { flexDirection: 'row', alignItems: 'center', gap: 8, width: '100%' },
-  track: {
-    flex: 1,
-    height: 10,
-    borderRadius: 8,
-    borderWidth: 1,
-    overflow: 'hidden',
-    marginVertical: 8,
-  },
-  fill: { height: '100%', borderRadius: 8 },
-  countdown: { width: 28, padding: 0, color: '#666', textAlign: 'right', fontVariant: ['tabular-nums'] },
+  row: { flexDirection: 'row', alignItems: 'center', gap: 12 },
+  track: { height: 10, flex: 1, borderRadius: 8, overflow: 'hidden' },
 });

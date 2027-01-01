@@ -10,6 +10,7 @@ export interface QuizState {
   currentIndex: number;
   responses: Snapshot;
   isSubmitting: boolean;
+  deadline: number | null;
   eliminatedOptions: number[];
   activeHintText: string | null;
   initSession: (session: SprintSession) => void;
@@ -19,12 +20,18 @@ export interface QuizState {
 }
 
 const initial = {
-  session: null, currentIndex: 0, responses: [], isSubmitting: false, eliminatedOptions: [], activeHintText: null,
+  session: null, currentIndex: 0, responses: [], isSubmitting: false, eliminatedOptions: [], activeHintText: null, deadline: null,
 };
+
+function questionDeadline(session: SprintSession, index: number) {
+  return session.mode === 'test' && session.timerEnabled
+    ? Date.now() + (session.questions[index].parTimeSeconds ?? 30) * 1000
+    : null;
+}
 
 export const useQuizStore = create<QuizState>((set, get) => ({
   ...initial,
-  initSession: session => set({ ...initial, session }),
+  initSession: session => set({ ...initial, session, deadline: questionDeadline(session, 0) }),
   commitResponse: record => {
     const { session, currentIndex, responses, isSubmitting } = get();
     const question = session?.questions[currentIndex];
@@ -41,7 +48,8 @@ export const useQuizStore = create<QuizState>((set, get) => ({
       set({ isSubmitting: true });
       finish(records);
     } else {
-      set({ currentIndex: currentIndex + 1, eliminatedOptions: [], activeHintText: null });
+      set({ currentIndex: currentIndex + 1, eliminatedOptions: [], activeHintText: null,
+        deadline: questionDeadline(session, currentIndex + 1) });
     }
   },
   resetQuiz: () => set(initial),

@@ -51,6 +51,8 @@ jest.mock('../../../services/syncQueue', () => ({
   isNetworkOnline: jest.fn().mockResolvedValue(true),
 }));
 jest.mock('../../../services/imagePrefetch', () => ({ prefetchQuestionImages: jest.fn().mockResolvedValue(true) }));
+jest.mock('../../../components/themed-text', () => ({ ThemedText: 'Text' }));
+jest.mock('../../../components/SpringPressable', () => ({ SpringPressable: 'Pressable' }));
 jest.mock('../../../components/QuestionCard', () => ({ QuestionCard: 'QuestionCard' }));
 jest.mock('../../../components/TimerBar', () => ({ TimerBar: 'TimerBar' }));
 jest.mock('../../../components/QuizFeedback', () => ({ QuizFeedback: 'QuizFeedback' }));
