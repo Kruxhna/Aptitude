@@ -14,7 +14,7 @@ const { enqueueJob, JOB_TYPES } = require('../config/queue');
 const { sprintSubmitLimiter } = require('../middleware/rateLimiter');
 const { requireIdempotency } = require('../middleware/idempotency');
 const { validateBody } = require('../middleware/validate');
-const { sprintSubmitSchema, sprintHintSchema } = require('../validation/schemas');
+const { sprintSubmitSchema, sprintHintSchema, sprintCheckSchema } = require('../validation/schemas');
 const { getSeenQuestionIds, recordSeenQuestions } = require('../services/seenQuestions');
 const { isNodeUnlocked } = require('../services/pathProgressService');
 
@@ -376,17 +376,47 @@ router.get('/api/sprint', async (req, res, next) => {
       return base;
     });
 
-    const sprintId = `sprint_${req.userId}_${Date.now()}`;
+    const createdAt = Date.now();
+    const expiresAt = new Date(createdAt + 1800 * 1000).toISOString();
+    const questionSnapshots = questions.map((q) => ({
+      _id: q._id.toString(),
+      id: q._id.toString(),
+      itemId: q.itemId || q._id.toString(),
+      revision: q.revision ?? 1,
+      text: q.text,
+      type: q.type,
+      skill: q.skill,
+      conceptId: q.conceptId || null,
+      difficulty: q.difficulty,
+      options: Array.isArray(q.options) ? [...q.options] : [],
+      imageOptions: Array.isArray(q.imageOptions) ? [...q.imageOptions] : [],
+      imagePath: q.imagePath || null,
+      correctOptionIndex: q.correctOptionIndex,
+      correctImageIndex: q.correctImageIndex,
+      correctAnswer: q.correctAnswer,
+      tolerance: q.tolerance,
+      explanation: q.explanation || '',
+      strategyTip: q.strategyTip || null,
+      wrongAnswerExplanations: q.wrongAnswerExplanations
+        ? toPlainExplanations(q.wrongAnswerExplanations)
+        : null,
+      hintLevels: q.hintLevels || null,
+      parTimeSeconds: q.parTimeSeconds || 30,
+    }));
+
+    const sprintId = `sprint_${req.userId}_${createdAt}`;
     const sessionData = {
       userId: req.userId.toString(),
-      questionIds: questions.map((q) => q._id.toString()),
+      questionIds: questionSnapshots.map((q) => q._id),
+      questionSnapshots,
       sprintType: type,
       mode,
       nodeId: rawNodeId,
       skillFilter: nodeFilter?.skill || null,
       conceptId: nodeFilter?.conceptId || null,
       topic: nodeFilter?.topic || null,
-      createdAt: Date.now(),
+      createdAt,
+      expiresAt,
     };
 
     // Store in Redis (30-minute expiry)
@@ -397,6 +427,8 @@ router.get('/api/sprint', async (req, res, next) => {
       sprintId,
       type,
       mode,
+      timerEnabled: Boolean(modeConfig.timerEnabled),
+      expiresAt,
       questionCount: shapedQuestions.length,
       questions: shapedQuestions,
     });
@@ -485,16 +517,22 @@ router.post(
         return next(error);
       }
 
-      // 3. Fetch questions, score answers
+      // 3. Grade against stored issued snapshots (fall back to DB only for legacy sessions)
       const questionIds = responses.map((r) => r.questionId);
-      const questions = await Question.find({ _id: { $in: questionIds } }).lean();
-      if (questions.length !== sessionQuestionIds.size) {
-        return res.status(400).json({ error: 'One or more sprint questions are no longer available' });
-      }
       const questionMap = {};
-      questions.forEach((q) => {
-        questionMap[q._id.toString()] = q;
-      });
+      if (Array.isArray(sessionData.questionSnapshots) && sessionData.questionSnapshots.length === sessionQuestionIds.size) {
+        sessionData.questionSnapshots.forEach((snap) => {
+          questionMap[String(snap._id || snap.id)] = snap;
+        });
+      } else {
+        const questions = await Question.find({ _id: { $in: questionIds } }).lean();
+        if (questions.length !== sessionQuestionIds.size) {
+          return res.status(400).json({ error: 'One or more sprint questions are no longer available' });
+        }
+        questions.forEach((q) => {
+          questionMap[q._id.toString()] = q;
+        });
+      }
 
       const results = [];
       const formattedResponses = [];
@@ -877,6 +915,71 @@ router.post(
         hintsRemaining,
         eliminatedOptionIndexes,
         eliminatedOptions,
+      });
+    } catch (err) {
+      next(err);
+    }
+  }
+);
+
+/**
+ * POST /api/sprint/check
+ * Learn-only verification endpoint. Grades a single response against the
+ * stored session snapshot without mutating XP, Elo, streaks, or counters.
+ */
+router.post(
+  '/api/sprint/check',
+  validateBody(sprintCheckSchema),
+  async (req, res, next) => {
+    try {
+      const { sprintId, questionId, answer } = req.body;
+
+      const sessionDataStr = await redisClient.get(`sprint:${sprintId}`);
+      if (!sessionDataStr) {
+        return res.status(409).json({ error: 'Sprint session expired or already submitted' });
+      }
+      const sessionData = JSON.parse(sessionDataStr);
+      if (sessionData.userId !== req.userId.toString()) {
+        return res.status(403).json({ error: 'Unauthorized sprint session' });
+      }
+
+      const mode = VALID_MODES.has(sessionData.mode) ? sessionData.mode : 'test';
+      if (mode !== 'learn') {
+        return res.status(403).json({
+          error: 'Instant answer checks are only available in Learn mode',
+          code: 'CHECK_DISABLED_IN_MODE',
+        });
+      }
+
+      const sessionQuestionIds = new Set(sessionData.questionIds || []);
+      if (!sessionQuestionIds.has(questionId)) {
+        return res.status(400).json({ error: 'Question does not belong to this sprint session' });
+      }
+
+      let snapshot = Array.isArray(sessionData.questionSnapshots)
+        ? sessionData.questionSnapshots.find((q) => String(q._id || q.id) === questionId)
+        : null;
+      if (!snapshot) {
+        snapshot = await Question.findById(questionId).lean();
+      }
+      if (!snapshot) {
+        return res.status(404).json({ error: 'Question snapshot not found' });
+      }
+
+      const { correct, correctAnswer } = scoreAnswer(snapshot, answer);
+      const plainWrong = snapshot.wrongAnswerExplanations
+        ? toPlainExplanations(snapshot.wrongAnswerExplanations)
+        : null;
+      const wrongAnswerExplanation =
+        !correct && plainWrong && answer !== null && answer !== undefined
+          ? plainWrong[String(answer)] || undefined
+          : undefined;
+
+      res.json({
+        correct,
+        correctAnswer,
+        explanation: snapshot.explanation || '',
+        ...(wrongAnswerExplanation ? { wrongAnswerExplanation } : {}),
       });
     } catch (err) {
       next(err);

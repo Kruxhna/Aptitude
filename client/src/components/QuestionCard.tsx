@@ -17,6 +17,7 @@ interface QuestionCardProps {
   nextQuestion?: any;
   onAnswer: (answer: number) => void;
   selectedAnswer?: any;
+  verifiedCorrectAnswer?: number | string | null;
   eliminatedOptions?: number[];
   activeHint?: string | null;
 }
@@ -26,6 +27,7 @@ export function QuestionCard({
   nextQuestion,
   onAnswer,
   selectedAnswer,
+  verifiedCorrectAnswer,
   eliminatedOptions = [],
   activeHint,
 }: QuestionCardProps) {
@@ -52,15 +54,16 @@ export function QuestionCard({
   }
 
   const isAnswered = selectedAnswer !== null && selectedAnswer !== undefined;
-  const correctAnswer = question.correctAnswer;
+  const correctAnswer = verifiedCorrectAnswer;
 
   const getOptionState = (optionIndex: number) => {
     if (!isAnswered) return 'default';
-    // User picked this option and it's right
-    if (optionIndex === selectedAnswer && (optionIndex === correctAnswer || correctAnswer === undefined)) return 'correct';
-    // User picked this option and it's wrong
+    if (correctAnswer === undefined || correctAnswer === null) {
+      return optionIndex === selectedAnswer ? 'selected' : 'default';
+    }
+    // Verified result returned from server
+    if (optionIndex === selectedAnswer && optionIndex === correctAnswer) return 'correct';
     if (optionIndex === selectedAnswer && optionIndex !== correctAnswer) return 'incorrect';
-    // User picked wrong, but this option is the actual correct answer -> reveal it
     if (optionIndex === correctAnswer) return 'revealed-correct';
     return 'dimmed';
   };
@@ -69,14 +72,9 @@ export function QuestionCard({
     if (isAnswered) return;
     if (question.type !== 'numerical' && eliminatedOptions.includes(answerValue)) return;
 
-    const isCorrect = correctAnswer !== undefined ? answerValue === correctAnswer : true;
-    if (isCorrect) {
-      feedback.haptics.correctAnswerCombo();
-      feedback.audio.correct();
-    } else {
-      feedback.haptics.failureDoubleTap();
-      feedback.audio.wrong();
-    }
+    // Neutral tap feedback only; never play success/failure audio before verification.
+    feedback.haptics.lightTap();
+    feedback.audio.buttonTap();
 
     onAnswer(answerValue);
   };
@@ -97,6 +95,7 @@ export function QuestionCard({
         // Option styles based on state
         const isCorrect = state === 'correct' || state === 'revealed-correct';
         const isIncorrect = state === 'incorrect';
+        const isNeutralSelected = state === 'selected';
         const isDimmed = state === 'dimmed' || isEliminated;
 
         let cardBg = theme.card;
@@ -111,6 +110,10 @@ export function QuestionCard({
           cardBg = theme.duoRedLight;
           cardBorder = theme.duoRed;
           cardBottomBorder = theme.duoRedDark;
+        } else if (isNeutralSelected) {
+          cardBg = theme.backgroundElement;
+          cardBorder = theme.text;
+          cardBottomBorder = theme.text;
         }
 
         return (
@@ -301,6 +304,7 @@ export function QuestionCard({
               const isEliminated = eliminatedOptions.includes(index);
               const isCorrect = state === 'correct' || state === 'revealed-correct';
               const isIncorrect = state === 'incorrect';
+              const isNeutralSelected = state === 'selected';
               const isDimmed = state === 'dimmed' || isEliminated;
               const optUri = resolveAssetUrl(imgPath);
 
@@ -316,6 +320,10 @@ export function QuestionCard({
                 cardBg = theme.duoRedLight;
                 cardBorder = theme.duoRed;
                 cardBottomBorder = theme.duoRedDark;
+              } else if (isNeutralSelected) {
+                cardBg = theme.backgroundElement;
+                cardBorder = theme.text;
+                cardBottomBorder = theme.text;
               }
 
               return (

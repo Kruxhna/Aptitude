@@ -3,9 +3,16 @@ import {
   Question,
   SprintSession,
   SprintMode,
+  SprintCheckResponse,
   SprintSubmissionResponse,
 } from '../api';
 import type { QuizAnswer, QuizResponseRecord } from '../services/quizAnswer';
+
+export type FeedbackStatus = 'idle' | 'recorded' | 'checking' | 'verified' | 'error';
+
+export interface VerifiedFeedbackState extends SprintCheckResponse {
+  questionId: string;
+}
 
 export type { QuizAnswer, QuizResponseRecord };
 
@@ -17,6 +24,8 @@ export interface QuizState {
   selectedAnswer: QuizAnswer | 'TIMEOUT' | null;
   isAnswered: boolean;
   isLastAnswerCorrect: boolean | null;
+  feedbackStatus: FeedbackStatus;
+  verifiedFeedback: VerifiedFeedbackState | null;
   sessionStreak: number;
   hintsRemaining: number;
   eliminatedOptions: number[];
@@ -42,6 +51,9 @@ export interface QuizState {
   skipQuestion: (timeSpentMs: number) => readonly QuizResponseRecord[];
   advanceToNextQuestion: () => { isFinished: boolean; nextIndex: number; responses: readonly QuizResponseRecord[] };
   setShowFeedback: (show: boolean) => void;
+  setVerifiedFeedback: (questionId: string, feedback: SprintCheckResponse) => void;
+  setFeedbackError: (questionId: string) => void;
+  setFeedbackChecking: (questionId: string) => void;
   setShowConfetti: (show: boolean) => void;
   setSubmitting: (submitting: boolean) => void;
   setSubmissionResult: (result: SprintSubmissionResponse | null) => void;
@@ -57,6 +69,8 @@ const DEFAULT_QUIZ_STATE = {
   selectedAnswer: null,
   isAnswered: false,
   isLastAnswerCorrect: null,
+  feedbackStatus: 'idle' as FeedbackStatus,
+  verifiedFeedback: null as VerifiedFeedbackState | null,
   sessionStreak: 0,
   hintsRemaining: 2,
   eliminatedOptions: [],
@@ -82,6 +96,8 @@ export const useQuizStore = create<QuizState>((set, get) => ({
       selectedAnswer: null,
       isAnswered: false,
       isLastAnswerCorrect: null,
+      feedbackStatus: 'idle',
+      verifiedFeedback: null,
       sessionStreak: 0,
       hintsRemaining: mode === 'learn' ? 5 : 2,
       eliminatedOptions: [],
@@ -124,7 +140,7 @@ export const useQuizStore = create<QuizState>((set, get) => ({
   },
 
   submitOptionAnswer: (answer: QuizAnswer, timeSpentMs: number) => {
-    const { session, currentIndex, sessionStreak, responses } = get();
+    const { session, sprintMode, currentIndex, sessionStreak, responses } = get();
     if (!session) {
       return { isCorrect: false, streakCount: sessionStreak, isMilestone: false, responses: Object.freeze([...responses]) };
     }
@@ -142,24 +158,18 @@ export const useQuizStore = create<QuizState>((set, get) => ({
       return { isCorrect: false, streakCount: sessionStreak, isMilestone: false, responses: nextResponses };
     }
 
-    const correct =
-      currentQuestion?.correctAnswer !== undefined
-        ? answer === currentQuestion.correctAnswer
-        : answer !== null && answer !== 'SKIPPED';
-
-    const nextStreak = correct ? sessionStreak + 1 : 0;
-    const isMilestone = correct && (nextStreak === 5 || (nextStreak > 5 && nextStreak % 5 === 0));
-
+    // Never guess correctness, XP, streak, or confetti locally before server confirmation.
     set({
       selectedAnswer: answer,
       isAnswered: true,
-      isLastAnswerCorrect: correct,
-      sessionStreak: nextStreak,
+      isLastAnswerCorrect: null,
+      feedbackStatus: sprintMode === 'learn' ? 'checking' : 'recorded',
+      verifiedFeedback: null,
       showFeedback: true,
-      showConfetti: isMilestone,
+      showConfetti: false,
     });
 
-    return { isCorrect: correct, streakCount: nextStreak, isMilestone, responses: nextResponses };
+    return { isCorrect: false, streakCount: sessionStreak, isMilestone: false, responses: nextResponses };
   },
 
   timeOutQuestion: (timerDurationMs: number) => {
@@ -182,7 +192,9 @@ export const useQuizStore = create<QuizState>((set, get) => ({
     set({
       selectedAnswer: 'TIMEOUT',
       isAnswered: true,
-      isLastAnswerCorrect: false,
+      isLastAnswerCorrect: null,
+      feedbackStatus: 'recorded',
+      verifiedFeedback: null,
       sessionStreak: 0,
       showFeedback: true,
     });
@@ -257,6 +269,9 @@ export const useQuizStore = create<QuizState>((set, get) => ({
       showFeedback: false,
       selectedAnswer: null,
       isAnswered: false,
+      isLastAnswerCorrect: null,
+      feedbackStatus: 'idle',
+      verifiedFeedback: null,
       eliminatedOptions: [],
       activeHintText: null,
       currentIndex: isFinished ? currentIndex : currentIndex + 1,
@@ -270,6 +285,31 @@ export const useQuizStore = create<QuizState>((set, get) => ({
   },
 
   setShowFeedback: (show: boolean) => set({ showFeedback: show }),
+  setVerifiedFeedback: (questionId: string, feedback: SprintCheckResponse) => {
+    const { session, currentIndex } = get();
+    const currentQuestion = session?.questions[currentIndex];
+    const currentId = currentQuestion?._id || currentQuestion?.id || `q_${currentIndex}`;
+    if (!session || questionId !== currentId) return;
+    set({
+      isLastAnswerCorrect: feedback.correct,
+      feedbackStatus: 'verified',
+      verifiedFeedback: { ...feedback, questionId },
+    });
+  },
+  setFeedbackError: (questionId: string) => {
+    const { session, currentIndex } = get();
+    const currentQuestion = session?.questions[currentIndex];
+    const currentId = currentQuestion?._id || currentQuestion?.id || `q_${currentIndex}`;
+    if (!session || questionId !== currentId) return;
+    set({ feedbackStatus: 'error' });
+  },
+  setFeedbackChecking: (questionId: string) => {
+    const { session, currentIndex } = get();
+    const currentQuestion = session?.questions[currentIndex];
+    const currentId = currentQuestion?._id || currentQuestion?.id || `q_${currentIndex}`;
+    if (!session || questionId !== currentId) return;
+    set({ feedbackStatus: 'checking' });
+  },
   setShowConfetti: (show: boolean) => set({ showConfetti: show }),
   setSubmitting: (submitting: boolean) => set({ isSubmitting: submitting }),
   setSubmissionResult: (result: SprintSubmissionResponse | null) =>

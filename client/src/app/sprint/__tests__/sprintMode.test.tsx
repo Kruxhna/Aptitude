@@ -204,4 +204,30 @@ describe('Learn vs Ranked Sprint Scaffolding', () => {
       expect(result.message).toContain('No hint packs');
     }
   });
+
+  test('unverified stays neutral: Ranked and pending Learn never assume correctness, XP, streak, or confetti', () => {
+    useQuizStore.getState().initSession(
+      {
+        sprintId: 's_ranked',
+        type: 'quick',
+        mode: 'test',
+        questionCount: 1,
+        questions: [{ id: 'q1', _id: 'q1', type: 'mcq', skill: 'quantitative', text: 'Pick 110', options: ['2', '105', '110', '115'] }],
+      },
+      'quick',
+      'test'
+    );
+    const submitRes = useQuizStore.getState().submitOptionAnswer(2, 2500);
+    expect(submitRes.isCorrect).toBe(false);
+    expect(useQuizStore.getState().isLastAnswerCorrect).toBeNull();
+    expect(useQuizStore.getState().sessionStreak).toBe(0);
+    expect(useQuizStore.getState().showConfetti).toBe(false);
+  });
+
+  test('deadlines stay absolute and foreground time excludes feedback and background time', () => {
+    const { computeDeadlineRemainingMs } = require('../[type]');
+    expect(typeof computeDeadlineRemainingMs).toBe('function');
+    // 30s deadline started at t=1000, backgrounded from t=1000 to t=21000 -> 10s left
+    expect(computeDeadlineRemainingMs(31000, 21000)).toBe(10000);
+  });
 });

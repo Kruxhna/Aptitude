@@ -20,19 +20,23 @@ const { width: SCREEN_WIDTH } = Dimensions.get('window');
 
 export interface QuizFeedbackProps {
   visible: boolean;
-  isCorrect: boolean;
+  status?: 'recorded' | 'checking' | 'verified' | 'error';
+  isCorrect: boolean | null;
   xp_gained?: number;
   explanation?: string;
   strategyTip?: string | null;
+  onRetryCheck?: () => void;
   onContinue: () => void;
 }
 
 export function QuizFeedback({
   visible,
+  status,
   isCorrect,
-  xp_gained = 15,
+  xp_gained = 0,
   explanation,
   strategyTip,
+  onRetryCheck,
   onContinue,
 }: QuizFeedbackProps) {
   const theme = useTheme();
@@ -80,13 +84,13 @@ export function QuizFeedback({
           withSpring(1.0, { damping: 12, stiffness: 200 })
         );
 
-        if (isCorrect) {
+        if (status === 'verified' && isCorrect === true) {
           // Mascot celebratory bounce
           robotTranslateY.value = withSequence(
             withDelay(120, withTiming(-18, { duration: 220, easing: Easing.out(Easing.quad) })),
             withSpring(0, { damping: 10, stiffness: 180 })
           );
-        } else {
+        } else if (status === 'verified' && isCorrect === false) {
           // Mascot subtle shake
           translateX.value = withSequence(
             withTiming(-6, { duration: 60 }),
@@ -134,12 +138,50 @@ export function QuizFeedback({
 
   if (!visible) return null;
 
-  const backgroundColor = isCorrect ? theme.duoGreenLight : theme.duoRedLight;
-  const textColor = isCorrect ? theme.statusCorrectText : theme.statusIncorrectText;
-  const borderColor = isCorrect ? theme.duoGreen : theme.duoRed;
-  const borderBottomColor = isCorrect ? theme.duoGreenDark : theme.duoRedDark;
-  const titleText = isCorrect ? 'Excellent!' : 'Incorrect';
-  const badgeLabel = isCorrect ? '[CORRECT] ✓' : '[INCORRECT] ✕';
+  const resolvedStatus =
+    status ?? (isCorrect === null ? 'recorded' : 'verified');
+  const isVerifiedCorrect = resolvedStatus === 'verified' && isCorrect === true;
+  const isVerifiedWrong = resolvedStatus === 'verified' && isCorrect === false;
+  const isNeutral = !isVerifiedCorrect && !isVerifiedWrong;
+
+  const backgroundColor = isVerifiedCorrect
+    ? theme.duoGreenLight
+    : isVerifiedWrong
+    ? theme.duoRedLight
+    : theme.backgroundElement;
+  const textColor = isVerifiedCorrect
+    ? theme.statusCorrectText
+    : isVerifiedWrong
+    ? theme.statusIncorrectText
+    : theme.text;
+  const borderColor = isVerifiedCorrect
+    ? theme.duoGreen
+    : isVerifiedWrong
+    ? theme.duoRed
+    : theme.cardBorder;
+  const borderBottomColor = isVerifiedCorrect
+    ? theme.duoGreenDark
+    : isVerifiedWrong
+    ? theme.duoRedDark
+    : theme.cardBorder;
+  const titleText = isVerifiedCorrect
+    ? 'Correct!'
+    : isVerifiedWrong
+    ? 'Incorrect'
+    : resolvedStatus === 'checking'
+    ? 'Checking answer…'
+    : resolvedStatus === 'error'
+    ? 'Could not verify'
+    : 'Answer recorded';
+  const badgeLabel = isVerifiedCorrect
+    ? '[CORRECT] ✓'
+    : isVerifiedWrong
+    ? '[INCORRECT] ✕'
+    : resolvedStatus === 'checking'
+    ? '[PENDING]'
+    : resolvedStatus === 'error'
+    ? '[RETRY]'
+    : '[RECORDED]';
 
   return (
     <Animated.View style={[styles.overlayContainer, bannerAnimatedStyle]}>
@@ -160,7 +202,13 @@ export function QuizFeedback({
           <Animated.View style={[styles.robotContainer, robotAnimatedStyle]}>
             <SprintyMascot
               size="sm"
-              overrideEmotion={isCorrect ? 'EXCITED_JUMP' : 'SAD_HEADSHAKE'}
+              overrideEmotion={
+                isVerifiedCorrect
+                  ? 'EXCITED_JUMP'
+                  : isVerifiedWrong
+                  ? 'SAD_HEADSHAKE'
+                  : 'IDLE_HOVER'
+              }
             />
           </Animated.View>
 
@@ -170,7 +218,13 @@ export function QuizFeedback({
               <View
                 style={[
                   styles.dualEncodingBadge,
-                  { backgroundColor: isCorrect ? theme.duoGreen : theme.duoRed },
+                  {
+                    backgroundColor: isVerifiedCorrect
+                      ? theme.duoGreen
+                      : isVerifiedWrong
+                      ? theme.duoRed
+                      : theme.textMuted,
+                  },
                 ]}
               >
                 <Text style={styles.dualEncodingBadgeText}>{badgeLabel}</Text>
@@ -178,20 +232,20 @@ export function QuizFeedback({
               <ThemedText style={[styles.titleText, { color: textColor }]}>
                 {titleText}
               </ThemedText>
-              {isCorrect && xp_gained > 0 && (
+              {isVerifiedCorrect && xp_gained > 0 && (
                 <View style={styles.xpBadge}>
                   <Text style={styles.xpText}>+{xp_gained} XP</Text>
                 </View>
               )}
             </View>
 
-            {strategyTip ? (
+            {strategyTip && !isNeutral ? (
               <ThemedText style={[styles.strategyTipText, { color: textColor }]}>
                 💡 {strategyTip}
               </ThemedText>
             ) : null}
 
-            {explanation ? (
+            {explanation && !isNeutral ? (
               <ThemedText style={styles.explanationText} numberOfLines={4}>
                 {explanation}
               </ThemedText>
@@ -199,14 +253,43 @@ export function QuizFeedback({
           </View>
         </View>
 
+        {resolvedStatus === 'error' && onRetryCheck ? (
+          <TouchableOpacity
+            style={[
+              styles.continueButton,
+              {
+                backgroundColor: theme.card,
+                borderColor: theme.cardBorder,
+                borderBottomColor: theme.cardBorder,
+                borderWidth: 2,
+                marginBottom: 8,
+              },
+            ]}
+            onPress={onRetryCheck}
+            accessible={true}
+            accessibilityRole="button"
+            accessibilityLabel="Retry check"
+          >
+            <Text style={[styles.continueButtonText, { color: theme.text }]}>RETRY CHECK</Text>
+          </TouchableOpacity>
+        ) : null}
+
         {/* Continue Action Button (Duolingo 3D) */}
         <TouchableOpacity
           style={[
             styles.continueButton,
             isDismissing && { opacity: 0.7 },
             {
-              backgroundColor: isCorrect ? theme.duoGreen : theme.duoRed,
-              borderBottomColor: isCorrect ? theme.duoGreenDark : theme.duoRedDark,
+              backgroundColor: isVerifiedCorrect
+                ? theme.duoGreen
+                : isVerifiedWrong
+                ? theme.duoRed
+                : theme.text,
+              borderBottomColor: isVerifiedCorrect
+                ? theme.duoGreenDark
+                : isVerifiedWrong
+                ? theme.duoRedDark
+                : theme.textMuted,
               borderWidth: isHighContrast ? 2 : 0,
               borderColor: isHighContrast ? theme.contrastBorder : 'transparent',
             },

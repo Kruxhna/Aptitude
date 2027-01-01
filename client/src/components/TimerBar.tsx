@@ -21,6 +21,8 @@ import { useTheme } from '../hooks/use-theme';
 interface TimerBarProps {
   durationMs?: number;
   durationSeconds?: number;
+  /** Absolute epoch ms deadline; prevents re-renders, hints, or backgrounding from resetting the clock. */
+  deadlineMs?: number | null;
   onTimeUp?: () => void;
   onTimeOut?: () => void;
   onCriticalThreshold?: () => void;
@@ -55,6 +57,7 @@ export function TimerCountdown({ durationSeconds, progress }: { durationSeconds:
 export function TimerBar({
   durationMs,
   durationSeconds,
+  deadlineMs,
   onTimeUp,
   onTimeOut,
   onCriticalThreshold,
@@ -80,14 +83,23 @@ export function TimerBar({
   const timeUpCallback = onTimeUp || onTimeOut;
 
   useEffect(() => {
-    progress.value = 1;
+    const remainingMs =
+      typeof deadlineMs === 'number'
+        ? Math.max(0, deadlineMs - Date.now())
+        : totalMs;
+    const startRatio = totalMs > 0 ? Math.min(1, Math.max(0, remainingMs / totalMs)) : 0;
+    progress.value = startRatio;
     pulseOpacity.value = 1;
     if (!isPaused && isActive) {
-      progress.value = withTiming(0, { duration: totalMs, easing: Easing.linear }, (finished) => {
+      if (remainingMs <= 0) {
+        if (timeUpCallback) timeUpCallback();
+        return;
+      }
+      progress.value = withTiming(0, { duration: remainingMs, easing: Easing.linear }, (finished) => {
         if (finished && timeUpCallback) runOnJS(timeUpCallback)();
       });
     }
-  }, [totalMs, isPaused, isActive, timeUpCallback, progress, pulseOpacity]);
+  }, [totalMs, deadlineMs, isPaused, isActive, timeUpCallback, progress, pulseOpacity]);
 
   // Threshold detection and second boundaries run from the animated clock, so
   // there is no JS interval or per-frame React state update during play.

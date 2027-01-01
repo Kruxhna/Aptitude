@@ -41,6 +41,12 @@ const sprintHintSchema = z.object({
   level: z.union([z.literal(1), z.literal(2), z.literal(3)]),
 });
 
+const sprintCheckSchema = z.object({
+  sprintId: nonEmptyString(200),
+  questionId: nonEmptyString(100),
+  answer: answerSchema,
+});
+
 const shopItemSchema = z.object({
   itemId: nonEmptyString(64),
   quantity: z.number().int().min(1).max(20).optional(),
@@ -141,6 +147,7 @@ module.exports = {
   ianaTimezoneSchema,
   sprintSubmitSchema,
   sprintHintSchema,
+  sprintCheckSchema,
   shopItemSchema,
   placementSubmitSchema,
   goalsSchema,

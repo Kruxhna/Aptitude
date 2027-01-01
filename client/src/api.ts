@@ -243,10 +243,19 @@ export interface SprintSession {
   sprintId: string;
   type: string;
   mode: SprintMode;
+  timerEnabled?: boolean;
+  expiresAt?: string;
   nodeId?: string | null;
   isOfflineFallback?: boolean;
   questionCount: number;
   questions: Question[];
+}
+
+export interface SprintCheckResponse {
+  correct: boolean;
+  correctAnswer: string | number | null;
+  explanation: string;
+  wrongAnswerExplanation?: string | null;
 }
 
 export interface SprintSubmissionResponse {
@@ -666,6 +675,19 @@ export const api = {
     const headers = idempotencyKey ? { 'Idempotency-Key': idempotencyKey } : undefined;
     const response = await apiClient.post('/sprint/submit', payload, { headers });
     return response.data;
+  },
+
+  checkSprintAnswer: async (payload: {
+    sprintId: string;
+    questionId: string;
+    answer: QuizResponseRecord['answer'];
+  }): Promise<SprintCheckResponse> => {
+    try {
+      const response = await apiClient.post('/sprint/check', payload);
+      return response.data;
+    } catch (err) {
+      throw toApiError(err, 'Could not verify answer right now.');
+    }
   },
 
   requestHint: async (

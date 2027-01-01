@@ -1,5 +1,6 @@
 import React, { useEffect, useState, useRef } from 'react';
 import {
+  AppState,
   View,
   Text,
   StyleSheet,
@@ -40,6 +41,10 @@ const PER_QUESTION_TIMERS: Record<string, number> = {
   logical: 40,
   spatial: 35,
 };
+
+export function computeDeadlineRemainingMs(deadlineMs: number, nowMs = Date.now()): number {
+  return Math.max(0, deadlineMs - nowMs);
+}
 
 export function normalizeNodeIdParam(nodeId?: string | string[]): string | undefined {
   const value = Array.isArray(nodeId) ? nodeId[0] : nodeId;
@@ -266,6 +271,8 @@ export default function ActiveSprintScreen() {
   const selectedAnswer = useQuizStore((s) => s.selectedAnswer);
   const isAnswered = useQuizStore((s) => s.isAnswered);
   const isLastAnswerCorrect = useQuizStore((s) => s.isLastAnswerCorrect);
+  const feedbackStatus = useQuizStore((s) => s.feedbackStatus);
+  const verifiedFeedback = useQuizStore((s) => s.verifiedFeedback);
   const sessionStreak = useQuizStore((s) => s.sessionStreak);
   const hintsRemaining = useQuizStore((s) => s.hintsRemaining);
   const eliminatedOptions = useQuizStore((s) => s.eliminatedOptions);
@@ -283,6 +290,9 @@ export default function ActiveSprintScreen() {
   const skipQuestion = useQuizStore((s) => s.skipQuestion);
   const advanceToNextQuestion = useQuizStore((s) => s.advanceToNextQuestion);
   const applyServerHint = useQuizStore((s) => s.applyServerHint);
+  const setVerifiedFeedback = useQuizStore((s) => s.setVerifiedFeedback);
+  const setFeedbackError = useQuizStore((s) => s.setFeedbackError);
+  const setFeedbackChecking = useQuizStore((s) => s.setFeedbackChecking);
   const setShowConfetti = useQuizStore((s) => s.setShowConfetti);
   const setSubmitting = useQuizStore((s) => s.setSubmitting);
   const setSubmissionResult = useQuizStore((s) => s.setSubmissionResult);
@@ -290,8 +300,44 @@ export default function ActiveSprintScreen() {
   // Horizontal fade-in animation for questions
   const questionOpacity = useSharedValue(1);
   const questionTranslateX = useSharedValue(0);
-  const questionStartTime = useRef<number>(Date.now());
+  const foregroundAccumulatedMsRef = useRef<number>(0);
+  const foregroundStartedAtRef = useRef<number | null>(Date.now());
+  const questionDeadlinesRef = useRef<Record<string, number>>({});
+  const appStateRef = useRef<string>(AppState?.currentState || 'active');
   const finishingRef = useRef(false);
+
+  const resetForegroundClock = () => {
+    foregroundAccumulatedMsRef.current = 0;
+    foregroundStartedAtRef.current = appStateRef.current === 'active' ? Date.now() : null;
+  };
+
+  const pauseForegroundClock = () => {
+    if (foregroundStartedAtRef.current !== null) {
+      foregroundAccumulatedMsRef.current += Math.max(0, Date.now() - foregroundStartedAtRef.current);
+      foregroundStartedAtRef.current = null;
+    }
+  };
+
+  const consumeForegroundMs = () => {
+    pauseForegroundClock();
+    return Math.max(100, Math.round(foregroundAccumulatedMsRef.current));
+  };
+
+  useEffect(() => {
+    if (typeof AppState?.addEventListener !== 'function') return;
+    const sub = AppState.addEventListener('change', (nextState) => {
+      appStateRef.current = nextState;
+      const qState = useQuizStore.getState();
+      if (nextState === 'active') {
+        if (!qState.showFeedback && qState.selectedAnswer === null && foregroundStartedAtRef.current === null) {
+          foregroundStartedAtRef.current = Date.now();
+        }
+      } else {
+        pauseForegroundClock();
+      }
+    });
+    return () => sub.remove();
+  }, []);
 
   useEffect(() => {
     fetchSprint();
@@ -310,8 +356,9 @@ export default function ActiveSprintScreen() {
       const sprintMode = (paramMode === 'learn' ? 'learn' : 'test') as SprintMode;
       const data = await fetchSprintSession(type, paramMode, activeNodeId);
       finishingRef.current = false;
+      questionDeadlinesRef.current = {};
       initSession(data, type || 'standard', sprintMode);
-      questionStartTime.current = Date.now();
+      resetForegroundClock();
       triggerQuestionEntryAnimation();
     } catch (err: any) {
       console.warn('[ActiveSprintScreen] Error loading sprint:', err);
@@ -327,26 +374,48 @@ export default function ActiveSprintScreen() {
   }, [nextQuestion]);
 
   const timerSeconds = currentQuestion
-    ? PER_QUESTION_TIMERS[currentQuestion.skill] || 30
+    ? currentQuestion.parTimeSeconds || PER_QUESTION_TIMERS[currentQuestion.skill] || 30
     : 30;
+  const timerEnabled = Boolean(session && session.mode === 'test' && session.timerEnabled !== false);
+  const currentQuestionKey = currentQuestion ? (currentQuestion._id || currentQuestion.id) : '';
+  const questionDeadlineMs =
+    timerEnabled && currentQuestionKey
+      ? (questionDeadlinesRef.current[currentQuestionKey] ??= Date.now() + timerSeconds * 1000)
+      : null;
+
+  const verifyLearnAnswer = async (questionId: string, answer: QuizAnswer) => {
+    const activeSession = useQuizStore.getState().session;
+    if (!activeSession || activeSession.mode !== 'learn') return;
+    if (isLocalFallbackSession(activeSession)) {
+      setFeedbackError(questionId);
+      return;
+    }
+    setFeedbackChecking(questionId);
+    try {
+      const res = await api.checkSprintAnswer({
+        sprintId: activeSession.sprintId || activeSession.id || '',
+        questionId,
+        answer,
+      });
+      setVerifiedFeedback(questionId, res);
+    } catch {
+      setFeedbackError(questionId);
+    }
+  };
 
   const handleAnswerSubmit = (answer: QuizAnswer) => {
     const state = useQuizStore.getState();
     if (finishingRef.current || state.selectedAnswer !== null || state.showFeedback || state.isAnswered) return;
 
+    const activeQ = state.session?.questions[state.currentIndex];
+    const activeQId = activeQ?._id || activeQ?.id || `q_${state.currentIndex}`;
     const beforeLen = state.responses.length;
-    const timeSpent = Math.max(100, Date.now() - questionStartTime.current);
-    const { isCorrect, isMilestone, responses: nextResponses } = submitOptionAnswer(answer, timeSpent);
+    const timeSpent = consumeForegroundMs();
+    const { responses: nextResponses } = submitOptionAnswer(answer, timeSpent);
     if (nextResponses.length === beforeLen) return;
 
-    if (isCorrect) {
-      mascot.setEmotion('EXCITED_JUMP', 2500);
-      if (isMilestone) {
-        feedback.audio.levelUp();
-        feedback.haptics.successHeavy();
-      }
-    } else {
-      mascot.setEmotion('SAD_HEADSHAKE', 2500);
+    if (state.sprintMode === 'learn' && state.session && !isLocalFallbackSession(state.session)) {
+      void verifyLearnAnswer(activeQId, answer);
     }
   };
 
@@ -375,11 +444,9 @@ export default function ActiveSprintScreen() {
     const state = useQuizStore.getState();
     if (finishingRef.current || state.selectedAnswer !== null || state.showFeedback || state.isAnswered) return;
     const beforeLen = state.responses.length;
-    const nextResponses = timeOutQuestion(timerSeconds * 1000);
+    const timeSpent = Math.max(consumeForegroundMs(), timerSeconds * 1000);
+    const nextResponses = timeOutQuestion(timeSpent);
     if (nextResponses.length === beforeLen) return;
-    mascot.setEmotion('SAD_HEADSHAKE', 2500);
-    feedback.audio.wrong();
-    feedback.haptics.failureDoubleTap();
   };
 
   const handleUseHint = async () => {
@@ -416,7 +483,7 @@ export default function ActiveSprintScreen() {
     const state = useQuizStore.getState();
     if (finishingRef.current || state.selectedAnswer !== null || state.showFeedback) return;
     const beforeLen = state.responses.length;
-    const timeSpent = Math.max(100, Date.now() - questionStartTime.current);
+    const timeSpent = consumeForegroundMs();
     const committed = skipQuestion(timeSpent);
     if (committed.length === beforeLen) return;
 
@@ -434,7 +501,7 @@ export default function ActiveSprintScreen() {
     if (isFinished) {
       void finishSprint(overrideResponses ?? storeSnapshot);
     } else {
-      questionStartTime.current = Date.now();
+      resetForegroundClock();
       triggerQuestionEntryAnimation();
     }
   };
@@ -631,19 +698,22 @@ export default function ActiveSprintScreen() {
 
       {/* ── Main Content Area ── */}
       <View style={styles.content}>
-        {/* Animated Timer Bar */}
-        <View style={styles.timerWrap}>
-          <TimerBar
-            key={`timer_${currentIndex}`}
-            durationSeconds={timerSeconds}
-            isPaused={selectedAnswer !== null || showFeedback}
-            isActive={!loading && !isSubmitting}
-            onTimeOut={handleTimeOut}
-            onCriticalThreshold={() => {
-              mascot.setEmotion('WORRIED_SWEAT', 4000);
-            }}
-          />
-        </View>
+        {/* Animated Timer Bar (disabled in Learn mode; absolute deadline in Ranked) */}
+        {timerEnabled ? (
+          <View style={styles.timerWrap}>
+            <TimerBar
+              key={`timer_${currentQuestionKey || currentIndex}`}
+              durationSeconds={timerSeconds}
+              deadlineMs={questionDeadlineMs}
+              isPaused={selectedAnswer !== null || showFeedback}
+              isActive={!loading && !isSubmitting}
+              onTimeOut={handleTimeOut}
+              onCriticalThreshold={() => {
+                mascot.setEmotion('WORRIED_SWEAT', 4000);
+              }}
+            />
+          </View>
+        ) : null}
 
         {/* Horizontal Slide Animated Question Container */}
         <Animated.View style={[styles.questionArea, questionAnimatedStyle]}>
@@ -652,6 +722,11 @@ export default function ActiveSprintScreen() {
               question={currentQuestion}
               onAnswer={handleAnswerSubmit}
               selectedAnswer={selectedAnswer}
+              verifiedCorrectAnswer={
+                verifiedFeedback?.questionId === currentQuestionKey
+                  ? verifiedFeedback.correctAnswer
+                  : undefined
+              }
               eliminatedOptions={eliminatedOptions}
               activeHint={activeHintText}
             />
@@ -659,13 +734,25 @@ export default function ActiveSprintScreen() {
         </Animated.View>
       </View>
 
-      {/* ── Immediate Per-Option Quiz Feedback Modal ── */}
+      {/* ── Verified / Neutral Per-Question Quiz Feedback Banner ── */}
       <QuizFeedback
         visible={showFeedback}
-        isCorrect={Boolean(isLastAnswerCorrect)}
-        xp_gained={isLastAnswerCorrect ? 15 : 0}
-        strategyTip={currentQuestion?.strategyTip}
-        explanation={currentQuestion?.explanation}
+        status={feedbackStatus === 'idle' ? 'recorded' : feedbackStatus}
+        isCorrect={isLastAnswerCorrect}
+        xp_gained={0}
+        strategyTip={
+          feedbackStatus === 'verified' ? currentQuestion?.strategyTip : undefined
+        }
+        explanation={
+          feedbackStatus === 'verified' && verifiedFeedback?.questionId === currentQuestionKey
+            ? verifiedFeedback.wrongAnswerExplanation || verifiedFeedback.explanation
+            : undefined
+        }
+        onRetryCheck={
+          feedbackStatus === 'error' && currentQuestionKey && selectedAnswer !== null && selectedAnswer !== 'TIMEOUT'
+            ? () => void verifyLearnAnswer(currentQuestionKey, selectedAnswer)
+            : undefined
+        }
         onContinue={() => handleAdvance()}
       />
     </SafeAreaView>
