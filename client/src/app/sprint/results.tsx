@@ -15,26 +15,51 @@ import {
   type UnlockedBadgeSummary,
 } from '../../components/achievements/AchievementUnlockModal';
 import { SkillBadge } from '../../components/SkillBadge';
+import { AnswerReview } from '../../components/sprint/AnswerReview';
 import { SprintyMascot } from '../../components/SprintyMascot';
 import { colors, duo } from '../../theme';
 
 export default function SprintResultsScreen() {
-  const { data } = useLocalSearchParams<{ data: string }>();
+  const { sprintId, data } = useLocalSearchParams<{ sprintId?: string; data?: string }>();
   const router = useRouter();
 
+  const [fetchedResult, setFetchedResult] = useState<(SprintSubmissionResponse & { verified?: boolean }) | null>(null);
+  const [loadingReceipt, setLoadingReceipt] = useState<boolean>(Boolean(sprintId));
+  const [receiptError, setReceiptError] = useState<string | null>(null);
   const [newBadges, setNewBadges] = useState<UnlockedBadgeSummary[]>([]);
   const shownUnlockRef = useRef(false);
   const priorIdsRef = useRef<Set<string>>(
     new Set((useUserStore.getState().achievements || []).map((a) => a.id))
   );
 
-  let resultsData: SprintSubmissionResponse | null = null;
-  try {
-    if (data) {
+  useEffect(() => {
+    if (!sprintId) return;
+    let active = true;
+    setLoadingReceipt(true);
+    setReceiptError(null);
+    api
+      .getSprintHistoryDetail(sprintId)
+      .then((receipt) => {
+        if (active) setFetchedResult(receipt);
+      })
+      .catch((err: any) => {
+        if (active) setReceiptError(err?.message || 'Could not load saved sprint receipt.');
+      })
+      .finally(() => {
+        if (active) setLoadingReceipt(false);
+      });
+    return () => {
+      active = false;
+    };
+  }, [sprintId]);
+
+  let resultsData: (SprintSubmissionResponse & { verified?: boolean }) | null = fetchedResult;
+  if (!resultsData && !sprintId && data) {
+    try {
       resultsData = JSON.parse(data);
+    } catch (e) {
+      console.error('Failed to parse results data:', e);
     }
-  } catch (e) {
-    console.error('Failed to parse results data:', e);
   }
 
   useEffect(() => {
@@ -62,10 +87,18 @@ export default function SprintResultsScreen() {
     };
   }, [Boolean(resultsData)]);
 
+  if (loadingReceipt) {
+    return (
+      <View style={styles.centerContainer}>
+        <Text style={styles.heroSub}>Loading saved receipt…</Text>
+      </View>
+    );
+  }
+
   if (!resultsData) {
     return (
       <View style={styles.centerContainer}>
-        <Text style={styles.errorText}>No results data found.</Text>
+        <Text style={styles.errorText}>{receiptError || 'No results data found.'}</Text>
         <TouchableOpacity
           style={styles.doneBtn}
           onPress={() => router.replace('/(tabs)' as any)}
@@ -187,52 +220,15 @@ export default function SprintResultsScreen() {
 
       {/* ── Answer Review ── */}
       <Text style={styles.sectionTitle}>ANSWER REVIEW</Text>
-      {resultsData.results.map((item: any, idx: number) => (
-        <View
-          key={idx}
-          style={[
-            styles.reviewCard,
-            {
-              borderLeftWidth: 4,
-              borderLeftColor: item.correct
-                ? colors.duoGreen
-                : colors.duoRed,
-            },
-          ]}
-        >
-          <View style={styles.reviewHeader}>
-            <Text
-              style={[
-                styles.reviewStatus,
-                { color: item.correct ? colors.duoGreenDark : colors.duoRedDark },
-              ]}
-            >
-              {item.correct ? '✓ Correct' : '✗ Incorrect'} (
-              {Math.round(item.timeMs / 1000)}s)
-            </Text>
-            <SkillBadge skill={item.skill || 'verbal'} />
-          </View>
-
-          <Text style={styles.reviewDetail}>
-            <Text style={styles.labelBold}>Your answer: </Text>
-            {String(item.userAnswer ?? 'No response')}
-          </Text>
-
-          {!item.correct && (
-            <Text style={styles.reviewDetail}>
-              <Text style={styles.labelBold}>Correct: </Text>
-              {String(item.correctAnswer)}
-            </Text>
-          )}
-
-          {item.explanation && (
-            <View style={styles.explanationBox}>
-              <Text style={styles.explanationTitle}>Explanation:</Text>
-              <Text style={styles.explanationText}>{item.explanation}</Text>
-            </View>
-          )}
+      {resultsData.verified === false ? (
+        <View style={styles.reviewCard}>
+          <Text style={styles.reviewDetail}>Unverified legacy session — detailed answer snapshots are unavailable.</Text>
         </View>
-      ))}
+      ) : (
+        (resultsData.results || []).map((item: any, idx: number) => (
+          <AnswerReview key={item.questionId || idx} item={item} />
+        ))
+      )}
 
       {/* ── Done Button (Duolingo 3D) ── */}
       <TouchableOpacity

@@ -586,7 +586,9 @@ export default function ActiveSprintScreen() {
     setSubmitting(false);
     router.replace({
       pathname: '/sprint/results' as any,
-      params: { data: JSON.stringify(result), sprintId: result.sprintId || '' },
+      params: result.sprintId
+        ? { sprintId: result.sprintId }
+        : { data: JSON.stringify(result) },
     });
   };
 

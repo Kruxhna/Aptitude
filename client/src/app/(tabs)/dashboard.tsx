@@ -397,6 +397,18 @@ export default function DashboardScreen() {
                 reducedMotion={reducedMotion}
                 onPress={() => {
                   feedback.haptics?.lightTap?.();
+                  router.push('/history' as any);
+                }}
+                accessibilityLabel="Open Sprint History"
+                testID="profile-history-cta"
+                style={styles.secondaryQuickBtn}
+              >
+                <Text style={[styles.secondaryQuickText, typography.label]}>History</Text>
+              </HomeButton>
+              <HomeButton
+                reducedMotion={reducedMotion}
+                onPress={() => {
+                  feedback.haptics?.lightTap?.();
                   router.push('/shop' as any);
                 }}
                 accessibilityLabel="Open Gem Shop and Boosts"

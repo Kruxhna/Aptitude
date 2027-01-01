@@ -50,6 +50,10 @@ function AppNavigation() {
           options={{ title: 'Achievements', headerShown: false }}
         />
         <Stack.Screen
+          name="history"
+          options={{ title: 'History', headerShown: false }}
+        />
+        <Stack.Screen
           name="friends"
           options={{ title: 'Friends', headerShown: false }}
         />

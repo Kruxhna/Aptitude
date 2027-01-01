@@ -316,13 +316,42 @@ export interface UserProfileResponse {
 export interface SprintResult {
   questionId: string;
   correct: boolean;
-  userAnswer: string | number;
-  correctAnswer: string | number;
+  userAnswer: string | number | null;
+  correctAnswer: string | number | null;
   explanation: string;
   timeMs: number;
+  activeMs?: number;
   skill: string;
+  conceptId?: string | null;
+  itemId?: string;
+  revision?: number;
+  type?: 'mcq' | 'numerical' | 'spatial';
+  prompt?: string;
+  options?: string[];
+  imagePath?: string | null;
+  imageOptions?: string[];
   strategyTip?: string | null;
   wrongAnswerExplanations?: Record<string, string>;
+}
+
+export interface SprintHistoryItem {
+  id: string;
+  sprintId: string | null;
+  sprintType: string;
+  mode: SprintMode;
+  nodeId: string | null;
+  accuracy: number;
+  totalQuestions: number;
+  totalCorrect: number;
+  xpEarned: number;
+  rated: boolean;
+  verified: boolean;
+  completedAt: string;
+}
+
+export interface SprintHistoryResponse {
+  items: SprintHistoryItem[];
+  nextCursor: string | null;
 }
 
 // ─── Onboarding Types ──────────────────────────────────────────
@@ -607,6 +636,26 @@ export const api = {
     const headers = idempotencyKey ? { 'Idempotency-Key': idempotencyKey } : undefined;
     const response = await apiClient.post('/sprint/submit', payload, { headers });
     return response.data;
+  },
+
+  getSprintHistory: async (cursor?: string | null): Promise<SprintHistoryResponse> => {
+    try {
+      const response = await apiClient.get('/sprint/history', {
+        params: cursor ? { cursor } : undefined,
+      });
+      return response.data;
+    } catch (err) {
+      throw toApiError(err, 'Could not load sprint history.');
+    }
+  },
+
+  getSprintHistoryDetail: async (sprintId: string): Promise<SprintSubmissionResponse & { verified?: boolean }> => {
+    try {
+      const response = await apiClient.get(`/sprint/history/${encodeURIComponent(sprintId)}`);
+      return response.data;
+    } catch (err) {
+      throw toApiError(err, 'Could not load saved sprint receipt.');
+    }
   },
 
   checkSprintAnswer: async (payload: {

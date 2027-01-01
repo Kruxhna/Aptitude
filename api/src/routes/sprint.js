@@ -442,6 +442,85 @@ router.get('/api/sprint', async (req, res, next) => {
  * POST /api/sprint/submit
  * Submit sprint responses and evaluate stats, XP, streaks, and async achievements.
  */
+router.get('/api/sprint/history', async (req, res, next) => {
+  try {
+    const PAGE_SIZE = 20;
+    const filter = { userId: req.userId };
+    if (req.query.cursor && mongoose.Types.ObjectId.isValid(String(req.query.cursor))) {
+      filter._id = { $lt: new mongoose.Types.ObjectId(String(req.query.cursor)) };
+    }
+    const docs = await QuizSession.find(filter)
+      .sort({ completedAt: -1, _id: -1 })
+      .limit(PAGE_SIZE + 1)
+      .lean();
+    const hasMore = docs.length > PAGE_SIZE;
+    const page = hasMore ? docs.slice(0, PAGE_SIZE) : docs;
+    const items = page.map((doc) => {
+      const verified = Boolean(doc.sprintId && doc.receipt);
+      const responses = Array.isArray(doc.responses) ? doc.responses : [];
+      return {
+        id: doc._id.toString(),
+        sprintId: doc.sprintId || null,
+        sprintType: doc.sprintType,
+        mode: doc.mode || 'test',
+        nodeId: doc.nodeId || null,
+        accuracy: doc.accuracy ?? 0,
+        totalQuestions: doc.receipt?.totalQuestions ?? responses.length,
+        totalCorrect: doc.receipt?.totalCorrect ?? responses.filter((r) => r.correct).length,
+        xpEarned: doc.xpEarned ?? 0,
+        rated: Boolean(doc.rated),
+        verified,
+        completedAt: doc.completedAt,
+      };
+    });
+    res.json({
+      items,
+      nextCursor: hasMore ? page[page.length - 1]._id.toString() : null,
+    });
+  } catch (err) {
+    next(err);
+  }
+});
+
+router.get('/api/sprint/history/:sprintId', async (req, res, next) => {
+  try {
+    const rawId = String(req.params.sprintId || '').trim();
+    if (!rawId) return res.status(400).json({ error: 'Missing sprintId' });
+
+    let doc = await QuizSession.findOne({ userId: req.userId, sprintId: rawId }).lean();
+    if (doc?.receipt) {
+      return res.json({ ...doc.receipt, verified: true });
+    }
+    if (!doc && mongoose.Types.ObjectId.isValid(rawId)) {
+      doc = await QuizSession.findOne({ _id: rawId, userId: req.userId }).lean();
+    }
+    if (!doc) {
+      return res.status(404).json({ error: 'Sprint history entry not found' });
+    }
+    return res.json({
+      id: doc._id.toString(),
+      sprintId: doc.sprintId || null,
+      mode: doc.mode || 'test',
+      accuracy: doc.accuracy ?? 0,
+      totalQuestions: Array.isArray(doc.responses) ? doc.responses.length : 0,
+      totalCorrect: Array.isArray(doc.responses) ? doc.responses.filter((r) => r.correct).length : 0,
+      xpEarned: doc.xpEarned ?? 0,
+      xpMultiplier: 1,
+      xpTotal: 0,
+      streak: { current: 0, freezesAvailable: 0 },
+      eloBefore: {},
+      eloAfter: doc.ratingsAfter || {},
+      completedAt: doc.completedAt,
+      verified: false,
+      rated: Boolean(doc.rated),
+      message: 'Unverified legacy session — detailed snapshots unavailable.',
+      results: [],
+    });
+  } catch (err) {
+    next(err);
+  }
+});
+
 router.post(
   '/api/sprint/submit',
   validateBody(sprintSubmitSchema),
