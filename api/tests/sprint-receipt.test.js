@@ -87,3 +87,32 @@ test('goal 20 persists, a quantitative day is weighted by attempts, and history 
   expect(old.body).toEqual(result);
   expect(old.body.results[0].explanation).toEqual('Original solution');
 });
+
+test('delayed delivery preserves active time and an old retry leaves a newer sprint alone',async()=>{
+  const p=await start();
+  const key='sprint:'+p.sprintId;
+  const active=JSON.parse(await redis.get(key));
+  await redis.set(key,JSON.stringify({...active,createdAt:Date.now()-90000}));
+  p.responses[0]={...p.responses[0],answer:'SKIPPED',timeMs:0};
+  p.responses[1]={...p.responses[1],answer:null,timeMs:1};
+  const next=await start();
+  const {body}=await submit(p).expect(200);
+  expect(body.speedBonusXp).toBe(0);
+  expect(body.results[1].activeMs).toBe(1);
+  expect(JSON.parse(await redis.get('active_sprint:'+uid)).sprintId).toBe(next.sprintId);
+  expect((await QuizSession.findOne({sprintId:p.sprintId})).effectsPending).toBe(false);
+  await submit(next).expect(200);
+  expect(await redis.get('active_sprint:'+uid)).toBeNull();
+});
+
+test('a retry cannot move previously seen items forward or hide a pipeline failure',async()=>{
+  const {recordSeenQuestions}=require('../src/services/seenQuestions');
+  const recent={completedAt:new Date(2000)};
+  const prior={completedAt:new Date(1000)};
+  await recordSeenQuestions(uid,['b','c'],recent);
+  await recordSeenQuestions(uid,['a','b'],prior);
+  expect(await redis.zrevrange('seen_questions:'+uid,0,-1)).toEqual(['c','b','a']);
+  const pipe=redis.pipeline();
+  pipe.exec=async()=>[[new Error('try later')]];
+  await expect(recordSeenQuestions(uid,['b'],{...prior,redis:{pipeline:()=>pipe}})).rejects.toThrow('try later');
+});

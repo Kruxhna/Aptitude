@@ -3,7 +3,7 @@ const MIN_QUESTION_TIME_MS = 500;
 const MAX_QUESTION_TIME_MS = 300000;
 const CLOCK_SKEW_GRACE_MS = 2000;
 
-function sanitizeSprintTiming(responses, serverElapsedMs, clientTotalTimeMs, ranked = false) {
+function sanitizeSprintTiming(responses, serverElapsedMs, clientTotalTimeMs, ranked = false, measuresActiveTime = false) {
   const safeElapsedMs = Math.max(0, Number(serverElapsedMs) || 0);
   const rawTotalMs = Number.isFinite(Number(clientTotalTimeMs)) && Number(clientTotalTimeMs) > 0
     ? Number(clientTotalTimeMs)
@@ -20,7 +20,9 @@ function sanitizeSprintTiming(responses, serverElapsedMs, clientTotalTimeMs, ran
   const wildlyInconsistentTotal =
     safeElapsedMs >= 5000 && rawTotalMs > 0 && rawTotalMs < safeElapsedMs * 0.25;
 
-  if ((ranked && hasSubMinimumResponse) || instantRankedSubmission || (ranked && wildlyInconsistentTotal)) {
+  // Snapshot clients report foreground time only. Skips, backgrounding and queued
+  // delivery can make it arbitrarily short. Reconcile it and withhold speed XP.
+  if (ranked && !measuresActiveTime && (hasSubMinimumResponse || instantRankedSubmission || wildlyInconsistentTotal)) {
     const error = new Error('Invalid sprint timing detected');
     error.status = 400;
     error.code = 'ANTICHEAT_TIMING';

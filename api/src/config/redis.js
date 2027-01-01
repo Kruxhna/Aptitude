@@ -56,6 +56,12 @@ class MockRedis {
     return 'OK';
   }
 
+  async clearActiveSprint(key, sprintId) {
+    const value = this.store.get(key)?.value;
+    if (!value || JSON.parse(value).sprintId !== sprintId) return 0;
+    return this.del(key);
+  }
+
   async del(key) {
     const deletedStore = this.store.delete(key);
     const deletedZset = this.zsets.delete(key);
@@ -99,13 +105,14 @@ class MockRedis {
       this.zsets.set(key, zset);
     }
 
+    const greaterOnly = flatArgs[0] === 'GT';
     let added = 0;
-    for (let i = 0; i + 1 < flatArgs.length; i += 2) {
+    for (let i = greaterOnly ? 1 : 0; i + 1 < flatArgs.length; i += 2) {
       const score = Number(flatArgs[i]);
       const member = String(flatArgs[i + 1]);
       if (!Number.isFinite(score)) continue;
       if (!zset.has(member)) added += 1;
-      zset.set(member, score);
+      if (!greaterOnly || !zset.has(member) || score > zset.get(member)) zset.set(member, score);
     }
     return added;
   }
@@ -291,6 +298,14 @@ if (process.env.MOCK_REDIS === 'true' || process.env.NODE_ENV === 'test') {
     }
   });
 
+  redis.defineCommand('clearActiveSprint', {
+    numberOfKeys: 1,
+    lua: `local value = redis.call('GET', KEYS[1])
+      if value and cjson.decode(value).sprintId == ARGV[1] then
+        return redis.call('DEL', KEYS[1])
+      end
+      return 0`,
+  });
   redis.on('connect', () => {
     console.log(`✓ Redis connected: ${redisUrl}`);
   });

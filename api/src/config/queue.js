@@ -240,8 +240,8 @@ async function enqueueJob(type, payload = {}, options = {}) {
     createdAt: Date.now(),
   };
 
-  // Idempotency check if key provided
-  if (idempotencyKey) {
+  // BullMQ atomically deduplicates by jobId. Never claim work before add() succeeds.
+  if (!bullQueue && idempotencyKey) {
     const cacheKey = `job_idempotency:${idempotencyKey}`;
     const alreadyProcessed = await redisClient.get(cacheKey);
     if (alreadyProcessed) {

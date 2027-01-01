@@ -36,15 +36,15 @@ function normalizeLatestIds(questionIds = []) {
 async function recordSeenQuestions(
   userId,
   questionIds,
-  { maxWindow = SEEN_WINDOW, ttlSeconds = SEEN_TTL_SECONDS, redis = redisClient } = {}
+  { maxWindow = SEEN_WINDOW, ttlSeconds = SEEN_TTL_SECONDS, redis = redisClient, completedAt } = {}
 ) {
   if (!userId || !Array.isArray(questionIds) || questionIds.length === 0) return [];
   const cleanIds = normalizeLatestIds(questionIds);
   if (cleanIds.length === 0) return [];
 
   // Keep scores strictly monotonic even across rapid same-millisecond calls.
-  const base = Math.max(Date.now() * 1000, lastAssignedScore + 1);
-  lastAssignedScore = base + cleanIds.length - 1;
+  const base = completedAt ? new Date(completedAt).getTime() * 1000 : Math.max(Date.now() * 1000, lastAssignedScore + 1);
+  lastAssignedScore = Math.max(lastAssignedScore, base + cleanIds.length - 1);
 
   const zaddArgs = [];
   for (let i = 0; i < cleanIds.length; i++) {
@@ -54,11 +54,13 @@ async function recordSeenQuestions(
   const key = seenKey(userId);
   try {
     const pipe = redis.pipeline();
-    pipe.zadd(key, ...zaddArgs);
+    pipe.zadd(key, 'GT', ...zaddArgs);
     pipe.zremrangebyrank(key, 0, -(maxWindow + 1));
     pipe.expire(key, ttlSeconds);
-    await pipe.exec();
+    const replies = await pipe.exec();
+    for (const [error] of replies) if (error) throw error;
   } catch (err) {
+    if (completedAt) throw err;
     console.warn('[seenQuestions] Redis write error:', err.message);
   }
 

@@ -22,10 +22,10 @@ async function flushSprintEffects(sprintId) {
     },{idempotencyKey:'achievement_eval-' + sprintId});
   }
   const ids = results.map(r=>r.questionId);
-  await recordSeenQuestions(userId,ids);
+  await recordSeenQuestions(userId,ids,{completedAt:row.completedAt});
   await redis.del('sprint:' + sprintId);
   const active = 'active_sprint:' + userId;
-  if (await redis.get(active) === JSON.stringify(ids)) await redis.del(active);
+  await redis.clearActiveSprint(active, sprintId);
   await QuizSession.updateOne({_id:row._id},{$set:{effectsPending:false}});
 }
 

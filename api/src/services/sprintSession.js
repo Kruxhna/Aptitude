@@ -33,7 +33,7 @@ async function issueSprint({userId, questions, type='quick', mode='learn', nodeI
   const questionIds = questions.map(q=>String(q._id));
   const session = { userId:String(userId), questionIds, questions, sprintType:type, mode, nodeId, createdAt, isReview };
   await redis.set('sprint:' + sprintId, JSON.stringify(session), 'EX', ttl);
-  await redis.set('active_sprint:' + userId, JSON.stringify(questionIds), 'EX', ttl);
+  await redis.set('active_sprint:' + userId, JSON.stringify({sprintId,questionIds}), 'EX', ttl);
   return {
     sprintId,type,mode,nodeId,isReview,questionCount:questions.length,
     expiresAt:new Date(createdAt+ttl*1000).toISOString(),timerEnabled:config.timerEnabled,

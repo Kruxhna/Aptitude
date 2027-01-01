@@ -51,7 +51,7 @@ async function commitSprint({userId,sprintId,responses,timeTotalMs}) {
   const {mode='test',sprintType='standard',nodeId=null,isReview=false} = data;
   const config = getSprintModeConfig(mode);
   const elapsed = Math.max(0, Date.now() - data.createdAt);
-  const timing = sanitizeSprintTiming(responses,elapsed,timeTotalMs,config.updateElo);
+  const timing = sanitizeSprintTiming(responses,elapsed,timeTotalMs,config.updateElo,Array.isArray(data.questions));
   const questions = data.questions || await Question.find({_id:{$in:data.questionIds}}).lean();
   const results = scoreResponses(data,questions,responses,timing);
   const totalQuestions = results.length;

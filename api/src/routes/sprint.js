@@ -196,7 +196,8 @@ router.get('/api/sprint', async (req, res, next) => {
       const rawActive = await redisClient.get(activeSprintKey(req.userId));
       if (rawActive) {
         const parsed = JSON.parse(rawActive);
-        if (Array.isArray(parsed)) activeSprintIds = parsed.map(String);
+        const ids = Array.isArray(parsed) ? parsed : parsed?.questionIds;
+        if (Array.isArray(ids)) activeSprintIds = ids.map(String);
       }
     } catch (_) {
       activeSprintIds = [];
